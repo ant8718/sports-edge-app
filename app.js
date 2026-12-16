@@ -82,14 +82,16 @@ async function load() {
     sb.from("v_scoreboard").select("*"),
     sb.from("bet_legs").select("rec_id, bet_id").not("rec_id", "is", null),
     sb.from("v_limit").select("*").maybeSingle(),
+    sb.from("v_bet_comp").select("*"),
   ]);
   const err = q.find(r => r.error);
   if (err) { app.innerHTML = `<div class="empty">Couldn't load: ${esc(err.error.message)}</div>`; return; }
-  const [bank, run, today, pb, open, results, score, legs, limit] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps] = q.map(r => r.data);
+  const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
   legs.forEach(l => { betOf[l.rec_id] = l.bet_id; });
   const latestPb = pb.length ? pb.filter(r => r.run_id === (run && run.run_id)) : [];
-  data = { bank, run, today, pb: latestPb, open, results, score, betOf, limit };
+  data = { bank, run, today, pb: latestPb, open, results, score, betOf, limit, compOf };
   render();
 }
 
@@ -143,8 +145,9 @@ function render() {
   const other = $("#other"); if (other) other.onclick = () => placeSheet(null);
   const balBtn = $("#bal"); if (balBtn) balBtn.onclick = balanceSheet;
   app.querySelectorAll("[data-period]").forEach(b => b.onclick = () => { period = b.dataset.period; render(); });
+  app.querySelectorAll("[data-sport]").forEach(b => b.onclick = () => { sport = b.dataset.sport; render(); });
   const lm = $("#limit"); if (lm) lm.onclick = limitSheet;
-  const al = $("#alerts"); if (al) al.onclick = enableAlerts;
+  const al = $("#alerts"); if (al) al.onclick = e => { e.preventDefault(); enableAlerts(); };
   const so = $("#signout"); if (so) so.onclick = () => sb.auth.signOut();
   const rf = $("#refresh"); if (rf) rf.onclick = async () => {
     rf.textContent = "Refreshing…"; rf.disabled = true;
@@ -211,7 +214,7 @@ function shortDesc(b) {
   return n.split(" || ")[0].split(" | ").slice(-1)[0].slice(0, 60);
 }
 
-let period = "all";
+let period = "all", sport = "all";
 function inPeriod(t) {
   if (period === "all") return true;
   const f = o => new Date(t).toLocaleDateString("en-CA", { timeZone: TZ, ...o });
@@ -228,10 +231,13 @@ function inPeriod(t) {
 }
 
 function renderResults() {
-  const thisYear = Number(new Date().toLocaleDateString("en-CA", { timeZone: TZ, year: "numeric" }));
-  const years = []; for (let y = thisYear - 1; y >= 2026; y--) years.push(String(y));
+  // Past years come from the bets themselves, so each new year adds itself.
+  const thisYear = new Date().toLocaleDateString("en-CA", { timeZone: TZ, year: "numeric" });
+  const years = [...new Set(data.results.map(r => new Date(r.settled_at).toLocaleDateString("en-CA", { timeZone: TZ, year: "numeric" })))]
+    .filter(y => y !== thisYear).sort().reverse();
   const opts = [["all", "All time"], ["week", "This week"], ["month", "This month"], ["year", "This year"], ...years.map(y => [y, y])];
-  const rs = data.results.filter(r => inPeriod(r.settled_at));
+  const sports = [...new Set(data.results.map(r => data.compOf[r.bet_id] || "Other"))].sort();
+  const rs = data.results.filter(r => inPeriod(r.settled_at) && (sport === "all" || (data.compOf[r.bet_id] || "Other") === sport));
   const staked = rs.reduce((s, r) => s + Number(r.stake), 0);
   const pl = rs.reduce((s, r) => s + Number(r.profit || 0), 0);
   const won = rs.filter(r => r.result === "won" || r.result === "cashed_out").length;
@@ -239,9 +245,10 @@ function renderResults() {
   const lost = rs.filter(r => r.result === "lost").length;
   const pb = rs.filter(r => r.bet_type === "powerball");
   const pbPl = pb.reduce((s, r) => s + Number(r.profit || 0), 0);
-  let h = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:16px">${opts.map(o =>
-     `<button class="${o[0] === period ? "primary" : "ghost"} small" style="width:auto;margin:0" data-period="${o[0]}">${o[1]}</button>`).join("")}</div>
-   <h2>Your bets: ${esc(label.toLowerCase())}</h2><div class="card"><div class="nums" style="margin-top:0">
+  const chip = (attr, val, cur, text) => `<button class="${val === cur ? "primary" : "ghost"} small" style="width:auto;margin:0" ${attr}="${esc(val)}">${esc(text)}</button>`;
+  let h = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:16px">${opts.map(o => chip("data-period", o[0], period, o[1])).join("")}</div>
+   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[["all", "All sports"], ...sports.map(x => [x, x])].map(o => chip("data-sport", o[0], sport, o[1])).join("")}</div>
+   <h2>Your bets: ${esc(label.toLowerCase())}${sport === "all" ? "" : " · " + esc(sport)}</h2><div class="card"><div class="nums" style="margin-top:0">
      <div><span>Settled</span> <b>${rs.length}</b></div><div><span>Won</span> <b>${won}</b></div><div><span>Lost</span> <b>${lost}</b></div><div><span>Staked</span> <b>${money(staked)}</b></div>
      <div><span>Profit</span> <b class="${pl >= 0 ? "won" : "lost"}">${money(pl)}</b></div><div><span>ROI</span> <b>${staked ? pct(pl / staked) : "-"}</b></div></div>
      ${pb.length ? `<div class="muted" style="margin-top:8px">Power Ball: ${pb.length} settled, <span class="${pbPl >= 0 ? "won" : "lost"}">${money(pbPl)}</span></div>` : ""}
@@ -255,7 +262,9 @@ function renderResults() {
      <div class="muted" style="margin-top:8px">Every scanned selection is settled, bet or not, at $1 flat. CLV above zero means we beat the closing price. Small samples prove nothing.</div>`
     : `<div class="empty">The scoreboard fills in as games finish.</div>`}</div>`;
   h += `<h2>Phone alerts</h2><div class="card"><div class="muted">One alert for each Good Value bet, one for the daily Power Ball, and one when a bet settles.</div>
-    <button class="ghost small" style="margin-top:10px" id="alerts">${alertLabel()}</button></div>`;
+    ${typeof Notification !== "undefined" && Notification.permission === "granted"
+      ? `<div style="margin-top:10px" class="won"><b>✓ Alerts are on for this phone</b></div><div class="muted" style="margin-top:4px">Not getting them? <a href="#" id="alerts" style="color:var(--lean)">Set up again</a></div>`
+      : `<button class="ghost small" style="margin-top:10px" id="alerts">${alertLabel()}</button>`}</div>`;
   h += `<button class="ghost" style="width:100%;margin-top:18px" id="signout">Sign out</button>`;
   return h;
 }
@@ -305,6 +314,7 @@ function placeSheet(id) {
   const warn = r && r.tier !== "GOOD_VALUE" ? `<div class="muted" style="margin-top:6px">${r.tier === "WATCH" ? "Check this price in Sportsbet first. It looks like a data error." : "This is a paper pick. The model doesn't suggest money on it (value " + pct(r.ev) + "). Logging it keeps your record complete."}</div>` : "";
   openSheet(`<div class="sel">${esc(title)}</div>${warn}
     ${id ? "" : `<label>What did you bet on?</label><input id="pd" placeholder="e.g. Kings to win, or a 3-leg multi">
+      <label>Sport</label><select id="pc"><option>NBA</option><option>NBL</option><option>EPL</option><option>NFL</option><option>NRL</option><option>AFL</option><option>Racing</option><option>Other</option></select>
       <label>Type</label><select id="pt"><option value="single">Single</option><option value="multi">Multi</option><option value="same_game_multi">Same game multi</option><option value="powerball">Power Ball</option></select>`}
     <label>Odds you got</label><input id="pp" inputmode="decimal" value="${esc(price)}">
     <label>Stake ($)</label><input id="ps" inputmode="decimal" value="${esc(stake)}"><div class="muted" id="pnudge" style="margin-top:6px"></div>
@@ -324,7 +334,8 @@ function placeSheet(id) {
     const args = { p_stake: s, p_price: p,
       p_bet_type: id === "pb" ? "powerball" : (id ? "single" : $("#pt").value),
       p_rec_ids: id === "pb" ? legs.map(l => l.rec_id) : (id ? [Number(id)] : null),
-      p_description: id ? desc : $("#pd").value.trim() || "Bet" };
+      p_description: id ? desc : $("#pd").value.trim() || "Bet",
+      p_competition: id ? null : $("#pc").value };
     $("#pgo").disabled = true;
     const { data: bid, error } = await sb.rpc("log_bet", args);
     if (error) { $("#pgo").disabled = false; return ($("#perr").textContent = error.message); }
