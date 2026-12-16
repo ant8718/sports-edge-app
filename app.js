@@ -117,7 +117,7 @@ function header() {
   const monthPl = data.results.filter(r => new Date(r.settled_at).toLocaleDateString("en-AU", { timeZone: TZ, month: "numeric", year: "numeric" }) === m)
     .reduce((s, r) => s + Number(r.profit || 0), 0);
   const openStake = data.open.reduce((s, b) => s + Number(b.stake), 0);
-  return `<header><h1><span>Sports Edge</span></h1><div class="sub">${data.run ? "Prices checked " + esc(when(data.run.ran_at)) : "No engine run yet"}</div>
+  return `<header><h1><span>Sports Edge</span></h1><div class="sub">${data.run ? "Prices checked " + esc(when(data.run.ran_at)) : "No engine run yet"} · <a href="#" id="about" style="color:var(--lean)">How it works</a></div>
     <select id="sportsel" style="margin-top:10px">${[["all", "All sports"], ...sportList().map(x => [x, x])].map(([v, t]) => `<option value="${esc(v)}"${v === sport ? " selected" : ""}>${v === "all" ? "🎯" : (ICON[v] || "🎯")} ${esc(t === "Mixed" ? "Mixed-sport multis" : t)}</option>`).join("")}</select></header>
   <div class="stats">
     <div class="stat"><div class="k">${data.accts.length > 1 ? "Total balance" : "Balance"}</div><div class="v">${money(bal)}</div></div>
@@ -198,6 +198,7 @@ function render() {
   const addA = $("#addacct"); if (addA) addA.onclick = addAccountSheet;
   app.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => removeAccountSheet(b.dataset.rm));
   app.querySelectorAll("[data-period]").forEach(b => b.onclick = () => { period = b.dataset.period; render(); });
+  const ab = $("#about"); if (ab) ab.onclick = e => { e.preventDefault(); aboutSheet(); };
   const ss = $("#sportsel"); if (ss) ss.onchange = () => { sport = ss.value; render(); };
   const lm = $("#limit"); if (lm) lm.onclick = limitSheet;
   const al = $("#alerts"); if (al) al.onclick = e => { e.preventDefault(); enableAlerts(); };
@@ -518,6 +519,22 @@ function removeAccountSheet(acct) {
     if (error) return ($("#rerr").textContent = error.message);
     closeSheet(); await load(); toast(`${bookName(acct)} removed`);
   };
+}
+
+function aboutSheet() {
+  openSheet(`<div class="sel">How Sports Edge works</div>
+    <div class="muted" style="line-height:1.55;margin-top:8px">
+    <p><b>The goal:</b> grow your balance slowly by only betting when your bookie pays more than a bet is really worth.</p>
+    <p><b>Fair price:</b> several times a day the engine compares your bookies' prices with sharp bookmakers like Pinnacle and Betfair, removes their margin, and works out each bet's real chance of winning.</p>
+    <p><b>Good Value:</b> your bookie pays at least 3% more than fair. These are the only bets with a suggested stake, sized to your balance and capped so one loss never hurts much.</p>
+    <p><b>Close call / Below fair:</b> paper picks. They're tracked at $1 so the model learns, but no money is suggested.</p>
+    <p><b>Power Ball:</b> one fun 5 to 6 leg multi a day for a small stake. It loses on average and wins about 1 in 25.</p>
+    <p><b>Player points:</b> an NBA model built from minutes played and scoring rates, checked at 10 AM after the injury news.</p>
+    <p><b>Scoreboard:</b> every pick is settled, bet or not, so you can see whether the model actually beats the bookies over time.</p>
+    <p><b>Your limits:</b> the monthly loss limit stops suggestions once it's reached. Quiet days with no bet are normal. That's the system working.</p>
+    <p>${HELP}</p></div>
+    <button class="ghost" style="width:100%;margin-top:8px" id="abno">Close</button>`);
+  $("#abno").onclick = closeSheet;
 }
 
 function toast(msg) {
