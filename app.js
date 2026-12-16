@@ -144,6 +144,7 @@ function render() {
   const balBtn = $("#bal"); if (balBtn) balBtn.onclick = balanceSheet;
   app.querySelectorAll("[data-period]").forEach(b => b.onclick = () => { period = b.dataset.period; render(); });
   const lm = $("#limit"); if (lm) lm.onclick = limitSheet;
+  const al = $("#alerts"); if (al) al.onclick = enableAlerts;
   const so = $("#signout"); if (so) so.onclick = () => sb.auth.signOut();
   const rf = $("#refresh"); if (rf) rf.onclick = async () => {
     rf.textContent = "Refreshing…"; rf.disabled = true;
@@ -253,8 +254,36 @@ function renderResults() {
      `<tr><td>${TIER[s.tier] || s.tier.replace("_", " ")}</td><td>${s.settled}</td><td>${s.win_rate == null ? "-" : Math.round(s.win_rate * 100) + "%"}</td><td class="${s.flat_pl >= 0 ? "won" : "lost"}">${Number(s.flat_pl).toFixed(2)}</td><td>${pct(s.avg_clv)}</td></tr>`).join("")}</table>
      <div class="muted" style="margin-top:8px">Every scanned selection is settled, bet or not, at $1 flat. CLV above zero means we beat the closing price. Small samples prove nothing.</div>`
     : `<div class="empty">The scoreboard fills in as games finish.</div>`}</div>`;
+  h += `<h2>Phone alerts</h2><div class="card"><div class="muted">One alert for each Good Value bet, one for the daily Power Ball, and one when a bet settles.</div>
+    <button class="ghost small" style="margin-top:10px" id="alerts">${alertLabel()}</button></div>`;
   h += `<button class="ghost" style="width:100%;margin-top:18px" id="signout">Sign out</button>`;
   return h;
+}
+
+function alertLabel() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return "Add to Home Screen first, then open it from there";
+  if (Notification.permission === "granted") return "Alerts are on · send setup again";
+  if (Notification.permission === "denied") return "Alerts blocked: turn on in iPhone Settings › Notifications";
+  return "Turn on alerts";
+}
+
+async function enableAlerts() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    return toast("On iPhone: Share › Add to Home Screen, then open Sports Edge from the home screen.");
+  }
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") return toast("Alerts not allowed.");
+  const { data: key, error } = await sb.rpc("vapid_public_key");
+  if (error || !key) return toast("Alerts aren't ready yet. Try again in a few minutes.");
+  const pad = "=".repeat((4 - key.length % 4) % 4);
+  const raw = Uint8Array.from(atob((key + pad).replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+  const j = sub.toJSON();
+  const { error: e2 } = await sb.rpc("save_push_subscription", { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+  if (e2) return toast(e2.message);
+  toast("Alerts are on."); render();
 }
 
 // ---------- sheets ----------

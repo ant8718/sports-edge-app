@@ -1,5 +1,5 @@
 // Keeps the app shell available offline; data always comes fresh from the database.
-const CACHE = "edge-v3";
+const CACHE = "edge-v4";
 const SHELL = ["./", "index.html", "app.js", "config.js", "manifest.webmanifest", "icon-192.png"];
 self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); });
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks =>
@@ -10,4 +10,16 @@ self.addEventListener("fetch", e => {
   e.respondWith(fetch(e.request, { cache: "no-cache" }).then(r => {
     const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r;
   }).catch(() => caches.match(e.request)));
+});
+
+self.addEventListener("push", e => {
+  let d = {}; try { d = e.data.json(); } catch (_) { d = { title: "Sports Edge", body: e.data ? e.data.text() : "" }; }
+  e.waitUntil(self.registration.showNotification(d.title || "Sports Edge", { body: d.body || "", icon: "icon-192.png", badge: "icon-192.png", data: { url: d.url || "./" } }));
+});
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  e.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then(ws => {
+    for (const w of ws) { if ("focus" in w) return w.focus(); }
+    return clients.openWindow(e.notification.data.url || "./");
+  }));
 });
