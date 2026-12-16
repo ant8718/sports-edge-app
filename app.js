@@ -169,7 +169,7 @@ function render() {
     rf.textContent = "Refreshing…"; rf.disabled = true;
     if (navigator.serviceWorker) { const r = await navigator.serviceWorker.getRegistration(); if (r) r.update(); }
     await load();
-    toast("Up to date. New prices come in at 6 AM, player points at 10 AM.");
+    toast("Up to date. Prices update at 6 AM, NBA and player points at 10 AM, NBL at 4:30 PM, soccer at 10:30 PM.");
   };
 }
 
@@ -203,7 +203,7 @@ function renderToday() {
       <div class="nums"><div><span>True win chance</span> <b>${(p.true_prob * 100).toFixed(1)}% (1 in ${Math.round(1 / p.true_prob)})</b></div>
       <div><span>Suggested</span> <b>${money(p.suggested_stake)}</b></div><div><span>Value</span> <b class="${ev >= 0 ? "won" : "lost"}">${pct(ev)}</b></div></div>
       <div style="margin-top:10px">${data.pb.map(l => `<div class="leg"><div>${ico(l.competition)}${esc(l.selection)}<div class="game">${esc(l.competition)} · ${esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></div>`).join("")}</div>
-      <div class="muted">Sportsbet may price the multi a little differently. Use the price it shows.</div>
+      <div class="muted">Place it at ${esc(bookName(data.pb[0].book))}, all legs in one multi. It may price the multi a little differently: use the price it shows.</div>
       <button class="primary" id="placepb">I placed the Power Ball</button></div>`;
   }
   h += `<details><summary>Paper picks: ${lean.length} lean, ${pick.length} pick (tracked, no money)</summary>${[...lean, ...pick].map(r => recCard(r, true)).join("")}</details>`;
@@ -349,8 +349,9 @@ function placeSheet(id) {
     stake = r.suggested_stake > 0 ? Number(r.suggested_stake).toFixed(2) : "";
     desc = `${r.home_team} v ${r.away_team} | ${mkt(r.market)} | ${r.selection}${lineTxt(r)}`;
   }
-  const acct = id && id !== "pb" ? recBook(r) : "sportsbet";
-  const where = r ? `<div class="muted" style="margin-top:4px">Best price: ${esc(bookName(acct))} ${odds(r.sportsbet_price)}</div>` : "";
+  const acct = id === "pb" ? (data.pb[0].book || "sportsbet") : id ? recBook(r) : "sportsbet";
+  const where = r ? `<div class="muted" style="margin-top:4px">Best price: ${esc(bookName(acct))} ${odds(r.sportsbet_price)}</div>`
+    : id === "pb" ? `<div class="muted" style="margin-top:4px">At ${esc(bookName(acct))}</div>` : "";
   const warn = r && r.tier !== "GOOD_VALUE" ? `<div class="muted" style="margin-top:6px">${r.tier === "WATCH" ? "Check this price in " + bookName(acct) + " first. It looks like a data error." : "This is a paper pick. The model doesn't suggest money on it (value " + pct(r.ev) + "). Logging it keeps your record complete."}</div>` : "";
   openSheet(`<div class="sel">${esc(title)}</div>${where}${warn}
     ${id ? "" : `<label>What did you bet on?</label><input id="pd" placeholder="e.g. Kings to win, or a 3-leg multi">
