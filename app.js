@@ -76,12 +76,15 @@ async function load() {
     sb.from("v_open_bets").select("*").order("placed_at", { ascending: false }),
     sb.from("v_bet_results").select("*").order("settled_at", { ascending: false }).limit(200),
     sb.from("v_scoreboard").select("*"),
+    sb.from("bet_legs").select("rec_id, bet_id").not("rec_id", "is", null),
   ]);
   const err = q.find(r => r.error);
   if (err) { app.innerHTML = `<div class="empty">Couldn't load: ${esc(err.error.message)}</div>`; return; }
-  const [bank, run, today, pb, open, results, score] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs] = q.map(r => r.data);
+  const betOf = {};
+  legs.forEach(l => { betOf[l.rec_id] = l.bet_id; });
   const latestPb = pb.length ? pb.filter(r => r.run_id === (run && run.run_id)) : [];
-  data = { bank, run, today, pb: latestPb, open, results, score };
+  data = { bank, run, today, pb: latestPb, open, results, score, betOf };
   render();
 }
 
@@ -123,14 +126,18 @@ function recCard(r, withButton) {
 }
 
 function renderToday() {
-  const good = data.today.filter(r => r.tier === "GOOD_VALUE");
+  const placed = r => data.betOf[r.rec_id];
+  const good = data.today.filter(r => r.tier === "GOOD_VALUE" && !placed(r));
+  const placedGood = data.today.filter(r => r.tier === "GOOD_VALUE" && placed(r)).length;
   const watch = data.today.filter(r => r.tier === "WATCH");
   const lean = data.today.filter(r => r.tier === "LEAN");
   const pick = data.today.filter(r => r.tier === "PICK").slice(0, 15);
   let h = `<h2>Good value</h2>` + (good.length ? good.map(r => recCard(r, true)).join("")
-    : `<div class="card empty">Nothing good enough right now. Sportsbet is at or below the fair price on everything checked. No bet is the right call.</div>`);
+    : `<div class="card empty">${placedGood ? "You've placed today's good value bets. They're under My bets." : "Nothing good enough right now. Sportsbet is at or below the fair price on everything checked. No bet is the right call."}</div>`);
   if (watch.length) h += `<h2>Check price</h2>` + watch.map(r => recCard(r, false)).join("");
-  if (data.pb.length) {
+  if (data.pb.length && data.pb.some(placed)) {
+    h += `<h2>Power Ball</h2><div class="card muted">Placed. Today's Power Ball is under My bets.</div>`;
+  } else if (data.pb.length) {
     const p = data.pb[0];
     const ev = p.combined_price * p.true_prob - 1;
     h += `<h2>Power Ball</h2><div class="card"><div class="row"><div class="sel">${data.pb.length}-leg multi at ${odds(p.combined_price)}</div><span class="tag POWERBALL">POWER BALL</span></div>
