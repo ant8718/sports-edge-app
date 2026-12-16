@@ -55,7 +55,7 @@ function signInScreen(msg = "") {
     start();
   };
   $("#su").onclick = async () => {
-    const { data: d, error } = await sb.auth.signUp(creds());
+    const { data: d, error } = await sb.auth.signUp({ ...creds(), options: { emailRedirectTo: location.origin + location.pathname } });
     if (error) return ($("#er").textContent = error.message);
     if (d.session) return start();
     $("#er").textContent = "Check your email and tap the confirm link, then come back here and sign in.";
