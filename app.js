@@ -115,6 +115,7 @@ function render() {
   const pbBtn = $("#placepb"); if (pbBtn) pbBtn.onclick = () => placeSheet("pb");
   const other = $("#other"); if (other) other.onclick = () => placeSheet(null);
   const balBtn = $("#bal"); if (balBtn) balBtn.onclick = balanceSheet;
+  app.querySelectorAll("[data-period]").forEach(b => b.onclick = () => { period = b.dataset.period; render(); });
   const so = $("#signout"); if (so) so.onclick = () => sb.auth.signOut();
   const rf = $("#refresh"); if (rf) rf.onclick = async () => {
     rf.textContent = "Refreshing…"; rf.disabled = true;
@@ -181,19 +182,46 @@ function shortDesc(b) {
   return n.split(" || ")[0].split(" | ").slice(-1)[0].slice(0, 60);
 }
 
+let period = "all";
+function inPeriod(t) {
+  if (period === "all") return true;
+  const f = o => new Date(t).toLocaleDateString("en-CA", { timeZone: TZ, ...o });
+  const n = o => new Date().toLocaleDateString("en-CA", { timeZone: TZ, ...o });
+  if (period === "month") return f({ year: "numeric", month: "2-digit" }) === n({ year: "numeric", month: "2-digit" });
+  if (period === "year") return f({ year: "numeric" }) === n({ year: "numeric" });
+  if (period === "week") {   // Monday to Sunday, Sydney time
+    const syd = d => new Date(new Date(d).toLocaleString("en-US", { timeZone: TZ }));
+    const now = syd(Date.now()); const start = new Date(now); start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+    return syd(t) >= start;
+  }
+  return f({ year: "numeric" }) === period;   // a specific year
+}
+
 function renderResults() {
-  const rs = data.results;
+  const thisYear = Number(new Date().toLocaleDateString("en-CA", { timeZone: TZ, year: "numeric" }));
+  const years = []; for (let y = thisYear - 1; y >= 2026; y--) years.push(String(y));
+  const opts = [["all", "All time"], ["week", "This week"], ["month", "This month"], ["year", "This year"], ...years.map(y => [y, y])];
+  const rs = data.results.filter(r => inPeriod(r.settled_at));
   const staked = rs.reduce((s, r) => s + Number(r.stake), 0);
   const pl = rs.reduce((s, r) => s + Number(r.profit || 0), 0);
   const won = rs.filter(r => r.result === "won" || r.result === "cashed_out").length;
-  let h = `<h2>Your bets</h2><div class="card"><div class="nums" style="margin-top:0">
-     <div><span>Settled</span> <b>${rs.length}</b></div><div><span>Won</span> <b>${won}</b></div>
+  const label = (opts.find(o => o[0] === period) || opts[0])[1];
+  const lost = rs.filter(r => r.result === "lost").length;
+  const pb = rs.filter(r => r.bet_type === "powerball");
+  const pbPl = pb.reduce((s, r) => s + Number(r.profit || 0), 0);
+  let h = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:16px">${opts.map(o =>
+     `<button class="${o[0] === period ? "primary" : "ghost"} small" style="width:auto;margin:0" data-period="${o[0]}">${o[1]}</button>`).join("")}</div>
+   <h2>Your bets: ${esc(label.toLowerCase())}</h2><div class="card"><div class="nums" style="margin-top:0">
+     <div><span>Settled</span> <b>${rs.length}</b></div><div><span>Won</span> <b>${won}</b></div><div><span>Lost</span> <b>${lost}</b></div><div><span>Staked</span> <b>${money(staked)}</b></div>
      <div><span>Profit</span> <b class="${pl >= 0 ? "won" : "lost"}">${money(pl)}</b></div><div><span>ROI</span> <b>${staked ? pct(pl / staked) : "-"}</b></div></div>
+     ${pb.length ? `<div class="muted" style="margin-top:8px">Power Ball: ${pb.length} settled, <span class="${pbPl >= 0 ? "won" : "lost"}">${money(pbPl)}</span></div>` : ""}
+     ${rs.length ? "" : `<div class="muted" style="margin-top:8px">No settled bets in this period.</div>`}
      <button class="ghost small" style="margin-top:12px" id="bal">Update my balance</button>
      ${data.bank ? `<div class="muted" style="margin-top:8px">Last balance check ${money(data.bank.last_check)} on ${esc(day(data.bank.checked_at))}.</div>` : ""}</div>`;
   const order = ["GOOD_VALUE", "LEAN", "PICK", "WATCH", "NO_BET"];
   const sc = [...data.score].sort((a, b) => order.indexOf(a.tier) - order.indexOf(b.tier));
-  h += `<h2>Model scoreboard</h2><div class="card">${sc.length ? `<table><tr><th>Tier</th><th>Settled</th><th>Win</th><th>$1 P/L</th><th>CLV</th></tr>${sc.map(s =>
+  h += `<h2>Model scoreboard (all time)</h2><div class="card">${sc.length ? `<table><tr><th>Tier</th><th>Settled</th><th>Win</th><th>$1 P/L</th><th>CLV</th></tr>${sc.map(s =>
      `<tr><td>${TIER[s.tier] || s.tier.replace("_", " ")}</td><td>${s.settled}</td><td>${s.win_rate == null ? "-" : Math.round(s.win_rate * 100) + "%"}</td><td class="${s.flat_pl >= 0 ? "won" : "lost"}">${Number(s.flat_pl).toFixed(2)}</td><td>${pct(s.avg_clv)}</td></tr>`).join("")}</table>
      <div class="muted" style="margin-top:8px">Every scanned selection is settled, bet or not, at $1 flat. CLV above zero means we beat the closing price. Small samples prove nothing.</div>`
     : `<div class="empty">The scoreboard fills in as games finish.</div>`}</div>`;
