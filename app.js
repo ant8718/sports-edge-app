@@ -127,19 +127,19 @@ function recCard(r, withButton) {
     <div><span>Value</span> <b class="${r.ev >= 0 ? "won" : "lost"}">${pct(r.ev)}</b></div>
     ${r.tier === "GOOD_VALUE" ? `<div><span>Stake</span> <b>${money(r.suggested_stake)}</b></div>` : `<div><span>Worth it at</span> <b>${odds(r.worth_it_at)}</b></div>`}</div>
     ${r.tier === "WATCH" ? `<div class="muted" style="margin-top:8px">Sportsbet looks far above every other bookmaker. Usually a data error: check the price in the app first.</div>` : ""}
-    ${withButton ? `<button class="primary" data-place="${r.rec_id}">I placed this bet</button>` : ""}</div>`;
+    ${withButton ? `<button class="${r.tier === "GOOD_VALUE" ? "primary" : "ghost"}" style="width:100%;margin-top:12px" data-place="${r.rec_id}">I placed this bet</button>` : ""}</div>`;
 }
 
 function renderToday() {
   const placed = r => data.betOf[r.rec_id];
   const good = data.today.filter(r => r.tier === "GOOD_VALUE" && !placed(r));
   const placedGood = data.today.filter(r => r.tier === "GOOD_VALUE" && placed(r)).length;
-  const watch = data.today.filter(r => r.tier === "WATCH");
-  const lean = data.today.filter(r => r.tier === "LEAN");
-  const pick = data.today.filter(r => r.tier === "PICK").slice(0, 15);
+  const watch = data.today.filter(r => r.tier === "WATCH" && !placed(r));
+  const lean = data.today.filter(r => r.tier === "LEAN" && !placed(r));
+  const pick = data.today.filter(r => r.tier === "PICK" && !placed(r)).slice(0, 15);
   let h = `<h2>Good value</h2>` + (good.length ? good.map(r => recCard(r, true)).join("")
     : `<div class="card empty">${placedGood ? "You've placed today's good value bets. They're under My bets." : "Nothing good enough right now. Sportsbet is at or below the fair price on everything checked. No bet is the right call."}</div>`);
-  if (watch.length) h += `<h2>Check price</h2>` + watch.map(r => recCard(r, false)).join("");
+  if (watch.length) h += `<h2>Check price</h2>` + watch.map(r => recCard(r, true)).join("");
   if (data.pb.length && data.pb.some(placed)) {
     h += `<h2>Power Ball</h2><div class="card muted">Placed. Today's Power Ball is under My bets.</div>`;
   } else if (data.pb.length) {
@@ -152,7 +152,7 @@ function renderToday() {
       <div class="muted">Sportsbet may price the multi a little differently. Use the price it shows.</div>
       <button class="primary" id="placepb">I placed the Power Ball</button></div>`;
   }
-  h += `<details><summary>Paper picks: ${lean.length} lean, ${pick.length} pick (tracked, no money)</summary>${[...lean, ...pick].map(r => recCard(r, false)).join("")}</details>`;
+  h += `<details><summary>Paper picks: ${lean.length} lean, ${pick.length} pick (tracked, no money)</summary>${[...lean, ...pick].map(r => recCard(r, true)).join("")}</details>`;
   h += `<div style="display:flex;gap:8px;margin-top:14px"><button class="ghost" style="flex:1" id="other">Log another bet</button><button class="ghost" id="refresh">Refresh</button></div>`;
   return h;
 }
@@ -211,7 +211,8 @@ function placeSheet(id) {
     stake = r.suggested_stake > 0 ? Number(r.suggested_stake).toFixed(2) : "";
     desc = `${r.home_team} v ${r.away_team} | ${mkt(r.market)} | ${r.selection}${lineTxt(r)}`;
   }
-  openSheet(`<div class="sel">${esc(title)}</div>
+  const warn = r && r.tier !== "GOOD_VALUE" ? `<div class="muted" style="margin-top:6px">${r.tier === "WATCH" ? "Check this price in Sportsbet first. It looks like a data error." : "This is a paper pick. The model doesn't suggest money on it (value " + pct(r.ev) + "). Logging it keeps your record complete."}</div>` : "";
+  openSheet(`<div class="sel">${esc(title)}</div>${warn}
     ${id ? "" : `<label>What did you bet on?</label><input id="pd" placeholder="e.g. Kings to win, or a 3-leg multi">
       <label>Type</label><select id="pt"><option value="single">Single</option><option value="multi">Multi</option><option value="same_game_multi">Same game multi</option><option value="powerball">Power Ball</option></select>`}
     <label>Odds you got</label><input id="pp" inputmode="decimal" value="${esc(price)}">
