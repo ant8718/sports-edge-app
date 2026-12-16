@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Edge">
+<meta name="theme-color" content="#0b1220">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Sports Edge</title>
+<style>
+  :root { --bg:#0b1220; --card:#131c2e; --line:#22304a; --text:#e6edf7; --muted:#8fa1bd;
+          --good:#34d399; --lean:#60a5fa; --pick:#a78bfa; --bad:#f87171; --gold:#fbbf24; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--text);
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { padding: env(safe-area-inset-top) 0 calc(72px + env(safe-area-inset-bottom)); }
+  header { padding: 16px 16px 8px; }
+  header h1 { font-size: 22px; margin: 0; }
+  header .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .stats { display:grid; grid-template-columns: repeat(3,1fr); gap:8px; padding: 8px 16px; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px; }
+  .stat .k { color:var(--muted); font-size:12px; } .stat .v { font-size:19px; font-weight:650; margin-top:2px; }
+  main { padding: 0 16px; }
+  h2 { font-size: 15px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 20px 0 8px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:10px; }
+  .row { display:flex; justify-content:space-between; gap:10px; align-items:baseline; }
+  .sel { font-weight:650; font-size:17px; } .game { color:var(--muted); font-size:13px; margin-top:2px; }
+  .nums { display:flex; gap:14px; margin-top:10px; font-size:14px; flex-wrap:wrap; }
+  .nums b { font-weight:650; } .nums span { color:var(--muted); }
+  .tag { font-size:11px; font-weight:700; padding:3px 7px; border-radius:6px; letter-spacing:.03em; white-space:nowrap; }
+  .GOOD_VALUE { background:rgba(52,211,153,.15); color:var(--good); }
+  .LEAN { background:rgba(96,165,250,.15); color:var(--lean); }
+  .PICK { background:rgba(167,139,250,.15); color:var(--pick); }
+  .WATCH { background:rgba(251,191,36,.15); color:var(--gold); }
+  .POWERBALL { background:rgba(251,191,36,.15); color:var(--gold); }
+  .won { color:var(--good); } .lost { color:var(--bad); } .void, .cashed_out { color:var(--gold); }
+  button { font: inherit; border:0; border-radius:10px; padding:11px 14px; font-weight:650; cursor:pointer; }
+  .primary { background:var(--good); color:#06281d; width:100%; margin-top:12px; }
+  .ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
+  .small { padding:7px 10px; font-size:14px; }
+  .muted { color:var(--muted); font-size:14px; }
+  .empty { color:var(--muted); text-align:center; padding:18px 8px; }
+  details summary { color:var(--muted); cursor:pointer; padding:6px 0; }
+  .leg { display:flex; justify-content:space-between; padding:6px 0; border-top:1px solid var(--line); font-size:14px; }
+  .leg:first-of-type { border-top:0; }
+  nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:#0e1626; border-top:1px solid var(--line);
+        padding-bottom: env(safe-area-inset-bottom); }
+  nav button { flex:1; background:transparent; color:var(--muted); border-radius:0; padding:14px 0 12px; font-size:13px; }
+  nav button.on { color:var(--good); }
+  .sheet-bg { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:flex-end; z-index:10; }
+  .sheet { background:var(--card); width:100%; border-radius:18px 18px 0 0; padding:18px 16px calc(18px + env(safe-area-inset-bottom)); }
+  label { display:block; color:var(--muted); font-size:13px; margin:12px 0 4px; }
+  input, select { width:100%; font:inherit; font-size:17px; padding:11px; border-radius:10px; border:1px solid var(--line);
+                  background:#0b1220; color:var(--text); }
+  .err { color:var(--bad); font-size:14px; margin-top:8px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td, th { padding:7px 4px; border-bottom:1px solid var(--line); text-align:right; }
+  td:first-child, th:first-child { text-align:left; } th { color:var(--muted); font-weight:500; }
+  .help { font-size:12px; color:var(--muted); text-align:center; padding:20px 0 8px; }
+</style>
+</head>
+<body>
+<div id="app"><div class="empty">Loading…</div></div>
+<nav id="nav" hidden>
+  <button data-tab="today" class="on">Today</button>
+  <button data-tab="bets">My bets</button>
+  <button data-tab="results">Results</button>
+</nav>
+<div class="sheet-bg" id="sheetbg"><div class="sheet" id="sheet"></div></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
