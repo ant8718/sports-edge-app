@@ -185,7 +185,7 @@ function recCard(r, withButton) {
   return `<div class="card${r.tier === "GOOD_VALUE" ? " hot" : ""}"><div class="row"><div><div class="sel">${ico(r.competition)}${esc(r.selection)}${esc(lineTxt(r))}</div>
     <div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div>
     <div class="game">${esc(mkt(r.market))}</div></div><span class="tag ${r.tier}">${TIER[r.tier] || r.tier}</span></div>
-    <div class="nums"><div><span>${esc(bookName(recBook(r)))}</span> <b>${odds(r.sportsbet_price)}</b></div><div><span>Win chance</span> <b>${Math.round(r.probability * 100)}%</b></div><div><span>Fair</span> <b>${odds(r.fair_price)}</b></div>
+    <div class="nums"><div><span>${esc(bookName((recPrices(r)[0] || [recBook(r)])[0]))}</span> <b>${odds((recPrices(r)[0] || [0, r.sportsbet_price])[1])}</b></div><div><span>Win chance</span> <b>${Math.round(r.probability * 100)}%</b></div><div><span>Fair</span> <b>${odds(r.fair_price)}</b></div>
     <div><span>Value</span> <b class="${r.ev >= 0 ? "won" : "lost"}">${pct(r.ev)}</b></div>
     ${r.tier === "GOOD_VALUE" ? `<div><span>Stake</span> <b>${money(r.suggested_stake)}</b></div>` : `<div><span>Worth it at</span> <b>${odds(r.worth_it_at)}</b></div>`}</div>
     ${recPrices(r).length > 1 ? `<div class="muted" style="margin-top:8px">${recPrices(r).map(([b, p], i) => `${esc(bookName(b))} ${i === 0 ? `<b class="won">${odds(p)}</b>` : odds(p)}`).join(" · ")}</div>` : ""}
