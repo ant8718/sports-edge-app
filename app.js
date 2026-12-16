@@ -15,7 +15,7 @@ const pct = v => (v == null ? "-" : (v > 0 ? "+" : "") + (Number(v) * 100).toFix
 const odds = v => (v == null ? "-" : Number(v).toFixed(2));
 const when = t => new Date(t).toLocaleString("en-AU", { timeZone: TZ, weekday: "short", hour: "numeric", minute: "2-digit" });
 const day = t => new Date(t).toLocaleDateString("en-AU", { timeZone: TZ, day: "numeric", month: "short" });
-const TIER = { GOOD_VALUE: "GOOD VALUE", LEAN: "LEAN", PICK: "PICK", WATCH: "CHECK PRICE" };
+const TIER = { GOOD_VALUE: "GOOD VALUE", LEAN: "CLOSE CALL", PICK: "BELOW FAIR", WATCH: "CHECK PRICE" };
 const lineTxt = r => r.line == null ? "" : (r.market === "spreads" && r.line > 0 ? " +" : " ") + r.line + (r.market === "player_points" ? " pts" : "");
 const ICON = { NBA: "🏀", NBL: "🏀", EPL: "⚽", NFL: "🏈", NRL: "🏉", AFL: "🏉", Racing: "🏇", Mixed: "🎯", Other: "🎯" };
 const ico = c => `<span class="ico">${ICON[c] || "🎯"}</span>`;
@@ -215,7 +215,8 @@ function renderToday() {
       <div class="muted">Place it at ${esc(bookName(data.pb[0].book))}, all legs in one multi. It may price the multi a little differently: use the price it shows.</div>
       <button class="primary" id="placepb">I placed the Power Ball</button></div>`;
   }
-  h += `<details><summary>Paper picks: ${lean.length} lean, ${pick.length} pick (tracked, no money)</summary>${[...lean, ...pick].map(r => recCard(r, true)).join("")}</details>`;
+  h += `<details><summary>Paper picks: ${lean.length} close call, ${pick.length} below fair (tracked, no money)</summary>
+    <div class="muted" style="margin:8px 0">Close call: about fair, roughly break-even. Below fair: the bookie has the edge, loses slowly over time. Neither gets a stake.</div>${[...lean, ...pick].map(r => recCard(r, true)).join("")}</details>`;
   h += `<div style="display:flex;gap:8px;margin-top:14px"><button class="ghost" style="flex:1" id="other">Log another bet</button><button class="ghost" id="refresh">Refresh</button></div>`;
   return h;
 }
@@ -362,7 +363,7 @@ function placeSheet(id) {
   const acct = id === "pb" ? (data.pb[0].book || "sportsbet") : id ? recBook(r) : "sportsbet";
   const where = r ? `<div class="muted" style="margin-top:4px">Best price: ${esc(bookName(acct))} ${odds(r.sportsbet_price)}</div>`
     : id === "pb" ? `<div class="muted" style="margin-top:4px">At ${esc(bookName(acct))}</div>` : "";
-  const warn = r && r.tier !== "GOOD_VALUE" ? `<div class="muted" style="margin-top:6px">${r.tier === "WATCH" ? "Check this price in " + bookName(acct) + " first. It looks like a data error." : "This is a paper pick. The model doesn't suggest money on it (value " + pct(r.ev) + "). Logging it keeps your record complete."}</div>` : "";
+  const warn = r && r.tier !== "GOOD_VALUE" ? `<div class="muted" style="margin-top:6px">${r.tier === "WATCH" ? "Check this price in " + bookName(acct) + " first. It looks like a data error." : (r.tier === "PICK" ? "Below fair: the bookie has the edge here" : "Close call: about fair, roughly break-even") + " (value " + pct(r.ev) + "). No stake suggested. Logging it keeps your record complete."}</div>` : "";
   openSheet(`<div class="sel">${esc(title)}</div>${where}${warn}
     ${id ? "" : `<label>What did you bet on?</label><input id="pd" placeholder="e.g. Kings to win, or a 3-leg multi">
       <label>Sport</label><select id="pc"><option>NBA</option><option>NBL</option><option>EPL</option><option>NFL</option><option>NRL</option><option>AFL</option><option>Racing</option><option>Other</option></select>
