@@ -111,7 +111,12 @@ function render() {
   const pbBtn = $("#placepb"); if (pbBtn) pbBtn.onclick = () => placeSheet("pb");
   const other = $("#other"); if (other) other.onclick = () => placeSheet(null);
   const balBtn = $("#bal"); if (balBtn) balBtn.onclick = balanceSheet;
-  const rf = $("#refresh"); if (rf) rf.onclick = load;
+  const rf = $("#refresh"); if (rf) rf.onclick = async () => {
+    rf.textContent = "Refreshing…"; rf.disabled = true;
+    if (navigator.serviceWorker) { const r = await navigator.serviceWorker.getRegistration(); if (r) r.update(); }
+    await load();
+    toast("Up to date. New prices come in each morning at 6 AM.");
+  };
 }
 
 function recCard(r, withButton) {
@@ -152,13 +157,16 @@ function renderToday() {
   return h;
 }
 
+const RES = { won: "Won", lost: "Lost", void: "Void", cashed_out: "Cashed out", half_won: "Half won", half_lost: "Half lost" };
 function renderBets() {
+  const tot = data.results.reduce((s, b) => s + Number(b.profit || 0), 0);
   let h = `<h2>Open</h2>` + (data.open.length ? data.open.map(b => `<div class="card"><div class="row"><div class="sel">${esc(shortDesc(b))}</div><span class="muted">${esc(day(b.placed_at))}</span></div>
      <div class="nums"><div><span>Stake</span> <b>${money(b.stake)}</b></div><div><span>Odds</span> <b>${odds(b.price)}</b></div><div><span>Returns</span> <b>${money(b.stake * b.price)}</b></div></div>
      <button class="ghost small" style="margin-top:10px" data-settle="${esc(b.bet_id)}">Mark result</button></div>`).join("")
     : `<div class="card empty">No open bets.</div>`);
-  h += `<h2>Settled</h2>` + (data.results.length ? `<div class="card"><table><tr><th>Bet</th><th>Odds</th><th>Stake</th><th>Result</th></tr>${data.results.slice(0, 40).map(b =>
-     `<tr><td>${esc(shortDesc(b))}<div class="game">${esc(day(b.settled_at))}</div></td><td>${odds(b.price)}</td><td>${money(b.stake)}</td><td class="${b.result}">${money(b.profit)}</td></tr>`).join("")}</table></div>`
+  h += `<h2>Settled</h2>` + (data.results.length ? `<div class="card"><table><tr><th>Bet</th><th>Odds</th><th>Stake</th><th>Profit</th></tr>${data.results.slice(0, 40).map(b =>
+     `<tr><td>${esc(shortDesc(b))}<div class="game">${esc(day(b.settled_at))}</div></td><td>${odds(b.price)}</td><td>${money(b.stake)}</td><td class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}<div class="game">${RES[b.result] || b.result}</div></td></tr>`).join("")}
+     <tr><td><b>Total</b></td><td></td><td>${money(data.results.reduce((s, b) => s + Number(b.stake), 0))}</td><td class="${tot >= 0 ? "won" : "lost"}"><b>${tot > 0 ? "+" : ""}${money(tot)}</b></td></tr></table></div>`
     : `<div class="card empty">Nothing settled yet.</div>`);
   return h;
 }
