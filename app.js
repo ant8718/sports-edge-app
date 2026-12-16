@@ -16,10 +16,10 @@ const odds = v => (v == null ? "-" : Number(v).toFixed(2));
 const when = t => new Date(t).toLocaleString("en-AU", { timeZone: TZ, weekday: "short", hour: "numeric", minute: "2-digit" });
 const day = t => new Date(t).toLocaleDateString("en-AU", { timeZone: TZ, day: "numeric", month: "short" });
 const TIER = { GOOD_VALUE: "GOOD VALUE", LEAN: "LEAN", PICK: "PICK", WATCH: "CHECK PRICE" };
-const lineTxt = r => r.line == null ? "" : (r.market === "spreads" && r.line > 0 ? " +" : " ") + r.line;
+const lineTxt = r => r.line == null ? "" : (r.market === "spreads" && r.line > 0 ? " +" : " ") + r.line + (r.market === "player_points" ? " pts" : "");
 const ICON = { NBA: "🏀", NBL: "🏀", EPL: "⚽", NFL: "🏈", NRL: "🏉", AFL: "🏉", Racing: "🏇", Mixed: "🎯", Other: "🎯" };
 const ico = c => `<span class="ico">${ICON[c] || "🎯"}</span>`;
-const mkt = m => ({ h2h: "Head to head", spreads: "Line", totals: "Total points" }[m] || m);
+const mkt = m => ({ h2h: "Head to head", spreads: "Line", totals: "Total points", player_points: "Player points" }[m] || m);
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
@@ -162,7 +162,7 @@ function render() {
     rf.textContent = "Refreshing…"; rf.disabled = true;
     if (navigator.serviceWorker) { const r = await navigator.serviceWorker.getRegistration(); if (r) r.update(); }
     await load();
-    toast("Up to date. New prices come in each morning at 6 AM.");
+    toast("Up to date. New prices come in at 6 AM, player points at 10 AM.");
   };
 }
 
@@ -183,7 +183,7 @@ function renderToday() {
   const placedGood = data.today.filter(r => r.tier === "GOOD_VALUE" && placed(r)).length;
   const watch = data.today.filter(r => r.tier === "WATCH" && !placed(r));
   const lean = data.today.filter(r => r.tier === "LEAN" && !placed(r));
-  const pick = data.today.filter(r => r.tier === "PICK" && !placed(r)).slice(0, 15);
+  const pick = data.today.filter(r => r.tier === "PICK" && r.market !== "player_points" && !placed(r)).slice(0, 15);
   let h = `<h2>Good value</h2>` + (good.length ? good.map(r => recCard(r, true)).join("")
     : `<div class="card empty">${placedGood ? "You've placed today's good value bets. They're under My bets." : "Nothing good enough right now. Sportsbet is at or below the fair price on everything checked. No bet is the right call."}</div>`);
   if (watch.length) h += `<h2>Check price</h2>` + watch.map(r => recCard(r, true)).join("");
