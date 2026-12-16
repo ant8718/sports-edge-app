@@ -97,16 +97,17 @@ async function load() {
     sb.from("v_bet_comp").select("*"),
     sb.from("v_account_balance").select("*").order("account"),
     sb.from("v_bet_account").select("*"),
+    sb.from("v_scoreboard_comp").select("*"),
   ]);
   const err = q.find(r => r.error);
   if (err) { app.innerHTML = `<div class="empty">Couldn't load: ${esc(err.error.message)}</div>`; return; }
-  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp] = q.map(r => r.data);
   const acctOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
   legs.forEach(l => { betOf[l.rec_id] = l.bet_id; });
   const latestPb = pb.length ? pb.filter(r => r.run_id === (run && run.run_id)) : [];
-  data = { bank, run, today, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf };
+  full = { bank, run, today, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, scoreComp };
   render();
 }
 
@@ -116,7 +117,8 @@ function header() {
   const monthPl = data.results.filter(r => new Date(r.settled_at).toLocaleDateString("en-AU", { timeZone: TZ, month: "numeric", year: "numeric" }) === m)
     .reduce((s, r) => s + Number(r.profit || 0), 0);
   const openStake = data.open.reduce((s, b) => s + Number(b.stake), 0);
-  return `<header><h1><span>Sports Edge</span></h1><div class="sub">${data.run ? "Prices checked " + esc(when(data.run.ran_at)) : "No engine run yet"}</div></header>
+  return `<header><h1><span>Sports Edge</span></h1><div class="sub">${data.run ? "Prices checked " + esc(when(data.run.ran_at)) : "No engine run yet"}</div>
+    <select id="sportsel" style="margin-top:10px">${[["all", "All sports"], ...sportList().map(x => [x, x])].map(([v, t]) => `<option value="${esc(v)}"${v === sport ? " selected" : ""}>${v === "all" ? "🎯" : (ICON[v] || "🎯")} ${esc(t)}</option>`).join("")}</select></header>
   <div class="stats">
     <div class="stat"><div class="k">${data.accts.length > 1 ? "Total balance" : "Balance"}</div><div class="v">${money(bal)}</div></div>
     <div class="stat"><div class="k">This month</div><div class="v ${monthPl >= 0 ? "won" : "lost"}">${money(monthPl)}</div></div>
@@ -150,8 +152,34 @@ function limitSheet() {
   };
 }
 
+// One sport menu filters every tab. Balance and the monthly limit stay account-wide.
+let full = null;
+function sportList() {
+  const f = full;
+  return [...new Set([...f.today.map(r => r.competition), ...Object.values(f.compOf), ...f.scoreComp.map(x => x.competition)]
+    .filter(Boolean))].sort();
+}
+function applySport(f) {
+  if (sport === "all") return f;
+  const ofBet = b => (f.compOf[b.bet_id] || "Other") === sport;
+  const tiers = {};
+  f.scoreComp.filter(x => x.competition === sport).forEach(x => {
+    const t = tiers[x.tier] || (tiers[x.tier] = { tier: x.tier, settled: 0, flat_pl: 0, w: 0, c: 0, cn: 0 });
+    t.settled += Number(x.settled); t.flat_pl += Number(x.flat_pl);
+    if (x.win_rate != null) t.w += Number(x.win_rate) * Number(x.settled);
+    if (x.avg_clv != null) { t.c += Number(x.avg_clv) * Number(x.settled); t.cn += Number(x.settled); }
+  });
+  const score = Object.values(tiers).map(t => ({ tier: t.tier, settled: t.settled, flat_pl: t.flat_pl,
+    win_rate: t.settled ? t.w / t.settled : null, avg_clv: t.cn ? t.c / t.cn : null }));
+  return { ...f, today: f.today.filter(r => r.competition === sport),
+    pb: f.pb.some(l => l.competition === sport) ? f.pb : [],
+    open: f.open.filter(ofBet), results: f.results.filter(ofBet), score };
+}
+
 function render() {
-  if (!data.today) return;
+  if (!full) return;
+  if (sport !== "all" && !sportList().includes(sport)) sport = "all";
+  data = applySport(full);
   const body = { today: renderToday, bets: renderBets, results: renderResults }[tab]();
   app.innerHTML = header() + `<main>${body}<div class="help">${HELP}</div></main>`;
   app.querySelectorAll(".stat .v").forEach(el => {
@@ -169,7 +197,7 @@ function render() {
   const addA = $("#addacct"); if (addA) addA.onclick = addAccountSheet;
   app.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => removeAccountSheet(b.dataset.rm));
   app.querySelectorAll("[data-period]").forEach(b => b.onclick = () => { period = b.dataset.period; render(); });
-  app.querySelectorAll("[data-sport]").forEach(b => b.onclick = () => { sport = b.dataset.sport; render(); });
+  const ss = $("#sportsel"); if (ss) ss.onchange = () => { sport = ss.value; render(); };
   const lm = $("#limit"); if (lm) lm.onclick = limitSheet;
   const al = $("#alerts"); if (al) al.onclick = e => { e.preventDefault(); enableAlerts(); };
   const so = $("#signout"); if (so) so.onclick = () => sb.auth.signOut();
@@ -279,8 +307,7 @@ function renderResults() {
   const years = [...new Set(data.results.map(r => new Date(r.settled_at).toLocaleDateString("en-CA", { timeZone: TZ, year: "numeric" })))]
     .filter(y => y !== thisYear).sort().reverse();
   const opts = [["all", "All time"], ["week", "This week"], ["month", "This month"], ["year", "This year"], ...years.map(y => [y, y])];
-  const sports = [...new Set(data.results.map(r => data.compOf[r.bet_id] || "Other"))].sort();
-  const rs = data.results.filter(r => inPeriod(r.settled_at) && (sport === "all" || (data.compOf[r.bet_id] || "Other") === sport));
+  const rs = data.results.filter(r => inPeriod(r.settled_at));
   const staked = rs.reduce((s, r) => s + Number(r.stake), 0);
   const pl = rs.reduce((s, r) => s + Number(r.profit || 0), 0);
   const won = rs.filter(r => r.result === "won" || r.result === "cashed_out").length;
@@ -290,7 +317,6 @@ function renderResults() {
   const pbPl = pb.reduce((s, r) => s + Number(r.profit || 0), 0);
   const chip = (attr, val, cur, text) => `<button class="${val === cur ? "primary" : "ghost"} small" style="width:auto;margin:0" ${attr}="${esc(val)}">${esc(text)}</button>`;
   let h = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:16px">${opts.map(o => chip("data-period", o[0], period, o[1])).join("")}</div>
-   <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[["all", "All sports"], ...sports.map(x => [x, x])].map(o => chip("data-sport", o[0], sport, o[1])).join("")}</div>
    <h2>Your bets: ${esc(label.toLowerCase())}${sport === "all" ? "" : " · " + esc(sport)}</h2><div class="card"><div class="nums" style="margin-top:0">
      <div><span>Settled</span> <b>${rs.length}</b></div><div><span>Won</span> <b>${won}</b></div><div><span>Lost</span> <b>${lost}</b></div><div><span>Staked</span> <b>${money(staked)}</b></div>
      <div><span>Profit</span> <b class="${pl >= 0 ? "won" : "lost"}">${money(pl)}</b></div><div><span>ROI</span> <b>${staked ? pct(pl / staked) : "-"}</b></div></div>
@@ -306,7 +332,7 @@ function renderResults() {
      <button class="ghost small" style="margin-top:12px" id="addacct">Add an account</button></div>`;
   const order = ["GOOD_VALUE", "LEAN", "PICK", "WATCH", "NO_BET"];
   const sc = [...data.score].sort((a, b) => order.indexOf(a.tier) - order.indexOf(b.tier));
-  h += `<h2>Model scoreboard (all time)</h2><div class="card">${sc.length ? `<table><tr><th>Tier</th><th>Settled</th><th>Win</th><th>$1 P/L</th><th>CLV</th></tr>${sc.map(s =>
+  h += `<h2>Model scoreboard (all time${sport === "all" ? "" : " · " + esc(sport)})</h2><div class="card">${sc.length ? `<table><tr><th>Tier</th><th>Settled</th><th>Win</th><th>$1 P/L</th><th>CLV</th></tr>${sc.map(s =>
      `<tr><td>${TIER[s.tier] || s.tier.replace("_", " ")}</td><td>${s.settled}</td><td>${s.win_rate == null ? "-" : Math.round(s.win_rate * 100) + "%"}</td><td class="${s.flat_pl >= 0 ? "won" : "lost"}">${Number(s.flat_pl).toFixed(2)}</td><td>${pct(s.avg_clv)}</td></tr>`).join("")}</table>
      <div class="muted" style="margin-top:8px">Every scanned selection is settled, bet or not, at $1 flat. CLV above zero means we beat the closing price. Small samples prove nothing.</div>`
     : `<div class="empty">The scoreboard fills in as games finish.</div>`}</div>`;
