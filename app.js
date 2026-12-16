@@ -118,7 +118,7 @@ function header() {
     .reduce((s, r) => s + Number(r.profit || 0), 0);
   const openStake = data.open.reduce((s, b) => s + Number(b.stake), 0);
   return `<header><h1><span>Sports Edge</span></h1><div class="sub">${data.run ? "Prices checked " + esc(when(data.run.ran_at)) : "No engine run yet"}</div>
-    <select id="sportsel" style="margin-top:10px">${[["all", "All sports"], ...sportList().map(x => [x, x])].map(([v, t]) => `<option value="${esc(v)}"${v === sport ? " selected" : ""}>${v === "all" ? "🎯" : (ICON[v] || "🎯")} ${esc(t)}</option>`).join("")}</select></header>
+    <select id="sportsel" style="margin-top:10px">${[["all", "All sports"], ...sportList().map(x => [x, x])].map(([v, t]) => `<option value="${esc(v)}"${v === sport ? " selected" : ""}>${v === "all" ? "🎯" : (ICON[v] || "🎯")} ${esc(t === "Mixed" ? "Mixed-sport multis" : t)}</option>`).join("")}</select></header>
   <div class="stats">
     <div class="stat"><div class="k">${data.accts.length > 1 ? "Total balance" : "Balance"}</div><div class="v">${money(bal)}</div></div>
     <div class="stat"><div class="k">This month</div><div class="v ${monthPl >= 0 ? "won" : "lost"}">${money(monthPl)}</div></div>
@@ -156,8 +156,9 @@ function limitSheet() {
 let full = null;
 function sportList() {
   const f = full;
-  return [...new Set([...f.today.map(r => r.competition), ...Object.values(f.compOf), ...f.scoreComp.map(x => x.competition)]
-    .filter(Boolean))].sort();
+  const main = ["NBA", "NBL", "EPL", "NFL", "NRL", "AFL"];   // always listed, even out of season
+  const seen = [...f.today.map(r => r.competition), ...Object.values(f.compOf), ...f.scoreComp.map(x => x.competition)].filter(Boolean);
+  return [...main, ...[...new Set(seen)].filter(x => !main.includes(x)).sort()];
 }
 function applySport(f) {
   if (sport === "all") return f;
