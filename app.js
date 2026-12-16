@@ -81,14 +81,15 @@ async function load() {
     sb.from("v_bet_results").select("*").order("settled_at", { ascending: false }).limit(200),
     sb.from("v_scoreboard").select("*"),
     sb.from("bet_legs").select("rec_id, bet_id").not("rec_id", "is", null),
+    sb.from("v_limit").select("*").maybeSingle(),
   ]);
   const err = q.find(r => r.error);
   if (err) { app.innerHTML = `<div class="empty">Couldn't load: ${esc(err.error.message)}</div>`; return; }
-  const [bank, run, today, pb, open, results, score, legs] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit] = q.map(r => r.data);
   const betOf = {};
   legs.forEach(l => { betOf[l.rec_id] = l.bet_id; });
   const latestPb = pb.length ? pb.filter(r => r.run_id === (run && run.run_id)) : [];
-  data = { bank, run, today, pb: latestPb, open, results, score, betOf };
+  data = { bank, run, today, pb: latestPb, open, results, score, betOf, limit };
   render();
 }
 
@@ -103,7 +104,33 @@ function header() {
     <div class="stat"><div class="k">Balance</div><div class="v">${money(bal)}</div></div>
     <div class="stat"><div class="k">This month</div><div class="v ${monthPl >= 0 ? "won" : "lost"}">${money(monthPl)}</div></div>
     <div class="stat"><div class="k">In play</div><div class="v">${money(openStake)}</div></div>
-  </div>`;
+  </div>${limitMeter()}`;
+}
+
+function limitMeter() {
+  const L = data.limit; if (!L || L.limit_amount == null) return "";
+  const lim = Number(L.limit_amount), used = Number(L.used), pctUsed = lim > 0 ? Math.min(1, used / lim) : 1;
+  const col = pctUsed >= 1 ? "var(--bad)" : pctUsed >= 0.7 ? "var(--gold)" : "var(--good)";
+  const msg = pctUsed >= 1 ? "Limit reached: no suggestions until the 1st." : `${money(Math.max(0, lim - used))} left this month`;
+  return `<div style="padding:4px 16px 0"><div class="stat" id="limit" style="cursor:pointer">
+    <div class="row"><div class="k">Monthly loss limit</div><div class="k">${money(used)} of ${money(lim)} · Change</div></div>
+    <div style="height:8px;background:#0b1220;border-radius:6px;margin-top:8px;overflow:hidden"><div style="height:100%;width:${(pctUsed * 100).toFixed(0)}%;background:${col}"></div></div>
+    <div class="k" style="margin-top:6px">${esc(msg)}${L.pending_limit != null ? ` · Going to ${money(L.pending_limit)} on ${esc(day(L.pending_from))}` : ""}</div></div></div>`;
+}
+
+function limitSheet() {
+  const cur = data.limit ? Number(data.limit.limit_amount) : 100;
+  openSheet(`<div class="sel">Monthly loss limit</div>
+    <div class="muted">Once your net losses this month reach the limit, the app stops suggesting bets until the 1st. Lowering it applies now. Raising it applies from the 1st of next month, so it can't be lifted after a bad run.</div>
+    <label>Limit ($ per month)</label><input id="la" inputmode="decimal" value="${cur}">
+    <button class="primary" id="lgo">Save</button><button class="ghost" style="width:100%;margin-top:8px" id="lno">Cancel</button><div class="err" id="lerr"></div>`);
+  $("#lno").onclick = closeSheet;
+  $("#lgo").onclick = async () => {
+    const v = parseFloat($("#la").value); if (!(v >= 0)) return ($("#lerr").textContent = "Enter an amount.");
+    const { data: when, error } = await sb.rpc("set_loss_limit", { p_amount: v });
+    if (error) return ($("#lerr").textContent = error.message);
+    closeSheet(); await load(); toast(when === "now" ? "Limit saved" : `New limit starts ${when}`);
+  };
 }
 
 function render() {
@@ -116,6 +143,7 @@ function render() {
   const other = $("#other"); if (other) other.onclick = () => placeSheet(null);
   const balBtn = $("#bal"); if (balBtn) balBtn.onclick = balanceSheet;
   app.querySelectorAll("[data-period]").forEach(b => b.onclick = () => { period = b.dataset.period; render(); });
+  const lm = $("#limit"); if (lm) lm.onclick = limitSheet;
   const so = $("#signout"); if (so) so.onclick = () => sb.auth.signOut();
   const rf = $("#refresh"); if (rf) rf.onclick = async () => {
     rf.textContent = "Refreshing…"; rf.disabled = true;
@@ -171,7 +199,7 @@ function renderBets() {
      <button class="ghost small" style="margin-top:10px" data-settle="${esc(b.bet_id)}">Mark result</button></div>`).join("")
     : `<div class="card empty">No open bets.</div>`);
   h += `<h2>Settled</h2>` + (data.results.length ? `<div class="card"><table><tr><th>Bet</th><th>Odds</th><th>Stake</th><th>Profit</th></tr>${data.results.slice(0, 40).map(b =>
-     `<tr><td>${esc(shortDesc(b))}<div class="game">${esc(day(b.settled_at))}</div></td><td>${odds(b.price)}</td><td>${money(b.stake)}</td><td class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}<div class="game">${RES[b.result] || b.result}</div></td></tr>`).join("")}
+     `<tr data-settle="${esc(b.bet_id)}" style="cursor:pointer"><td>${esc(shortDesc(b))}<div class="game">${esc(day(b.settled_at))} · tap to change</div></td><td>${odds(b.price)}</td><td>${money(b.stake)}</td><td class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}<div class="game">${RES[b.result] || b.result}</div></td></tr>`).join("")}
      <tr><td><b>Total</b></td><td></td><td>${money(data.results.reduce((s, b) => s + Number(b.stake), 0))}</td><td class="${tot >= 0 ? "won" : "lost"}"><b>${tot > 0 ? "+" : ""}${money(tot)}</b></td></tr></table></div>`
     : `<div class="card empty">Nothing settled yet.</div>`);
   return h;
@@ -250,9 +278,15 @@ function placeSheet(id) {
     ${id ? "" : `<label>What did you bet on?</label><input id="pd" placeholder="e.g. Kings to win, or a 3-leg multi">
       <label>Type</label><select id="pt"><option value="single">Single</option><option value="multi">Multi</option><option value="same_game_multi">Same game multi</option><option value="powerball">Power Ball</option></select>`}
     <label>Odds you got</label><input id="pp" inputmode="decimal" value="${esc(price)}">
-    <label>Stake ($)</label><input id="ps" inputmode="decimal" value="${esc(stake)}">
+    <label>Stake ($)</label><input id="ps" inputmode="decimal" value="${esc(stake)}"><div class="muted" id="pnudge" style="margin-top:6px"></div>
     <button class="primary" id="pgo">Save bet</button><button class="ghost" style="width:100%;margin-top:8px" id="pno">Cancel</button><div class="err" id="perr"></div>`);
   $("#pno").onclick = closeSheet;
+  const sugg = parseFloat(stake) || 0;
+  const nudge = () => {
+    const v = parseFloat($("#ps").value) || 0;
+    $("#pnudge").textContent = sugg > 0 && v > sugg * 1.25 ? `That's ${money(v - sugg)} above the suggested ${money(sugg)} (${(v / sugg).toFixed(1)}x). Your call.` : "";
+  };
+  $("#ps").oninput = nudge; nudge();
   $("#pgo").onclick = async () => {
     const p = parseFloat($("#pp").value), s = parseFloat($("#ps").value);
     if (!(p > 1) || !(s > 0)) return ($("#perr").textContent = "Enter the odds (above 1.00) and your stake.");
@@ -270,7 +304,7 @@ function placeSheet(id) {
 }
 
 function settleSheet(betId) {
-  const b = data.open.find(x => x.bet_id === betId);
+  const b = data.open.find(x => x.bet_id === betId) || data.results.find(x => x.bet_id === betId);
   openSheet(`<div class="sel">${esc(shortDesc(b))}</div><div class="muted">${money(b.stake)} at ${odds(b.price)}</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px">
       <button class="primary" style="margin:0" data-r="won">Won</button><button class="ghost" data-r="lost">Lost</button>
