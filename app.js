@@ -158,7 +158,7 @@ function recCard(r, withButton) {
   return `<div class="card"><div class="row"><div><div class="sel">${esc(r.selection)}${esc(lineTxt(r))}</div>
     <div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div>
     <div class="game">${esc(mkt(r.market))}</div></div><span class="tag ${r.tier}">${TIER[r.tier] || r.tier}</span></div>
-    <div class="nums"><div><span>Sportsbet</span> <b>${odds(r.sportsbet_price)}</b></div><div><span>Fair</span> <b>${odds(r.fair_price)}</b></div>
+    <div class="nums"><div><span>Sportsbet</span> <b>${odds(r.sportsbet_price)}</b></div><div><span>Win chance</span> <b>${Math.round(r.probability * 100)}%</b></div><div><span>Fair</span> <b>${odds(r.fair_price)}</b></div>
     <div><span>Value</span> <b class="${r.ev >= 0 ? "won" : "lost"}">${pct(r.ev)}</b></div>
     ${r.tier === "GOOD_VALUE" ? `<div><span>Stake</span> <b>${money(r.suggested_stake)}</b></div>` : `<div><span>Worth it at</span> <b>${odds(r.worth_it_at)}</b></div>`}</div>
     ${r.tier === "WATCH" ? `<div class="muted" style="margin-top:8px">Sportsbet looks far above every other bookmaker. Usually a data error: check the price in the app first.</div>` : ""}
