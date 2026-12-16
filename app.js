@@ -49,12 +49,15 @@ function signInScreen(msg = "") {
     <button class="ghost" style="width:100%;margin-top:8px" id="su">First time? Create my account</button>
     <div class="err" id="er">${esc(msg)}</div></div></main>`;
   const creds = () => ({ email: $("#em").value.trim(), password: $("#pw").value });
+  const filled = () => { const c = creds(); if (!c.email || c.password.length < 8) { $("#er").textContent = "Type your email and a password of at least 8 characters first."; return false; } return true; };
   $("#si").onclick = async () => {
+    if (!filled()) return;
     const { error } = await sb.auth.signInWithPassword(creds());
     if (error) return ($("#er").textContent = error.message);
     start();
   };
   $("#su").onclick = async () => {
+    if (!filled()) return;
     const { data: d, error } = await sb.auth.signUp({ ...creds(), options: { emailRedirectTo: location.origin + location.pathname } });
     if (error) return ($("#er").textContent = error.message);
     if (d.session) return start();
