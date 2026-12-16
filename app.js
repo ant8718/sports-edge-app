@@ -28,6 +28,7 @@ const recPrices = r => {
   const mine = new Set((data.accts || []).map(a => a.account));
   return Object.entries(p).filter(([b]) => mine.has(b)).sort((a, b) => b[1] - a[1]);
 };
+const priceAt = (r, b) => { const p = r.inputs && r.inputs.prices; return p ? (p[b] ?? null) : (recBook(r) === b ? r.sportsbet_price : null); };
 const mkt = m => ({ h2h: "Head to head", spreads: "Line", totals: "Total points", player_points: "Player points" }[m] || m);
 
 if ("serviceWorker" in navigator) {
@@ -366,15 +367,37 @@ function placeSheet(id) {
     ${id ? "" : `<label>What did you bet on?</label><input id="pd" placeholder="e.g. Kings to win, or a 3-leg multi">
       <label>Sport</label><select id="pc"><option>NBA</option><option>NBL</option><option>EPL</option><option>NFL</option><option>NRL</option><option>AFL</option><option>Racing</option><option>Other</option></select>
       <label>Type</label><select id="pt"><option value="single">Single</option><option value="multi">Multi</option><option value="same_game_multi">Same game multi</option><option value="powerball">Power Ball</option></select>`}
+    ${r ? `<label>Type</label><div style="display:flex;gap:6px"><button class="primary small" style="width:auto;margin:0" id="tsingle">Single</button><button class="ghost small" style="width:auto;margin:0" id="tmulti">Multi</button></div>
+      <div id="legbox" style="display:none;max-height:240px;overflow:auto;margin-top:8px"></div>` : ""}
     ${data.accts.length > 1 ? `<label>Account</label><select id="pa">${data.accts.map(a => `<option value="${a.account}"${a.account === acct ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>` : ""}
     <label>Odds you got</label><input id="pp" inputmode="decimal" value="${esc(price)}">
     <label>Stake ($)</label><input id="ps" inputmode="decimal" value="${esc(stake)}"><div class="muted" id="pnudge" style="margin-top:6px"></div>
     <button class="primary" id="pgo">Save bet</button><button class="ghost" style="width:100%;margin-top:8px" id="pno">Cancel</button><div class="err" id="perr"></div>`);
   $("#pno").onclick = closeSheet;
-  if ($("#pa") && r) $("#pa").onchange = () => {
-    const hit = recPrices(r).find(([b]) => b === $("#pa").value);
-    $("#pp").value = hit ? odds(hit[1]) : "";
+  // Multi: tick other picks as legs; the price fills in as the product at the chosen account.
+  let multi = false;
+  const book = () => ($("#pa") ? $("#pa").value : acct);
+  const extraLegs = () => [...document.querySelectorAll("#legbox input:checked")].map(c => data.today.find(x => String(x.rec_id) === c.value));
+  const refill = () => {
+    if (!r) return;
+    let p = priceAt(r, book());
+    if (multi) for (const l of extraLegs()) { const lp = priceAt(l, book()); p = p && lp ? p * lp : null; }
+    $("#pp").value = p ? odds(p) : "";
+    $("#pp").placeholder = p ? "" : "Type the price your bookie shows";
   };
+  if (r) {
+    const others = data.today.filter(x => x.rec_id !== r.rec_id && !data.betOf[x.rec_id] && x.tier !== "WATCH")
+      .sort((a, b) => a.start_time.localeCompare(b.start_time)).slice(0, 40);
+    $("#legbox").innerHTML = others.length ? others.map(x => `<label class="leg" style="display:flex;gap:10px;align-items:center;margin:0">
+        <input type="checkbox" value="${x.rec_id}" style="width:auto;margin:0"><div style="flex:1">${esc(x.selection)}${esc(lineTxt(x))}
+        <div class="game">${esc(x.competition)} · ${esc(x.home_team)} v ${esc(x.away_team)}</div></div><b>${odds(priceAt(x, book()) || x.sportsbet_price)}</b></label>`).join("")
+      : `<div class="muted">No other picks today to add.</div>`;
+    $("#legbox").onchange = refill;
+    const setType = m => { multi = m; $("#tsingle").className = (m ? "ghost" : "primary") + " small"; $("#tmulti").className = (m ? "primary" : "ghost") + " small";
+      $("#legbox").style.display = m ? "block" : "none"; refill(); };
+    $("#tsingle").onclick = () => setType(false); $("#tmulti").onclick = () => setType(true);
+  }
+  if ($("#pa") && r) $("#pa").onchange = refill;
   const sugg = parseFloat(stake) || 0;
   const nudge = () => {
     const v = parseFloat($("#ps").value) || 0;
@@ -386,12 +409,21 @@ function placeSheet(id) {
     if (!(p > 1) || !(s > 0)) return ($("#perr").textContent = "Enter the odds (above 1.00) and your stake.");
     const bal = data.bank ? Number(data.bank.balance) : 0;
     if (bal && s > bal * 0.2 && !confirm(`That's more than 20% of your balance (${money(bal * 0.2)}). Save anyway?`)) return;
+    const legsX = r && multi ? extraLegs() : [];
+    let multiArgs = null;
+    if (r && multi && !legsX.length) return ($("#perr").textContent = "Tick at least one more leg, or choose Single.");
+    if (legsX.length) {
+      const all = [r, ...legsX];
+      const sameGame = new Set(all.map(x => x.event_id)).size < all.length;
+      multiArgs = { p_bet_type: sameGame ? "same_game_multi" : "multi", p_rec_ids: all.map(x => x.rec_id),
+        p_description: all.map(x => `${x.selection}${lineTxt(x)}`).join(" + "), p_competition: null };
+    }
     const args = { p_stake: s, p_price: p,
       p_bet_type: id === "pb" ? "powerball" : (id ? "single" : $("#pt").value),
       p_rec_ids: id === "pb" ? legs.map(l => l.rec_id) : (id ? [Number(id)] : null),
       p_description: id ? desc : $("#pd").value.trim() || "Bet",
       p_competition: id ? null : $("#pc").value,
-      p_account: $("#pa") ? $("#pa").value : acct };
+      p_account: $("#pa") ? $("#pa").value : acct, ...(multiArgs || {}) };
     $("#pgo").disabled = true;
     const { data: bid, error } = await sb.rpc("log_bet", args);
     if (error) { $("#pgo").disabled = false; return ($("#perr").textContent = error.message); }
