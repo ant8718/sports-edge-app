@@ -19,6 +19,9 @@ const TIER = { GOOD_VALUE: "GOOD VALUE", LEAN: "LEAN", PICK: "PICK", WATCH: "CHE
 const lineTxt = r => r.line == null ? "" : (r.market === "spreads" && r.line > 0 ? " +" : " ") + r.line + (r.market === "player_points" ? " pts" : "");
 const ICON = { NBA: "🏀", NBL: "🏀", EPL: "⚽", NFL: "🏈", NRL: "🏉", AFL: "🏉", Racing: "🏇", Mixed: "🎯", Other: "🎯" };
 const ico = c => `<span class="ico">${ICON[c] || "🎯"}</span>`;
+const BOOKS = { sportsbet: "Sportsbet", pointsbetau: "PointsBet", ladbrokes_au: "Ladbrokes", neds: "Neds", tab: "TAB", unibet: "Unibet", betr_au: "Betr", playup: "PlayUp" };
+const bookName = b => BOOKS[b || "sportsbet"] || b;
+const recBook = r => (r && r.inputs && r.inputs.book) || "sportsbet";
 const mkt = m => ({ h2h: "Head to head", spreads: "Line", totals: "Total points", player_points: "Player points" }[m] || m);
 
 if ("serviceWorker" in navigator) {
@@ -85,15 +88,18 @@ async function load() {
     sb.from("bet_legs").select("rec_id, bet_id").not("rec_id", "is", null),
     sb.from("v_limit").select("*").maybeSingle(),
     sb.from("v_bet_comp").select("*"),
+    sb.from("v_account_balance").select("*").order("account"),
+    sb.from("v_bet_account").select("*"),
   ]);
   const err = q.find(r => r.error);
   if (err) { app.innerHTML = `<div class="empty">Couldn't load: ${esc(err.error.message)}</div>`; return; }
-  const [bank, run, today, pb, open, results, score, legs, limit, comps] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts] = q.map(r => r.data);
+  const acctOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
   legs.forEach(l => { betOf[l.rec_id] = l.bet_id; });
   const latestPb = pb.length ? pb.filter(r => r.run_id === (run && run.run_id)) : [];
-  data = { bank, run, today, pb: latestPb, open, results, score, betOf, limit, compOf };
+  data = { bank, run, today, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf };
   render();
 }
 
@@ -105,7 +111,7 @@ function header() {
   const openStake = data.open.reduce((s, b) => s + Number(b.stake), 0);
   return `<header><h1><span>Sports Edge</span></h1><div class="sub">${data.run ? "Prices checked " + esc(when(data.run.ran_at)) : "No engine run yet"}</div></header>
   <div class="stats">
-    <div class="stat"><div class="k">Balance</div><div class="v">${money(bal)}</div></div>
+    <div class="stat"><div class="k">${data.accts.length > 1 ? "Total balance" : "Balance"}</div><div class="v">${money(bal)}</div></div>
     <div class="stat"><div class="k">This month</div><div class="v ${monthPl >= 0 ? "won" : "lost"}">${money(monthPl)}</div></div>
     <div class="stat"><div class="k">In play</div><div class="v">${money(openStake)}</div></div>
   </div>${limitMeter()}`;
@@ -152,7 +158,8 @@ function render() {
   app.querySelectorAll("[data-settle]").forEach(b => b.onclick = () => settleSheet(b.dataset.settle));
   const pbBtn = $("#placepb"); if (pbBtn) pbBtn.onclick = () => placeSheet("pb");
   const other = $("#other"); if (other) other.onclick = () => placeSheet(null);
-  const balBtn = $("#bal"); if (balBtn) balBtn.onclick = balanceSheet;
+  app.querySelectorAll("[data-bal]").forEach(b => b.onclick = () => balanceSheet(b.dataset.bal));
+  const addA = $("#addacct"); if (addA) addA.onclick = addAccountSheet;
   app.querySelectorAll("[data-period]").forEach(b => b.onclick = () => { period = b.dataset.period; render(); });
   app.querySelectorAll("[data-sport]").forEach(b => b.onclick = () => { sport = b.dataset.sport; render(); });
   const lm = $("#limit"); if (lm) lm.onclick = limitSheet;
@@ -170,10 +177,10 @@ function recCard(r, withButton) {
   return `<div class="card${r.tier === "GOOD_VALUE" ? " hot" : ""}"><div class="row"><div><div class="sel">${ico(r.competition)}${esc(r.selection)}${esc(lineTxt(r))}</div>
     <div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div>
     <div class="game">${esc(mkt(r.market))}</div></div><span class="tag ${r.tier}">${TIER[r.tier] || r.tier}</span></div>
-    <div class="nums"><div><span>Sportsbet</span> <b>${odds(r.sportsbet_price)}</b></div><div><span>Win chance</span> <b>${Math.round(r.probability * 100)}%</b></div><div><span>Fair</span> <b>${odds(r.fair_price)}</b></div>
+    <div class="nums"><div><span>${esc(bookName(recBook(r)))}</span> <b>${odds(r.sportsbet_price)}</b></div><div><span>Win chance</span> <b>${Math.round(r.probability * 100)}%</b></div><div><span>Fair</span> <b>${odds(r.fair_price)}</b></div>
     <div><span>Value</span> <b class="${r.ev >= 0 ? "won" : "lost"}">${pct(r.ev)}</b></div>
     ${r.tier === "GOOD_VALUE" ? `<div><span>Stake</span> <b>${money(r.suggested_stake)}</b></div>` : `<div><span>Worth it at</span> <b>${odds(r.worth_it_at)}</b></div>`}</div>
-    ${r.tier === "WATCH" ? `<div class="muted" style="margin-top:8px">Sportsbet looks far above every other bookmaker. Usually a data error: check the price in the app first.</div>` : ""}
+    ${r.tier === "WATCH" ? `<div class="muted" style="margin-top:8px">${esc(bookName(recBook(r)))} looks far above every other bookmaker. Usually a data error: check the price in its app first.</div>` : ""}
     ${withButton ? `<button class="${r.tier === "GOOD_VALUE" ? "primary" : "ghost"}" style="width:100%;margin-top:12px" data-place="${r.rec_id}">I placed this bet</button>` : ""}</div>`;
 }
 
@@ -185,7 +192,7 @@ function renderToday() {
   const lean = data.today.filter(r => r.tier === "LEAN" && !placed(r));
   const pick = data.today.filter(r => r.tier === "PICK" && r.market !== "player_points" && !placed(r)).slice(0, 15);
   let h = `<h2>Good value</h2>` + (good.length ? good.map(r => recCard(r, true)).join("")
-    : `<div class="card empty">${placedGood ? "You've placed today's good value bets. They're under My bets." : "Nothing good enough right now. Sportsbet is at or below the fair price on everything checked. No bet is the right call."}</div>`);
+    : `<div class="card empty">${placedGood ? "You've placed today's good value bets. They're under My bets." : "Nothing good enough right now. Your bookmakers are at or below the fair price on everything checked. No bet is the right call."}</div>`);
   if (watch.length) h += `<h2>Check price</h2>` + watch.map(r => recCard(r, true)).join("");
   if (data.pb.length && data.pb.some(placed)) {
     h += `<h2>Power Ball</h2><div class="card muted">Placed. Today's Power Ball is under My bets.</div>`;
@@ -207,7 +214,7 @@ function renderToday() {
 const RES = { won: "Won", lost: "Lost", void: "Void", cashed_out: "Cashed out", half_won: "Half won", half_lost: "Half lost" };
 function renderBets() {
   const tot = data.results.reduce((s, b) => s + Number(b.profit || 0), 0);
-  let h = `<h2>Open</h2>` + (data.open.length ? data.open.map(b => `<div class="card${b.bet_type === "powerball" ? " pb" : ""}"><div class="row"><div class="sel">${ico(data.compOf[b.bet_id])}${esc(betTitle(b))}</div><span class="muted" style="white-space:nowrap">${esc(day(b.placed_at))}</span></div>${legList(b)}
+  let h = `<h2>Open</h2>` + (data.open.length ? data.open.map(b => `<div class="card${b.bet_type === "powerball" ? " pb" : ""}"><div class="row"><div class="sel">${ico(data.compOf[b.bet_id])}${esc(betTitle(b))}</div><span class="muted" style="white-space:nowrap">${esc(day(b.placed_at))}${data.accts.length > 1 ? "<br>" + esc(bookName(data.acctOf[b.bet_id])) : ""}</span></div>${legList(b)}
      <div class="nums"><div><span>Stake</span> <b>${money(b.stake)}</b></div><div><span>Odds</span> <b>${odds(b.price)}</b></div><div><span>Returns</span> <b>${money(b.stake * b.price)}</b></div></div>
      <button class="ghost small" style="margin-top:10px" data-settle="${esc(b.bet_id)}">Mark result</button></div>`).join("")
     : `<div class="card empty">No open bets.</div>`);
@@ -279,8 +286,13 @@ function renderResults() {
      <div><span>Profit</span> <b class="${pl >= 0 ? "won" : "lost"}">${money(pl)}</b></div><div><span>ROI</span> <b>${staked ? pct(pl / staked) : "-"}</b></div></div>
      ${pb.length ? `<div class="muted" style="margin-top:8px">Power Ball: ${pb.length} settled, <span class="${pbPl >= 0 ? "won" : "lost"}">${money(pbPl)}</span></div>` : ""}
      ${rs.length ? "" : `<div class="muted" style="margin-top:8px">No settled bets in this period.</div>`}
-     <button class="ghost small" style="margin-top:12px" id="bal">Update my balance</button>
-     ${data.bank ? `<div class="muted" style="margin-top:8px">Last balance check ${money(data.bank.last_check)} on ${esc(day(data.bank.checked_at))}.</div>` : ""}</div>`;
+     </div>`;
+  h += `<h2>My accounts</h2><div class="card"><table>${data.accts.map(a =>
+     `<tr><td>${esc(a.name)}<div class="muted">checked ${esc(day(a.checked_at))}</div></td><td style="text-align:right"><b>${money(a.balance)}</b></td>
+      <td style="text-align:right"><button class="ghost small" style="width:auto;margin:0" data-bal="${esc(a.account)}">Update</button></td></tr>`).join("")}
+     <tr><td><b>Total</b></td><td style="text-align:right"><b>${money(data.bank && data.bank.balance)}</b></td><td></td></tr></table>
+     <div class="muted" style="margin-top:8px">Each balance moves by itself as bets are placed and settled. Update one when it doesn't match that bookmaker's app.</div>
+     <button class="ghost small" style="margin-top:12px" id="addacct">Add an account</button></div>`;
   const order = ["GOOD_VALUE", "LEAN", "PICK", "WATCH", "NO_BET"];
   const sc = [...data.score].sort((a, b) => order.indexOf(a.tier) - order.indexOf(b.tier));
   h += `<h2>Model scoreboard (all time)</h2><div class="card">${sc.length ? `<table><tr><th>Tier</th><th>Settled</th><th>Win</th><th>$1 P/L</th><th>CLV</th></tr>${sc.map(s =>
@@ -337,11 +349,14 @@ function placeSheet(id) {
     stake = r.suggested_stake > 0 ? Number(r.suggested_stake).toFixed(2) : "";
     desc = `${r.home_team} v ${r.away_team} | ${mkt(r.market)} | ${r.selection}${lineTxt(r)}`;
   }
-  const warn = r && r.tier !== "GOOD_VALUE" ? `<div class="muted" style="margin-top:6px">${r.tier === "WATCH" ? "Check this price in Sportsbet first. It looks like a data error." : "This is a paper pick. The model doesn't suggest money on it (value " + pct(r.ev) + "). Logging it keeps your record complete."}</div>` : "";
-  openSheet(`<div class="sel">${esc(title)}</div>${warn}
+  const acct = id && id !== "pb" ? recBook(r) : "sportsbet";
+  const where = r ? `<div class="muted" style="margin-top:4px">Best price: ${esc(bookName(acct))} ${odds(r.sportsbet_price)}</div>` : "";
+  const warn = r && r.tier !== "GOOD_VALUE" ? `<div class="muted" style="margin-top:6px">${r.tier === "WATCH" ? "Check this price in " + bookName(acct) + " first. It looks like a data error." : "This is a paper pick. The model doesn't suggest money on it (value " + pct(r.ev) + "). Logging it keeps your record complete."}</div>` : "";
+  openSheet(`<div class="sel">${esc(title)}</div>${where}${warn}
     ${id ? "" : `<label>What did you bet on?</label><input id="pd" placeholder="e.g. Kings to win, or a 3-leg multi">
       <label>Sport</label><select id="pc"><option>NBA</option><option>NBL</option><option>EPL</option><option>NFL</option><option>NRL</option><option>AFL</option><option>Racing</option><option>Other</option></select>
       <label>Type</label><select id="pt"><option value="single">Single</option><option value="multi">Multi</option><option value="same_game_multi">Same game multi</option><option value="powerball">Power Ball</option></select>`}
+    ${data.accts.length > 1 ? `<label>Account</label><select id="pa">${data.accts.map(a => `<option value="${a.account}"${a.account === acct ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>` : ""}
     <label>Odds you got</label><input id="pp" inputmode="decimal" value="${esc(price)}">
     <label>Stake ($)</label><input id="ps" inputmode="decimal" value="${esc(stake)}"><div class="muted" id="pnudge" style="margin-top:6px"></div>
     <button class="primary" id="pgo">Save bet</button><button class="ghost" style="width:100%;margin-top:8px" id="pno">Cancel</button><div class="err" id="perr"></div>`);
@@ -361,7 +376,8 @@ function placeSheet(id) {
       p_bet_type: id === "pb" ? "powerball" : (id ? "single" : $("#pt").value),
       p_rec_ids: id === "pb" ? legs.map(l => l.rec_id) : (id ? [Number(id)] : null),
       p_description: id ? desc : $("#pd").value.trim() || "Bet",
-      p_competition: id ? null : $("#pc").value };
+      p_competition: id ? null : $("#pc").value,
+      p_account: $("#pa") ? $("#pa").value : acct };
     $("#pgo").disabled = true;
     const { data: bid, error } = await sb.rpc("log_bet", args);
     if (error) { $("#pgo").disabled = false; return ($("#perr").textContent = error.message); }
@@ -390,16 +406,32 @@ function settleSheet(betId) {
   $("#cogo").onclick = () => { const v = parseFloat($("#coa").value); if (v >= 0) save("cashed_out", v); };
 }
 
-function balanceSheet() {
-  openSheet(`<div class="sel">Update balance</div><div class="muted">Type the balance your Sportsbet app shows now.</div>
+function balanceSheet(acct = "sportsbet") {
+  openSheet(`<div class="sel">Update ${esc(bookName(acct))} balance</div><div class="muted">Type the balance your ${esc(bookName(acct))} app shows now.</div>
     <label>Balance ($)</label><input id="ba" inputmode="decimal">
     <button class="primary" id="bgo">Save</button><button class="ghost" style="width:100%;margin-top:8px" id="bno">Cancel</button><div class="err" id="berr"></div>`);
   $("#bno").onclick = closeSheet;
   $("#bgo").onclick = async () => {
     const v = parseFloat($("#ba").value); if (!(v >= 0)) return;
-    const { error } = await sb.rpc("log_balance", { p_amount: v });
+    const { error } = await sb.rpc("log_balance", { p_amount: v, p_kind: "balance_check", p_account: acct });
     if (error) return ($("#berr").textContent = error.message);
     closeSheet(); await load(); toast("Balance saved");
+  };
+}
+
+function addAccountSheet() {
+  const have = new Set(data.accts.map(a => a.account));
+  const opts = Object.entries(BOOKS).filter(([k]) => !have.has(k));
+  openSheet(`<div class="sel">Add an account</div><div class="muted">Pick the bookmaker and type its balance now. The value check then uses the best price across your accounts.</div>
+    <label>Bookmaker</label><select id="aa">${opts.map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join("")}</select>
+    <label>Balance ($)</label><input id="ab" inputmode="decimal" placeholder="0.00">
+    <button class="primary" id="ago">Add</button><button class="ghost" style="width:100%;margin-top:8px" id="ano">Cancel</button><div class="err" id="aerr"></div>`);
+  $("#ano").onclick = closeSheet;
+  $("#ago").onclick = async () => {
+    const v = parseFloat($("#ab").value); if (!(v >= 0)) return ($("#aerr").textContent = "Type the balance, 0 if it's empty.");
+    const { error } = await sb.rpc("add_account", { p_code: $("#aa").value, p_balance: v });
+    if (error) return ($("#aerr").textContent = error.message);
+    closeSheet(); await load(); toast("Account added");
   };
 }
 
