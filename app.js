@@ -17,6 +17,8 @@ const when = t => new Date(t).toLocaleString("en-AU", { timeZone: TZ, weekday: "
 const day = t => new Date(t).toLocaleDateString("en-AU", { timeZone: TZ, day: "numeric", month: "short" });
 const TIER = { GOOD_VALUE: "GOOD VALUE", LEAN: "LEAN", PICK: "PICK", WATCH: "CHECK PRICE" };
 const lineTxt = r => r.line == null ? "" : (r.market === "spreads" && r.line > 0 ? " +" : " ") + r.line;
+const ICON = { NBA: "🏀", NBL: "🏀", EPL: "⚽", NFL: "🏈", NRL: "🏉", AFL: "🏉", Racing: "🏇", Mixed: "🎯", Other: "🎯" };
+const ico = c => `<span class="ico">${ICON[c] || "🎯"}</span>`;
 const mkt = m => ({ h2h: "Head to head", spreads: "Line", totals: "Total points" }[m] || m);
 
 if ("serviceWorker" in navigator) {
@@ -101,7 +103,7 @@ function header() {
   const monthPl = data.results.filter(r => new Date(r.settled_at).toLocaleDateString("en-AU", { timeZone: TZ, month: "numeric", year: "numeric" }) === m)
     .reduce((s, r) => s + Number(r.profit || 0), 0);
   const openStake = data.open.reduce((s, b) => s + Number(b.stake), 0);
-  return `<header><h1>Sports Edge</h1><div class="sub">${data.run ? "Prices checked " + esc(when(data.run.ran_at)) : "No engine run yet"}</div></header>
+  return `<header><h1><span>Sports Edge</span></h1><div class="sub">${data.run ? "Prices checked " + esc(when(data.run.ran_at)) : "No engine run yet"}</div></header>
   <div class="stats">
     <div class="stat"><div class="k">Balance</div><div class="v">${money(bal)}</div></div>
     <div class="stat"><div class="k">This month</div><div class="v ${monthPl >= 0 ? "won" : "lost"}">${money(monthPl)}</div></div>
@@ -139,6 +141,13 @@ function render() {
   if (!data.today) return;
   const body = { today: renderToday, bets: renderBets, results: renderResults }[tab]();
   app.innerHTML = header() + `<main>${body}<div class="help">${HELP}</div></main>`;
+  app.querySelectorAll(".stat .v").forEach(el => {
+    const m = el.textContent.match(/^(-?)\$([0-9.]+)$/); if (!m) return;
+    const target = parseFloat(m[2]), sign = m[1]; const t0 = performance.now();
+    const step = t => { const k = Math.min(1, (t - t0) / 600), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = sign + "$" + (target * e).toFixed(2); if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  });
   app.querySelectorAll("[data-place]").forEach(b => b.onclick = () => placeSheet(b.dataset.place));
   app.querySelectorAll("[data-settle]").forEach(b => b.onclick = () => settleSheet(b.dataset.settle));
   const pbBtn = $("#placepb"); if (pbBtn) pbBtn.onclick = () => placeSheet("pb");
@@ -158,7 +167,7 @@ function render() {
 }
 
 function recCard(r, withButton) {
-  return `<div class="card"><div class="row"><div><div class="sel">${esc(r.selection)}${esc(lineTxt(r))}</div>
+  return `<div class="card${r.tier === "GOOD_VALUE" ? " hot" : ""}"><div class="row"><div><div class="sel">${ico(r.competition)}${esc(r.selection)}${esc(lineTxt(r))}</div>
     <div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div>
     <div class="game">${esc(mkt(r.market))}</div></div><span class="tag ${r.tier}">${TIER[r.tier] || r.tier}</span></div>
     <div class="nums"><div><span>Sportsbet</span> <b>${odds(r.sportsbet_price)}</b></div><div><span>Win chance</span> <b>${Math.round(r.probability * 100)}%</b></div><div><span>Fair</span> <b>${odds(r.fair_price)}</b></div>
@@ -183,10 +192,10 @@ function renderToday() {
   } else if (data.pb.length) {
     const p = data.pb[0];
     const ev = p.combined_price * p.true_prob - 1;
-    h += `<h2>Power Ball</h2><div class="card"><div class="row"><div class="sel">${data.pb.length}-leg multi at ${odds(p.combined_price)}</div><span class="tag POWERBALL">POWER BALL</span></div>
+    h += `<h2>Power Ball</h2><div class="card pb"><div class="row"><div class="sel">${data.pb.length}-leg multi at ${odds(p.combined_price)}</div><span class="tag POWERBALL">POWER BALL</span></div>
       <div class="nums"><div><span>True win chance</span> <b>${(p.true_prob * 100).toFixed(1)}% (1 in ${Math.round(1 / p.true_prob)})</b></div>
       <div><span>Suggested</span> <b>${money(p.suggested_stake)}</b></div><div><span>Value</span> <b class="${ev >= 0 ? "won" : "lost"}">${pct(ev)}</b></div></div>
-      <div style="margin-top:10px">${data.pb.map(l => `<div class="leg"><div>${esc(l.selection)}<div class="game">${esc(l.competition)} · ${esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></div>`).join("")}</div>
+      <div style="margin-top:10px">${data.pb.map(l => `<div class="leg"><div>${ico(l.competition)}${esc(l.selection)}<div class="game">${esc(l.competition)} · ${esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></div>`).join("")}</div>
       <div class="muted">Sportsbet may price the multi a little differently. Use the price it shows.</div>
       <button class="primary" id="placepb">I placed the Power Ball</button></div>`;
   }
@@ -198,17 +207,34 @@ function renderToday() {
 const RES = { won: "Won", lost: "Lost", void: "Void", cashed_out: "Cashed out", half_won: "Half won", half_lost: "Half lost" };
 function renderBets() {
   const tot = data.results.reduce((s, b) => s + Number(b.profit || 0), 0);
-  let h = `<h2>Open</h2>` + (data.open.length ? data.open.map(b => `<div class="card"><div class="row"><div class="sel">${esc(shortDesc(b))}</div><span class="muted">${esc(day(b.placed_at))}</span></div>
+  let h = `<h2>Open</h2>` + (data.open.length ? data.open.map(b => `<div class="card${b.bet_type === "powerball" ? " pb" : ""}"><div class="row"><div class="sel">${ico(data.compOf[b.bet_id])}${esc(betTitle(b))}</div><span class="muted" style="white-space:nowrap">${esc(day(b.placed_at))}</span></div>${legList(b)}
      <div class="nums"><div><span>Stake</span> <b>${money(b.stake)}</b></div><div><span>Odds</span> <b>${odds(b.price)}</b></div><div><span>Returns</span> <b>${money(b.stake * b.price)}</b></div></div>
      <button class="ghost small" style="margin-top:10px" data-settle="${esc(b.bet_id)}">Mark result</button></div>`).join("")
     : `<div class="card empty">No open bets.</div>`);
   h += `<h2>Settled</h2>` + (data.results.length ? `<div class="card"><table><tr><th>Bet</th><th>Odds</th><th>Stake</th><th>Profit</th></tr>${data.results.slice(0, 40).map(b =>
-     `<tr data-settle="${esc(b.bet_id)}" style="cursor:pointer"><td>${esc(shortDesc(b))}<div class="game">${esc(day(b.settled_at))} · tap to change</div></td><td>${odds(b.price)}</td><td>${money(b.stake)}</td><td class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}<div class="game">${RES[b.result] || b.result}</div></td></tr>`).join("")}
+     `<tr data-settle="${esc(b.bet_id)}" style="cursor:pointer"><td>${esc(betTitle(b))}<div class="game">${esc(day(b.settled_at))} · tap to change</div></td><td>${odds(b.price)}</td><td>${money(b.stake)}</td><td class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}<div class="game">${RES[b.result] || b.result}</div></td></tr>`).join("")}
      <tr><td><b>Total</b></td><td></td><td>${money(data.results.reduce((s, b) => s + Number(b.stake), 0))}</td><td class="${tot >= 0 ? "won" : "lost"}"><b>${tot > 0 ? "+" : ""}${money(tot)}</b></td></tr></table></div>`
     : `<div class="card empty">Nothing settled yet.</div>`);
   return h;
 }
 
+function legsOf(b) {
+  const n = String(b.notes || "").split(" || ")[0].replace(/^POWERBALL:\s*/i, "");
+  const last = n.split(" | ").slice(-1)[0];
+  const parts = last.split(" + ");
+  return parts.length > 1 ? parts : null;
+}
+function betTitle(b) {
+  const legs = legsOf(b);
+  if (b.bet_type === "powerball") return `Power Ball · ${legs ? legs.length + " legs" : "multi"}`;
+  if (legs) return `${legs.length}-leg multi`;
+  return shortDesc(b);
+}
+function legList(b) {
+  const legs = legsOf(b); if (!legs) return "";
+  return `<div class="legs">${legs.map(l => { const m = l.match(/^(.*?)\s+([0-9]+\.[0-9]+)$/);
+    return `<div><span>${esc(m ? m[1] : l)}</span><b>${m ? esc(m[2]) : ""}</b></div>`; }).join("")}</div>`;
+}
 function shortDesc(b) {
   const n = String(b.notes || b.bet_id);
   return n.split(" || ")[0].split(" | ").slice(-1)[0].slice(0, 60);
