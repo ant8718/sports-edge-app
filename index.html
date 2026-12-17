@@ -9,6 +9,13 @@
 <meta name="theme-color" content="#0b1220">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="splash/splash-750x1334.png">
+<link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-1170x2532.png">
+<link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-1179x2556.png">
+<link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-1206x2622.png">
+<link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-1284x2778.png">
+<link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-1290x2796.png">
+<link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="splash/splash-1320x2868.png">
 <title>Sports Edge</title>
 <style>
   :root { --bg:#0b1220; --card:#131c2e; --line:#22304a; --text:#e6edf7; --muted:#8fa1bd;
@@ -90,7 +97,7 @@
   .mini.show { transform: translate3d(0,0,0); pointer-events: auto; }
   .mini b { font-size: 18px; font-variant-numeric: tabular-nums; } .mini span { font-weight: 700; }
   .brand { display:flex; justify-content:space-between; align-items:center; }
-  .brand h1 { font-size: 20px; margin: 0; }
+  .brand h1 { font-size: 20px; margin: 0; display:flex; align-items:center; }
   .hero { margin-top: 10px; display:flex; justify-content:space-between; align-items:flex-end; gap: 12px; }
   .hero .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
   .hero .big { font-size: 34px; font-weight: 750; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
@@ -159,7 +166,23 @@
   .segc::-webkit-scrollbar { display:none; }
   .segc button { flex:1 0 auto; background:transparent; color:var(--muted); padding:8px 10px; font-size:14px; border-radius:9px; white-space:nowrap; transition: background .2s, color .2s; }
   .segc button.on { background:var(--card); color:var(--text); box-shadow: 0 1px 0 rgba(255,255,255,.06) inset, 0 2px 8px rgba(0,0,0,.35); }
-  nav button[hidden] { display:none; }
+  nav[hidden], nav button[hidden] { display:none !important; }
+  .logo { vertical-align:-5px; margin-right:8px; border-radius:7px; box-shadow:0 2px 10px rgba(52,211,153,.18); }
+  .signin { max-width:420px; margin:0 auto; padding: calc(40px + env(safe-area-inset-top)) 16px 30px; }
+  .sihead { text-align:center; margin-bottom:22px; } .sihead .logo { margin:0 0 12px; border-radius:18px; animation: fadeUp .6s both; box-shadow:0 10px 40px rgba(52,211,153,.25); }
+  .sihead h1 { font-size:28px; margin:0 0 6px; } .sihead h1 span { display:inline-block; background: linear-gradient(90deg, #e6edf7, #34d399, #60a5fa, #e6edf7); background-size:200% 100%; -webkit-background-clip:text; background-clip:text; color:transparent; animation: shine 6s linear infinite; }
+  .art { width:100%; max-width:320px; height:auto; display:block; margin:14px auto 4px; }
+  .art .pop { animation: pop .6s .25s both; transform-origin: 225px 62px; } .art .draw { stroke-dasharray:30; stroke-dashoffset:30; animation: dash .5s .1s forwards; }
+  .art .ringdraw { animation: ringIn 1s .15s both; } .art .grow { animation: growW .9s .15s both; transform-origin: 40px 56px; }
+  @keyframes pop { from { opacity:0; transform:scale(.8); } to { opacity:1; transform:none; } }
+  @keyframes dash { to { stroke-dashoffset:0; } }
+  @keyframes ringIn { from { stroke-dasharray: 0 100; } }
+  @keyframes growW { from { transform: scaleX(.1); } }
+  .radar { width:96px; height:96px; display:block; margin: 4px auto 12px; }
+  .radar .sweep { transform-origin:60px 60px; animation: spin 3.2s linear infinite; }
+  .radar .blip { animation: blip 3.2s ease-in-out infinite; } .radar .b2 { animation-delay: 1.6s; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes blip { 0%,70%,100% { opacity:.15; } 80% { opacity:1; } }
   .stale { margin-top:10px; padding:8px 10px; border-radius:10px; background:rgba(251,191,36,.1); border:1px solid rgba(251,191,36,.25); color:#fcd34d; font-size:13px; }
   .golive { margin-top: 10px; } .admintitle { margin-top:16px; color:var(--muted); font-size:13px; display:flex; gap:8px; align-items:center; }
   .tag.ADMIN { background:rgba(167,139,250,.18); color:var(--pick); } .key { font-style:normal; font-size:10px; font-weight:700; color:var(--good); border:1px solid rgba(52,211,153,.4); border-radius:5px; padding:1px 4px; margin-left:4px; vertical-align:2px; } .glhead { display:flex; gap:14px; align-items:center; margin: 10px 0 6px; }

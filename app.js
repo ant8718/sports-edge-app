@@ -88,12 +88,14 @@ async function start() {
 
 function signInScreen(msg = "") {
   $("#nav").hidden = true;
-  app.innerHTML = `<header><h1>Sports Edge</h1><div class="sub">Sign in</div></header><main>
-    <div class="card"><label>Email</label><input id="em" type="email" autocomplete="username">
+  app.innerHTML = `<div class="signin"><div class="sihead">${LOGO(72)}<h1><span>Sports Edge</span></h1>
+    <div class="muted">Bet only when the price is wrong.</div></div>
+    <div class="card"><label>Email</label><input id="em" type="email" autocomplete="username" inputmode="email">
     <label>Password</label><input id="pw" type="password" autocomplete="current-password">
     <button class="primary" id="si">Sign in</button>
-    <button class="ghost" style="width:100%;margin-top:8px" id="su">First time? Create my account</button>
-    <div class="err" id="er">${esc(msg)}</div></div></main>`;
+    <button class="ghost" style="width:100%;margin-top:8px" id="fp">Forgot password?</button>
+    <div class="err" id="er">${esc(msg)}</div></div>
+    <div class="muted" style="text-align:center;font-size:12px;margin-top:14px">Invite only while in testing. 18+. Gambling Help Online 1800 858 858.</div></div>`;
   const creds = () => ({ email: $("#em").value.trim(), password: $("#pw").value });
   const filled = () => { const c = creds(); if (!c.email || c.password.length < 8) { $("#er").textContent = "Type your email and a password of at least 8 characters first."; return false; } return true; };
   $("#si").onclick = async () => {
@@ -102,12 +104,12 @@ function signInScreen(msg = "") {
     if (error) return ($("#er").textContent = error.message);
     start();
   };
-  $("#su").onclick = async () => {
-    if (!filled()) return;
-    const { data: d, error } = await sb.auth.signUp({ ...creds(), options: { emailRedirectTo: location.origin + location.pathname } });
-    if (error) return ($("#er").textContent = error.message);
-    if (d.session) return start();
-    $("#er").textContent = "Check your email and tap the confirm link, then come back here and sign in.";
+  $("#fp").onclick = async () => {
+    const email = $("#em").value.trim();
+    if (!email) { $("#er").textContent = "Type your email first, then tap Forgot password."; return; }
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    $("#er").textContent = error ? error.message : "If that email has an account, a reset link is on its way.";
+    $("#er").style.color = error ? "" : "var(--good)";
   };
 }
 
@@ -183,7 +185,7 @@ function header() {
     bar = `<div class="limitbar" id="limit" title="Monthly loss limit"><div style="width:${Math.max(2, u * 100).toFixed(0)}%;background:${col}"></div></div>
       <div class="sub" style="font-size:12px;color:var(--muted);margin-top:4px">${u >= 1 ? "Loss limit reached: no suggestions until the 1st" : `Loss limit: ${money(Math.max(0, lim - used))} of ${money(lim)} left this month`}</div>`;
   }
-  return `<header class="top" id="top"><div class="brand"><h1><span>Sports Edge</span></h1><div style="display:flex;gap:14px;align-items:center"><a href="#" id="about" style="color:var(--lean);font-size:13px">How it works</a><button id="settings" class="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div></div>
+  return `<header class="top" id="top"><div class="brand"><h1>${LOGO(26)}<span>Sports Edge</span></h1><div style="display:flex;gap:14px;align-items:center"><a href="#" id="about" style="color:var(--lean);font-size:13px">How it works</a><button id="settings" class="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div></div>
     <div class="hero"><div><div class="k">${data.accts.length > 1 ? "Total balance" : "Balance"}</div><div class="big" data-count="${bal ?? ""}">${money(bal)}</div></div>${sparkline(trend)}</div>
     <div class="chips"><span class="chip">This month <b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></span><span class="chip">In play <b>${money(openStake)}</b></span>
       <span class="chip">${data.run ? "Prices " + esc(when(data.run.ran_at)) : "No engine run yet"}</span></div>${bar}</header>
@@ -374,7 +376,7 @@ function renderToday() {
     <div class="muted" style="margin-top:6px">Picks and pick alerts are off until ${esc(whenD(P.break_until))}. Your bets, record and results still work.</div>
     <div class="muted" style="margin-top:10px">Need to talk? <a href="tel:1800858858" style="color:var(--lean)">Gambling Help Online 1800 858 858</a> (free, 24/7).</div></div>`;
   let h = healthBanner() + `<h2>Good value</h2>` + (good.length ? good.map(r => recCard(r, true)).join("")
-    : `<div class="card empty">${placedGood ? "You've placed today's good value bets. They're under My bets." : "Nothing good enough right now. Your bookmakers are at or below the fair price on everything checked. No bet is the right call."}</div>`);
+    : `<div class="card empty">${placedGood ? "" : RADAR}${placedGood ? "You've placed today's good value bets. They're under My bets." : "Nothing good enough right now. Your bookmakers are at or below the fair price on everything checked. No bet is the right call."}</div>`);
   if (watch.length) h += `<h2>Check price</h2>` + watch.map(r => recCard(r, true)).join("");
   if (data.pb.length && data.pb.some(placed)) {
     h += `<h2>Power Ball</h2><div class="card muted">Placed. Today's Power Ball is under My bets.</div>`;
@@ -926,15 +928,43 @@ async function shareLink(url, title, text) {
 }
 
 // First-run intro: three short screens. Shown once, and again from How it works.
+// Brand mark (same drawing as the app icon).
+const LOGO = (px) => `<svg class="logo" width="${px}" height="${px}" viewBox="0 0 512 512" aria-hidden="true"><defs>
+  <linearGradient id="lgb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#16304a"/><stop offset="1" stop-color="#0a101d"/></linearGradient>
+  <linearGradient id="lgl" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#60a5fa"/><stop offset="1" stop-color="#34d399"/></linearGradient></defs>
+  <rect width="512" height="512" rx="120" fill="url(#lgb)"/>
+  <path d="M104 372 L196 288 L262 326 L392 170" fill="none" stroke="url(#lgl)" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="392" cy="170" r="34" fill="#34d399"/><circle cx="392" cy="170" r="13" fill="#eafff6"/></svg>`;
+// Calm scanning radar for days with nothing worth betting.
+const RADAR = `<svg viewBox="0 0 120 120" class="radar" aria-hidden="true"><defs><linearGradient id="rsw" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#34d399" stop-opacity="0"/><stop offset="1" stop-color="#34d399" stop-opacity=".45"/></linearGradient></defs>
+  <circle cx="60" cy="60" r="50" fill="none" stroke="#22304a" stroke-width="2"/><circle cx="60" cy="60" r="32" fill="none" stroke="#22304a" stroke-width="2"/><circle cx="60" cy="60" r="14" fill="none" stroke="#22304a" stroke-width="2"/>
+  <g class="sweep"><path d="M60 60 L110 60 A50 50 0 0 0 95 24.6 Z" fill="url(#rsw)"/></g><circle cx="60" cy="60" r="4" fill="#34d399"/>
+  <circle cx="84" cy="40" r="3" fill="#8fa1bd" class="blip"/><circle cx="38" cy="78" r="3" fill="#8fa1bd" class="blip b2"/></svg>`;
+// One small animated drawing per intro step.
+const INTRO_ART = [
+  `<svg viewBox="0 0 300 120" class="art"><rect x="20" y="30" width="110" height="64" rx="14" fill="#131c2e" stroke="#22304a" stroke-width="2"/>
+    <text x="75" y="56" text-anchor="middle" fill="#8fa1bd" font-size="13">Fair price</text><text x="75" y="81" text-anchor="middle" fill="#e6edf7" font-size="22" font-weight="700">2.00</text>
+    <rect x="170" y="30" width="110" height="64" rx="14" fill="rgba(52,211,153,.12)" stroke="#34d399" stroke-width="2" class="pop"/>
+    <text x="225" y="56" text-anchor="middle" fill="#8fa1bd" font-size="13">Your bookie</text><text x="225" y="81" text-anchor="middle" fill="#34d399" font-size="22" font-weight="700">2.20</text>
+    <path d="M136 62 H160" stroke="#34d399" stroke-width="3" stroke-linecap="round" class="draw"/><path d="M152 54 L161 62 L152 70" fill="none" stroke="#34d399" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  `<svg viewBox="0 0 300 120" class="art"><circle cx="150" cy="60" r="42" fill="none" stroke="#22304a" stroke-width="10"/>
+    <circle cx="150" cy="60" r="42" fill="none" stroke="#34d399" stroke-width="10" stroke-linecap="round" pathLength="100" stroke-dasharray="62 100" transform="rotate(-90 150 60)" class="ringdraw"/>
+    <text x="150" y="67" text-anchor="middle" fill="#e6edf7" font-size="22" font-weight="700">62%</text>
+    <text x="50" y="66" text-anchor="middle" fill="#8fa1bd" font-size="13">true chance</text><text x="250" y="66" text-anchor="middle" fill="#8fa1bd" font-size="13">fair 1.61</text></svg>`,
+  `<svg viewBox="0 0 300 120" class="art"><rect x="40" y="48" width="220" height="16" rx="8" fill="#22304a"/>
+    <rect x="40" y="48" width="44" height="16" rx="8" fill="#34d399" class="grow"/><line x1="128" y1="38" x2="128" y2="74" stroke="#fbbf24" stroke-width="3" stroke-dasharray="4 4"/>
+    <text x="62" y="92" text-anchor="middle" fill="#34d399" font-size="13">stake</text><text x="128" y="30" text-anchor="middle" fill="#fbbf24" font-size="13">cap</text>
+    <text x="150" y="112" text-anchor="middle" fill="#8fa1bd" font-size="12">a small slice of your balance</text></svg>`];
 const INTRO = [
   ["Bet only when the price is wrong", "Bookmakers build a margin into every price. Sports Edge works out what each bet is really worth from the sharpest markets, then flags the rare times your bookie pays more than that. Most days that's only a few bets, and some days none."],
   ["True chance, not hunches", "Every pick shows its true chance of winning (the ring) and the fair price. Good value means your bookie pays at least 3% more than fair. That's a small edge. It only shows over hundreds of bets, and plenty of good bets still lose."],
-  ["Small stakes, firm limits", "Stakes are a slice of your balance, never more than 20% on one bet. Set a monthly loss limit and a break if you need one, in Settings. Only bet what you can afford to lose. Gambling Help Online: 1800 858 858."],
+  ["Small stakes, firm limits", "Stakes are a small slice of your balance: on the Standard setting, never more than 10% on one bet. Set a monthly loss limit and a break if you need one, in Settings. Only bet what you can afford to lose. Gambling Help Online: 1800 858 858."],
 ];
 function introSheet(i) {
   const [t, body] = INTRO[i], last = i === INTRO.length - 1;
   openSheet(`<div class="dots">${INTRO.map((_, k) => `<i class="${k === i ? "on" : ""}"></i>`).join("")}</div>
-    <div class="sel" style="font-size:22px;margin-top:10px">${esc(t)}</div><div class="muted" style="margin-top:10px;line-height:1.55;font-size:16px">${esc(body)}</div>
+    ${INTRO_ART[i]}
+    <div class="sel" style="font-size:22px;margin-top:6px">${esc(t)}</div><div class="muted" style="margin-top:10px;line-height:1.55;font-size:16px">${esc(body)}</div>
     <button class="primary" id="inext" style="margin-top:18px">${last ? "Get started" : "Next"}</button>
     ${last ? "" : `<button class="ghost" style="width:100%;margin-top:8px" id="iskip">Skip</button>`}`);
   const done = () => { localStorage.setItem("introSeen", "1"); closeSheet(); };
@@ -1078,5 +1108,19 @@ function toast(msg) {
   document.body.appendChild(t); setTimeout(() => t.remove(), 2500);
 }
 
-sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") signInScreen(); });
+sb.auth.onAuthStateChange((ev) => {
+  if (ev === "SIGNED_OUT") signInScreen();
+  // Opened from a password reset email: ask for the new password.
+  if (ev === "PASSWORD_RECOVERY") setTimeout(() => {
+    openSheet(`<div class="sel">Choose a new password</div><label>New password (8+ characters)</label><input id="np" type="password" autocomplete="new-password">
+      <button class="primary" id="npsave" style="margin-top:12px">Save password</button><div class="err" id="nperr"></div>`);
+    $("#npsave").onclick = async () => {
+      const pw = $("#np").value;
+      if (pw.length < 8) return ($("#nperr").textContent = "At least 8 characters.");
+      const { error } = await sb.auth.updateUser({ password: pw });
+      if (error) return ($("#nperr").textContent = error.message);
+      closeSheet(); toast("Password saved.");
+    };
+  }, 300);
+});
 start();

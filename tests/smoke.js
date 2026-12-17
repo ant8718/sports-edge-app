@@ -59,6 +59,18 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (await p2.locator('nav >> text=Admin').isVisible()) fail(`${name} non-owner: Admin tab shown`);
       if (!(await p2.locator('nav >> text=Results').isVisible())) fail(`${name} non-owner: nav missing`);
       await p2.close(); }
+    // Signed out: the sign-in screen, with no sign-up button and a working password reset.
+    { const p3 = await c.newPage(), e3 = [];
+      p3.on('pageerror', e => e3.push(e.message));
+      await p3.addInitScript(() => { globalThis.__NOAUTH = true; });
+      await p3.goto('http://app.test/'); await p3.waitForTimeout(1200);
+      const t = (await p3.locator('body').innerText()).toLowerCase();
+      if (!t.includes('forgot password') || t.includes('create my account')) fail(`${name} sign-in: wrong buttons`);
+      await p3.fill('#em', 'a@b.c'); await p3.click('#fp'); await p3.waitForTimeout(300);
+      if (!(await p3.locator('#er').innerText()).includes('reset link')) fail(`${name} sign-in: reset message missing`);
+      await p3.screenshot({ path: path.join(out, `${name}_SignIn.png`) });
+      if (e3.length) fail(`${name} sign-in: ${e3.join('; ')}`);
+      await p3.close(); }
     // Settings: open, flip a switch, change stake style, hide a sport, start a break.
     await p.click('#settings'); await p.waitForTimeout(400);
     let st = (await p.locator('#sheet').innerText()).toLowerCase();
