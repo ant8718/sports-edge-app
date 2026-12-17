@@ -15,7 +15,7 @@ const types = { '.js':'application/javascript', '.html':'text/html', '.png':'ima
 const expect = {
   Today: ['Sydney Kings', 'Power Ball'],
   'My bets': ['Melbourne United'],
-  Record: ['Our own models'],
+  Record: ['Our own models', 'Public track record'],
   Results: ['Profit over time', 'Winnings and losses'],
 };
 let failed = 0;
@@ -26,7 +26,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     const c = await b.newContext(opt), p = await c.newPage(), errs = [];
     p.on('pageerror', e => errs.push(e.message));
     p.on('console', m => m.type() === 'error' && errs.push(m.text()));
-    await p.addInitScript(() => localStorage.setItem('seenWins', '["zzz"]'));
+    await p.addInitScript(() => { localStorage.setItem('seenWins', '["zzz"]'); if (!sessionStorage.getItem('introTest')) { sessionStorage.setItem('introTest', '1'); localStorage.removeItem('introSeen'); } });
     await p.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: stub }));
     await p.route('https://site.api.espn.com/**', r => r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
       body: JSON.stringify(r.request().url().includes('summary') ? espnSum : espnSB) }));
@@ -38,10 +38,18 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     });
     await p.goto('http://app.test/');
     await p.waitForTimeout(1500);
+    // First visit: the 3-step intro.
+    const intro = (await p.locator('#sheet').innerText()).toLowerCase();
+    if (!intro.includes('price is wrong')) fail(`${name} intro: not shown on first visit`);
+    await p.screenshot({ path: path.join(out, `${name}_Intro.png`) });
+    for (let k = 0; k < 3; k++) { await p.click('#inext'); await p.waitForTimeout(200); }
+    if (await p.locator('#sheetbg').isVisible()) fail(`${name} intro: didn't close`);
     for (const tab of Object.keys(expect)) {
       if (tab !== 'Today') { await p.click('nav >> text=' + tab); await p.waitForTimeout(1300); }
       const text = (await p.locator('body').innerText()).toLowerCase();
       for (const want of expect[tab]) if (!text.includes(want.toLowerCase())) fail(`${name} ${tab}: "${want}" not shown`);
+      if (tab === 'Today') { await p.click('.why summary'); await p.waitForTimeout(200);
+        if (!(await p.locator('.why').first().innerText()).toLowerCase().includes('fair price')) fail(`${name} why this pick: no reasons`); }
       await p.screenshot({ path: path.join(out, `${name}_${tab.replace(' ', '')}.png`), fullPage: true });
     }
     // Settings: open, flip a switch, change stake style, hide a sport, start a break.
@@ -66,7 +74,18 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     if (!(await p.locator('main').innerText()).toLowerCase().includes("didn't finish")) fail(`${name} health: failed update not flagged`);
     await p.screenshot({ path: path.join(out, `${name}_Health.png`) });
     for (const e of errs) fail(`${name} script error: ${e}`);
+    errs.length = 0;
     console.log(`${name}: ${errs.length} errors`);
+    // Public track record page (no login).
+    await p.goto('http://app.test/record.html'); await p.waitForTimeout(1200);
+    const rec = (await p.locator('body').innerText()).toLowerCase();
+    for (const want of ['track record', 'settled picks', 'beat closing price', 'power ball', 'every pick', 'meleek thomas', 'gambling help'])
+      if (!rec.includes(want)) fail(`${name} public record: "${want}" not shown`);
+    await p.click('[data-tier="all"]'); await p.waitForTimeout(300);
+    if (!(await p.locator('body').innerText()).includes('Over 218.5')) fail(`${name} public record: filter to everything failed`);
+    await p.screenshot({ path: path.join(out, `${name}_PublicRecord.png`), fullPage: true });
+    for (const e of errs) fail(`${name} script error: ${e}`);
+    errs.length = 0;
     await c.close();
   }
   await b.close();

@@ -152,6 +152,10 @@
   .links { display:flex; flex-direction:column; gap: 10px; margin-top: 14px; } .links a { color: var(--lean); font-size: 14px; }
   .warnb { border-color: var(--gold); color: var(--text); font-size: 14px; margin-top: 14px; }
   .brk { text-align: left; }
+  .why { margin-top: 10px; } .why summary { color: var(--lean); font-size: 14px; font-weight: 600; cursor: pointer; }
+  .why ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 13.5px; } .why li { margin-bottom: 6px; }
+  .dots { display:flex; gap:6px; } .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); } .dots i.on { background: var(--good); width: 20px; border-radius: 4px; }
+  .pubcard { margin-top: 16px; } .btnlink { display:block; text-align:center; text-decoration:none; padding: 9px; border-radius: 10px; flex: 1; }
   #ptr { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translate(-50%, -60px); z-index: 30; background: var(--card); border:1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 13px; color: var(--muted); transition: transform .2s; }
   .confetti { position: fixed; top: -12px; width: 8px; height: 14px; z-index: 40; pointer-events: none; animation: fall linear forwards; }
   @keyframes fall { to { transform: translateY(105vh) rotate(720deg); opacity: .9; } }

@@ -150,9 +150,11 @@ async function load() {
   const pbRun = pb.length ? pb.filter(r => r.run_id === (run && run.run_id)) : [];
   const latestPb = pbRun.some(l => hidden.includes(l.competition)) ? [] : pbRun;
   full = { bank, run, today: todayP, health, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [] };
-  celebrate(results);
+  const firstRun = !localStorage.getItem("introSeen");
+  if (!firstRun) celebrate(results);   // no confetti over the intro
   refreshLive();
   render();
+  if (firstRun) introSheet(0);
 }
 
 function header() {
@@ -263,6 +265,7 @@ function render() {
   app.querySelectorAll("[data-rtier]").forEach(b => b.onclick = () => { rtier = b.dataset.rtier; render(); });
   const ab = $("#about"); if (ab) ab.onclick = e => { e.preventDefault(); aboutSheet(); };
   const st = $("#settings"); if (st) st.onclick = settingsSheet;
+  const sr = $("#sharerec"); if (sr) sr.onclick = () => shareLink(new URL("record.html", location.href).href, "Sports Edge track record", "Every pick published before the game, wins and losses included.");
   const hb = $("#gosettings"); if (hb) hb.onclick = settingsSheet;
   const lm = $("#limit"); if (lm) lm.onclick = limitSheet;
   const al = $("#alerts"); if (al) al.onclick = e => { e.preventDefault(); enableAlerts(); };
@@ -288,6 +291,33 @@ function stakeAdvice(r) {
     A multi multiplies the bookie's margin, so only join good value legs from different games, and stake no more than the smallest leg's amount.</div>`;
 }
 
+// "Why this pick": plain-words reasons built only from what the engine stored with the pick.
+const SHARP = { pinnacle: "Pinnacle", betfair_ex_au: "Betfair", betfair_ex_uk: "Betfair", betfair_ex_eu: "Betfair", matchbook: "Matchbook" };
+const bkName = b => SHARP[b] || BOOKS[b] || String(b).replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+function whyThis(r) {
+  const I = r.inputs || {}, out = [];
+  const used = Object.keys(I.books || {});
+  const sharp = [...new Set(used.filter(b => SHARP[b]).map(bkName))];
+  if (r.fair_price) out.push(`The fair price of ${odds(r.fair_price)} comes from ${used.length ? used.length + " other bookmakers" : "other bookmakers"}${sharp.length ? `, weighted towards ${sharp.join(" and ")}, the sharpest markets` : ""}, with their margin taken out. That puts the true chance at about ${Math.round(r.probability * 100)}%.`);
+  const prices = recPrices(r);
+  if (prices.length) {
+    const [bb, bp] = prices[0];
+    if (r.ev > 0) out.push(`${bookName(bb)} pays ${odds(bp)}, ${pct(r.ev)} above fair. On average a $1 bet like this returns about ${money(1 + r.ev)}, though any single bet still loses about ${Math.round((1 - r.probability) * 100)}% of the time.`);
+    else out.push(`The best price, ${odds(bp)} at ${bookName(bb)}, is below fair, so this is tracked for the record but not recommended. It would be worth a bet at ${odds(r.worth_it_at)} or more.`);
+    if (prices.length > 1) out.push(`Prices range from ${odds(prices[prices.length - 1][1])} to ${odds(bp)} across your bookmakers. Always take the best one.`);
+  }
+  if (r.market === "player_points" && I.mu_market != null) {
+    out.push(`The market expects about ${Number(I.mu_market).toFixed(1)} points from ${esc(I.player || "him")}${I.sigma ? `, give or take ${Number(I.sigma).toFixed(1)}` : ""}.${I.mu_stats != null ? ` His recent form says ${Number(I.mu_stats).toFixed(1)}${I.proj_min ? ` in about ${Math.round(I.proj_min)} minutes` : ""}${I.games ? ` (last ${I.games} games)` : ""}.` : ""}`);
+    if (I.status) out.push(`Injury report: ${esc(I.status)}. Check he's playing before you bet.`);
+  }
+  if (I.model_detail && I.model_detail.margin != null) {
+    const d = I.model_detail;
+    out.push(`Our ${esc(r.competition)} model (still testing) has it ${esc(r.home_team)} ${Math.round(d.home_pts ?? d.home_goals ?? 0)}, ${esc(r.away_team)} ${Math.round(d.away_pts ?? d.away_goals ?? 0)}: ${Math.round(I.p_model * 100)}% for this pick. It doesn't change the price yet.`);
+  }
+  if (!out.length) return "";
+  return `<details class="why"><summary>Why this pick</summary><ul>${out.map(x => `<li>${x}</li>`).join("")}</ul></details>`;
+}
+
 function recCard(r, withButton) {
   const prices = recPrices(r);
   const [bb, bp] = prices[0] || [recBook(r), r.sportsbet_price];
@@ -301,6 +331,7 @@ function recCard(r, withButton) {
       `<span class="book${i === 0 && prices.length > 1 ? " best" : ""}"><i style="background:${bookCol(b)}"></i>${esc(bookName(b))} <b>${odds(p)}</b></span>`).join("")}</div>${tipIn(r.start_time)}</div>
     ${r.inputs && r.inputs.p_model != null ? `<div class="muted" style="margin-top:8px;font-size:13px">Our ${esc(r.competition)} model (testing) gives it ${Math.round(r.inputs.p_model * 100)}%, against the market's ${Math.round(r.probability * 100)}%.</div>` : ""}
     ${r.tier === "GOOD_VALUE" ? stakeAdvice(r) : ""}
+    ${r.tier !== "WATCH" ? whyThis(r) : ""}
     ${r.tier === "WATCH" ? `<div class="muted" style="margin-top:8px">${esc(bookName(recBook(r)))} looks far above every other bookmaker. Usually a data error: check the price in its app first.</div>` : ""}
     ${withButton ? `<button class="${r.tier === "GOOD_VALUE" ? "primary" : "ghost"}" style="width:100%;margin-top:12px" data-place="${r.rec_id}">I placed this bet</button>` : ""}</div>`;
 }
@@ -442,7 +473,9 @@ function renderRecord() {
   const won = decided.filter(r => r.result === "won").length;
   const exp = decided.reduce((a, r) => a + Number(r.probability || 0), 0);
   const pl = rs.reduce((a, r) => a + Number(r.flat_pl || 0), 0);
-  let h = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:16px">${opts.map(o => chip("data-period", o[0], period, o[1])).join("")}</div>
+  let h = `<div class="card pubcard"><div><b>Public track record</b><div class="game">Every pick, published before the game, results included. Anyone can check it, no login.</div></div>
+    <div class="seg" style="margin-top:10px"><a class="ghost small btnlink" href="record.html" target="_blank">Open</a><button class="primary small" id="sharerec">Share link</button></div></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:16px">${opts.map(o => chip("data-period", o[0], period, o[1])).join("")}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[["all", "All picks"], ["GOOD_VALUE", "Good value"], ["LEAN", "Close call"], ["PICK", "Below fair"]].map(o => chip("data-rtier", o[0], rtier, o[1])).join("")}</div>
     <h2>Every pick's result</h2><div class="card"><div class="nums" style="margin-top:0">
       <div><span>Settled</span> <b>${rs.length}</b></div><div><span>Won</span> <b>${won}</b></div><div><span>Expected</span> <b>${exp.toFixed(1)}</b></div>
@@ -832,6 +865,30 @@ function breakSheet(days) {
   };
 }
 
+async function shareLink(url, title, text) {
+  try {
+    if (navigator.share) await navigator.share({ title, text, url });
+    else { await navigator.clipboard.writeText(url); toast("Link copied"); }
+  } catch (_) { /* closed the share sheet */ }
+}
+
+// First-run intro: three short screens. Shown once, and again from How it works.
+const INTRO = [
+  ["Bet only when the price is wrong", "Bookmakers build a margin into every price. Sports Edge works out what each bet is really worth from the sharpest markets, then flags the rare times your bookie pays more than that. Most days that's only a few bets, and some days none."],
+  ["True chance, not hunches", "Every pick shows its true chance of winning (the ring) and the fair price. Good value means your bookie pays at least 3% more than fair. That's a small edge. It only shows over hundreds of bets, and plenty of good bets still lose."],
+  ["Small stakes, firm limits", "Stakes are a slice of your balance, never more than 20% on one bet. Set a monthly loss limit and a break if you need one, in Settings. Only bet what you can afford to lose. Gambling Help Online: 1800 858 858."],
+];
+function introSheet(i) {
+  const [t, body] = INTRO[i], last = i === INTRO.length - 1;
+  openSheet(`<div class="dots">${INTRO.map((_, k) => `<i class="${k === i ? "on" : ""}"></i>`).join("")}</div>
+    <div class="sel" style="font-size:22px;margin-top:10px">${esc(t)}</div><div class="muted" style="margin-top:10px;line-height:1.55;font-size:16px">${esc(body)}</div>
+    <button class="primary" id="inext" style="margin-top:18px">${last ? "Get started" : "Next"}</button>
+    ${last ? "" : `<button class="ghost" style="width:100%;margin-top:8px" id="iskip">Skip</button>`}`);
+  const done = () => { localStorage.setItem("introSeen", "1"); closeSheet(); };
+  $("#inext").onclick = () => last ? done() : introSheet(i + 1);
+  const sk = $("#iskip"); if (sk) sk.onclick = done;
+}
+
 function aboutSheet() {
   openSheet(`<div class="sel">How Sports Edge works</div>
     <div class="muted" style="line-height:1.55;margin-top:8px">
@@ -844,8 +901,11 @@ function aboutSheet() {
     <p><b>Scoreboard:</b> every pick is settled, bet or not, so you can see whether the model actually beats the bookies over time.</p>
     <p><b>Your limits:</b> the monthly loss limit stops suggestions once it's reached. Quiet days with no bet are normal. That's the system working.</p>
     <p>${HELP}</p></div>
+    <button class="ghost" style="width:100%;margin-top:8px" id="abintro">Show the 3-step intro</button>
+    <a class="ghost" style="display:block;text-align:center;width:100%;margin-top:8px;padding:12px;border-radius:12px;text-decoration:none" href="record.html" target="_blank">Public track record ›</a>
     <button class="ghost" style="width:100%;margin-top:8px" id="abno">Close</button>`);
   $("#abno").onclick = closeSheet;
+  $("#abintro").onclick = () => introSheet(0);
 }
 
 // ---------- live leg status ----------

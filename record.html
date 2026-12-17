@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<meta name="description" content="Every Sports Edge pick, published before the game, with its price, the fair price and the result. Nothing deleted.">
+<meta property="og:title" content="Sports Edge: public track record">
+<meta property="og:description" content="Every pick published before the game. Wins and losses, nothing deleted.">
+<meta property="og:image" content="icon-512.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Sports Edge: public track record</title>
+<style>
+  :root { --bg:#0b1220; --card:#131c2e; --line:#22304a; --text:#e6edf7; --muted:#8fa1bd; --good:#34d399; --lean:#60a5fa; --pick:#a78bfa; --bad:#f87171; --gold:#fbbf24; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--text); font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+  main { max-width: 760px; margin: 0 auto; padding: calc(18px + env(safe-area-inset-top)) 16px calc(40px + env(safe-area-inset-bottom)); }
+  h1 { font-size: 24px; margin: 0 0 4px; } h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 26px 0 10px; }
+  .muted { color: var(--muted); } .small { font-size: 13px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 10px; }
+  .chips { display:flex; gap:8px; flex-wrap: wrap; margin-top: 14px; }
+  .chips button { background: var(--card); border:1px solid var(--line); color: var(--muted); border-radius: 999px; padding: 7px 13px; font: 600 14px/1 inherit; cursor: pointer; }
+  .chips button.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .kpis { display:grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  @media (min-width: 620px) { .kpis { grid-template-columns: repeat(4, 1fr); } }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+  .kpi span { display:block; color: var(--muted); font-size: 12px; } .kpi b { font-size: 22px; font-variant-numeric: tabular-nums; } .kpi i { display:block; font-style: normal; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .won { color: var(--good); } .lost { color: var(--bad); } .void { color: var(--muted); }
+  svg { width: 100%; height: auto; display:block; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; } th { text-align:left; color: var(--muted); font-weight: 600; font-size: 12px; padding: 6px 4px; }
+  td { padding: 8px 4px; border-top: 1px solid var(--line); vertical-align: top; font-variant-numeric: tabular-nums; }
+  .pick { display:flex; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .pick:first-child { border-top: 0; } .pick .sel { font-weight: 650; } .pick .g { color: var(--muted); font-size: 12px; } .pick .r { text-align: right; white-space: nowrap; }
+  .tag { font-size: 11px; font-weight: 800; letter-spacing: .04em; padding: 2px 7px; border-radius: 6px; margin-left: 6px; vertical-align: 1px; }
+  .GOOD_VALUE { background: rgba(52,211,153,.15); color: var(--good); } .LEAN { background: rgba(96,165,250,.15); color: var(--lean); } .PICK { background: rgba(167,139,250,.15); color: var(--pick); }
+  .btn { display:block; width:100%; background: var(--good); color: #062014; border: 0; border-radius: 12px; padding: 13px; font: 700 16px inherit; cursor: pointer; margin-top: 12px; text-align:center; text-decoration: none; }
+  .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+  footer { margin-top: 30px; color: var(--muted); font-size: 12px; } footer a { color: var(--lean); }
+  .empty { color: var(--muted); text-align:center; padding: 18px 6px; }
+</style>
+</head>
+<body>
+<main id="m"><h1>Sports Edge track record</h1><div class="muted">Loading the record…</div></main>
+<script type="module" src="record.js"></script>
+</body>
+</html>
