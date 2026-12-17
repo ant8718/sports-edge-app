@@ -86,6 +86,17 @@ async function start() {
   await load();
 }
 
+function newPasswordSheet() {
+  openSheet(`<div class="sel">Choose a new password</div><label>New password (8+ characters)</label><input id="np" type="password" autocomplete="new-password">
+    <button class="primary" id="npsave" style="margin-top:12px">Save password</button><div class="err" id="nperr"></div>`);
+  $("#npsave").onclick = async () => {
+    const pw = $("#np").value;
+    if (pw.length < 8) return ($("#nperr").textContent = "At least 8 characters.");
+    const { error } = await sb.auth.updateUser({ password: pw });
+    if (error) return ($("#nperr").textContent = error.message);
+    closeSheet(); toast("Password saved. Save it in iPhone Passwords too.");
+  };
+}
 // Sign out on this phone even if the server can't be reached, then show the sign-in screen straight away.
 async function signOut() {
   try { await sb.auth.signOut({ scope: "local" }); } catch (e) {}
@@ -111,7 +122,9 @@ function signInScreen(msg = "") {
     if (!filled()) return;
     const { error } = await sb.auth.signInWithPassword(creds());
     if (error) return ($("#er").textContent = error.message);
-    start();
+    // The reset link can be handled before the listener above exists, so also check the address.
+const fromReset = /type=recovery/.test(location.hash + location.search);
+start().then(() => { if (fromReset) { history.replaceState(null, "", location.pathname); newPasswordSheet(); } });
   };
   $("#fp").onclick = async () => {
     const email = $("#em").value.trim();
@@ -895,11 +908,13 @@ function settingsSheet() {
       <a href="https://www.betstop.gov.au/" target="_blank" rel="noopener">BetStop: block yourself from every Australian bookmaker ›</a>
       <a href="https://www.gamblinghelponline.org.au/" target="_blank" rel="noopener">Gambling Help Online: free chat and counselling ›</a>
       <a href="tel:1800858858">Call 1800 858 858 (free, 24/7) ›</a></div>
-    <button class="ghost" style="width:100%;margin-top:16px" id="sout">Sign out</button>`);
+    <button class="ghost" style="width:100%;margin-top:16px" id="chpw">Change password</button>
+    <button class="ghost" style="width:100%;margin-top:8px" id="sout">Sign out</button>`);
   $("#sclose").onclick = closeSheet;
   $("#alerts").onclick = e => { e.preventDefault(); enableAlerts(); };
   $("#slimit").onclick = limitSheet;
   $("#sout").onclick = signOut;
+  $("#chpw").onclick = newPasswordSheet;
   const save = async (key, value) => {
     const { error } = await sb.rpc("set_pref", { p_key: key, p_value: value });
     if (error) return toast(error.message);
@@ -1120,16 +1135,8 @@ function toast(msg) {
 sb.auth.onAuthStateChange((ev) => {
   if (ev === "SIGNED_OUT") signInScreen();
   // Opened from a password reset email: ask for the new password.
-  if (ev === "PASSWORD_RECOVERY") setTimeout(() => {
-    openSheet(`<div class="sel">Choose a new password</div><label>New password (8+ characters)</label><input id="np" type="password" autocomplete="new-password">
-      <button class="primary" id="npsave" style="margin-top:12px">Save password</button><div class="err" id="nperr"></div>`);
-    $("#npsave").onclick = async () => {
-      const pw = $("#np").value;
-      if (pw.length < 8) return ($("#nperr").textContent = "At least 8 characters.");
-      const { error } = await sb.auth.updateUser({ password: pw });
-      if (error) return ($("#nperr").textContent = error.message);
-      closeSheet(); toast("Password saved.");
-    };
-  }, 300);
+  if (ev === "PASSWORD_RECOVERY") setTimeout(newPasswordSheet, 300);
 });
-start();
+// The reset link can be handled before the listener above exists, so also check the address.
+const fromReset = /type=recovery/.test(location.hash + location.search);
+start().then(() => { if (fromReset) { history.replaceState(null, "", location.pathname); newPasswordSheet(); } });
