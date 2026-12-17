@@ -100,16 +100,17 @@ async function load() {
     sb.from("v_account_balance").select("*").order("account"),
     sb.from("v_bet_account").select("*"),
     sb.from("v_scoreboard_comp").select("*"),
+    sb.from("v_rec_record").select("*").order("start_time", { ascending: false }).limit(1500),
   ]);
   const err = q.find(r => r.error);
   if (err) { app.innerHTML = `<div class="empty">Couldn't load: ${esc(err.error.message)}</div>`; return; }
-  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record] = q.map(r => r.data);
   const acctOf = {}, bonusOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; bonusOf[a.bet_id] = !!a.bonus; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
   legs.forEach(l => { betOf[l.rec_id] = l.bet_id; });
   const latestPb = pb.length ? pb.filter(r => r.run_id === (run && run.run_id)) : [];
-  full = { bank, run, today, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp };
+  full = { bank, run, today, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record };
   render();
 }
 
@@ -174,16 +175,19 @@ function applySport(f) {
   });
   const score = Object.values(tiers).map(t => ({ tier: t.tier, settled: t.settled, flat_pl: t.flat_pl,
     win_rate: t.settled ? t.w / t.settled : null, avg_clv: t.cn ? t.c / t.cn : null }));
-  return { ...f, today: f.today.filter(r => r.competition === sport),
+  return { ...f, today: f.today.filter(r => r.competition === sport), record: f.record.filter(r => r.competition === sport),
     pb: f.pb.some(l => l.competition === sport) ? f.pb : [],
     open: f.open.filter(ofBet), results: f.results.filter(ofBet), score };
 }
 
 function render() {
   if (!full) return;
+  // Once a game starts its picks leave every list (the page can stay open for hours).
+  const now = Date.now();
+  full.today = full.today.filter(r => new Date(r.start_time).getTime() > now);
   if (sport !== "all" && !sportList().includes(sport)) sport = "all";
   data = applySport(full);
-  const body = { today: renderToday, bets: renderBets, results: renderResults }[tab]();
+  const body = { today: renderToday, bets: renderBets, record: renderRecord, results: renderResults }[tab]();
   app.innerHTML = header() + `<main>${body}<div class="help">${HELP}</div></main>`;
   app.querySelectorAll(".stat .v").forEach(el => {
     const m = el.textContent.match(/^(-?)\$([0-9.]+)$/); if (!m) return;
@@ -201,6 +205,7 @@ function render() {
   const addA = $("#addacct"); if (addA) addA.onclick = addAccountSheet;
   app.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => removeAccountSheet(b.dataset.rm));
   app.querySelectorAll("[data-period]").forEach(b => b.onclick = () => { period = b.dataset.period; render(); });
+  app.querySelectorAll("[data-rtier]").forEach(b => b.onclick = () => { rtier = b.dataset.rtier; render(); });
   const ab = $("#about"); if (ab) ab.onclick = e => { e.preventDefault(); aboutSheet(); };
   const ss = $("#sportsel"); if (ss) ss.onchange = () => { sport = ss.value; render(); };
   const lm = $("#limit"); if (lm) lm.onclick = limitSheet;
@@ -214,6 +219,19 @@ function render() {
   };
 }
 
+// Plain-words stake guidance for a good value pick: how much of the balance, and single or multi.
+function stakeAdvice(r) {
+  const bal = data.bank ? Number(data.bank.balance) : 0;
+  const st = Number(r.suggested_stake) || 0;
+  if (!bal || !st) return "";
+  const share = st / bal;
+  const props = r.market === "player_points";
+  return `<div class="muted" style="margin-top:8px">Bet it as a single: ${money(st)} is ${(share * 100).toFixed(1)}% of your ${money(bal)}. ${props
+    ? "Player points are a new model, so keep it at this stake or less."
+    : share >= 0.1 ? "That's the top of the range because the edge is big. Don't go above it." : "Small edge, small stake. That's how it should be."}
+    A multi multiplies the bookie's margin, so only join good value legs from different games, and stake no more than the smallest leg's amount.</div>`;
+}
+
 function recCard(r, withButton) {
   return `<div class="card${r.tier === "GOOD_VALUE" ? " hot" : ""}"><div class="row"><div><div class="sel">${ico(r.competition)}${esc(r.selection)}${esc(lineTxt(r))}</div>
     <div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div>
@@ -221,6 +239,7 @@ function recCard(r, withButton) {
     <div class="nums"><div><span>${esc(bookName((recPrices(r)[0] || [recBook(r)])[0]))}</span> <b>${odds((recPrices(r)[0] || [0, r.sportsbet_price])[1])}</b></div><div><span>Win chance</span> <b>${Math.round(r.probability * 100)}%</b></div><div><span>Fair</span> <b>${odds(r.fair_price)}</b></div>
     <div><span>Value</span> <b class="${r.ev >= 0 ? "won" : "lost"}">${pct(r.ev)}</b></div>
     ${r.tier === "GOOD_VALUE" ? `<div><span>Stake</span> <b>${money(r.suggested_stake)}</b></div>` : `<div><span>Worth it at</span> <b>${odds(r.worth_it_at)}</b></div>`}</div>
+    ${r.tier === "GOOD_VALUE" ? stakeAdvice(r) : ""}
     ${recPrices(r).length > 1 ? `<div class="muted" style="margin-top:8px">${recPrices(r).map(([b, p], i) => `${esc(bookName(b))} ${i === 0 ? `<b class="won">${odds(p)}</b>` : odds(p)}`).join(" · ")}</div>` : ""}
     ${r.tier === "WATCH" ? `<div class="muted" style="margin-top:8px">${esc(bookName(recBook(r)))} looks far above every other bookmaker. Usually a data error: check the price in its app first.</div>` : ""}
     ${withButton ? `<button class="${r.tier === "GOOD_VALUE" ? "primary" : "ghost"}" style="width:100%;margin-top:12px" data-place="${r.rec_id}">I placed this bet</button>` : ""}</div>`;
@@ -310,19 +329,59 @@ function shortDesc(b) {
 }
 
 let period = "all", sport = "all";
-function inPeriod(t) {
-  if (period === "all") return true;
+function inPeriod(t, per = period) {
+  if (per === "all") return true;
   const f = o => new Date(t).toLocaleDateString("en-CA", { timeZone: TZ, ...o });
   const n = o => new Date().toLocaleDateString("en-CA", { timeZone: TZ, ...o });
-  if (period === "month") return f({ year: "numeric", month: "2-digit" }) === n({ year: "numeric", month: "2-digit" });
-  if (period === "year") return f({ year: "numeric" }) === n({ year: "numeric" });
-  if (period === "week") {   // Monday to Sunday, Sydney time
+  if (per === "month") return f({ year: "numeric", month: "2-digit" }) === n({ year: "numeric", month: "2-digit" });
+  if (per === "year") return f({ year: "numeric" }) === n({ year: "numeric" });
+  if (per === "week") {   // Monday to Sunday, Sydney time
     const syd = d => new Date(new Date(d).toLocaleString("en-US", { timeZone: TZ }));
     const now = syd(Date.now()); const start = new Date(now); start.setHours(0, 0, 0, 0);
     start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
     return syd(t) >= start;
   }
-  return f({ year: "numeric" }) === period;   // a specific year
+  return f({ year: "numeric" }) === per;   // a specific year
+}
+
+let rtier = "all";
+// Every recommendation's result, bet or not, so we can see what's working.
+function renderRecord() {
+  const rs = data.record.filter(r => inPeriod(r.start_time) && (rtier === "all" || r.tier === rtier));
+  const chip = (attr, val, cur, text) => `<button class="${val === cur ? "primary" : "ghost"} small" style="width:auto;margin:0" ${attr}="${esc(val)}">${esc(text)}</button>`;
+  const opts = [["all", "All time"], ["week", "This week"], ["month", "This month"], ["year", "This year"]];
+  const decided = rs.filter(r => r.result === "won" || r.result === "lost");
+  const won = decided.filter(r => r.result === "won").length;
+  const exp = decided.reduce((a, r) => a + Number(r.probability || 0), 0);
+  const pl = rs.reduce((a, r) => a + Number(r.flat_pl || 0), 0);
+  let h = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:16px">${opts.map(o => chip("data-period", o[0], period, o[1])).join("")}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[["all", "All picks"], ["GOOD_VALUE", "Good value"], ["LEAN", "Close call"], ["PICK", "Below fair"]].map(o => chip("data-rtier", o[0], rtier, o[1])).join("")}</div>
+    <h2>Every pick's result</h2><div class="card"><div class="nums" style="margin-top:0">
+      <div><span>Settled</span> <b>${rs.length}</b></div><div><span>Won</span> <b>${won}</b></div><div><span>Expected</span> <b>${exp.toFixed(1)}</b></div>
+      <div><span>$1 on each</span> <b class="${pl >= 0 ? "won" : "lost"}">${pl >= 0 ? "+" : ""}${money(pl)}</b></div><div><span>ROI</span> <b>${rs.length ? pct(pl / rs.length) : "-"}</b></div></div>
+      <div class="muted" style="margin-top:8px">Whether you bet them or not. "Expected" is how many our chances said should win. Winning more than expected means the model is underrating; fewer means it's too confident.</div></div>`;
+  // What's working: by label and market.
+  const groups = {};
+  rs.forEach(r => {
+    const k = (TIER[r.tier] || r.tier) + " · " + mkt(r.market);
+    const g = groups[k] || (groups[k] = { k, n: 0, w: 0, e: 0, pl: 0, c: 0, cn: 0 });
+    g.n++; g.pl += Number(r.flat_pl || 0);
+    if (r.result === "won") g.w++;
+    if (r.result === "won" || r.result === "lost") g.e += Number(r.probability || 0);
+    if (r.closing_price > 1) { g.c += r.price / r.closing_price - 1; g.cn++; }
+  });
+  const gs = Object.values(groups).sort((a, b) => b.n - a.n);
+  const verdict = g => g.n < 30 ? "Too early" : g.pl / g.n > 0.02 && g.w >= g.e ? "Working" : g.pl / g.n < -0.08 ? "Not working" : "Break-even";
+  h += `<h2>What's working</h2><div class="card">${gs.length ? `<table><tr><th>Group</th><th>Picks</th><th>Won / exp.</th><th>$1 P/L</th><th></th></tr>${gs.map(g =>
+    `<tr><td>${esc(g.k)}${g.cn ? `<div class="game">beat closing price by ${pct(g.c / g.cn)}</div>` : ""}</td><td>${g.n}</td><td>${g.w} / ${g.e.toFixed(1)}</td>
+     <td class="${g.pl >= 0 ? "won" : "lost"}">${g.pl >= 0 ? "+" : ""}${money(g.pl)}</td><td class="muted">${verdict(g)}</td></tr>`).join("")}</table>
+    <div class="muted" style="margin-top:8px">A group needs about 30 settled picks before it means much. Groups marked "Not working" get reviewed and toned down; "Working" ones can earn bigger stakes.</div>`
+    : `<div class="empty">No settled picks yet.</div>`}</div>`;
+  h += `<h2>Latest</h2>` + (rs.length ? `<div class="card"><table><tr><th>Pick</th><th>Odds</th><th>Result</th></tr>${rs.slice(0, 80).map(r =>
+    `<tr><td>${ico(r.competition)}${esc(r.selection)}${esc(lineTxt(r))}<div class="game">${esc(TIER[r.tier] || r.tier)} · ${esc(day(r.start_time))} · ${esc(r.home_team)} v ${esc(r.away_team)}</div></td>
+     <td>${odds(r.price)}</td><td class="${r.result === "won" ? "won" : r.result === "lost" ? "lost" : "void"}">${RES[r.result] || r.result}</td></tr>`).join("")}</table></div>`
+    : `<div class="card empty">Nothing settled in this period.</div>`);
+  return h;
 }
 
 function renderResults() {
@@ -347,6 +406,13 @@ function renderResults() {
      ${pb.length ? `<div class="muted" style="margin-top:8px">Power Ball: ${pb.length} settled, <span class="${pbPl >= 0 ? "won" : "lost"}">${money(pbPl)}</span></div>` : ""}
      ${rs.length ? "" : `<div class="muted" style="margin-top:8px">No settled bets in this period.</div>`}
      </div>`;
+  // Winnings, losses and net for this week, month and year (bonus bets count their winnings only).
+  const sumUp = per => { const x = data.results.filter(r => inPeriod(r.settled_at, per));
+    const w = x.reduce((a, r) => a + Math.max(0, Number(r.profit || 0)), 0), l = x.reduce((a, r) => a + Math.min(0, Number(r.profit || 0)), 0);
+    return [w, l, w + l]; };
+  h += `<h2>Winnings and losses${sport === "all" ? "" : " · " + esc(sport)}</h2><div class="card"><table><tr><th></th><th>Won</th><th>Lost</th><th>Net</th></tr>${[["week", "This week"], ["month", "This month"], ["year", "This year"]].map(([k, t]) => {
+    const [w, l, n] = sumUp(k);
+    return `<tr><td>${t}</td><td class="won">+${money(w)}</td><td class="lost">${l < 0 ? "-" + money(-l) : money(0)}</td><td class="${n >= 0 ? "won" : "lost"}"><b>${n > 0 ? "+" : n < 0 ? "-" : ""}${money(Math.abs(n))}</b></td></tr>`; }).join("")}</table></div>`;
   h += `<h2>My accounts</h2><div class="card"><table>${data.accts.map(a =>
      `<tr><td>${esc(a.name)}<div class="muted">checked ${esc(day(a.checked_at))}</div></td><td style="text-align:right"><b>${money(a.balance)}</b></td>
       <td style="text-align:right"><button class="ghost small" style="width:auto;margin:0" data-bal="${esc(a.account)}">Update</button>
@@ -420,7 +486,8 @@ function placeSheet(id, opt = {}) {
       <label>Sport</label><select id="pc"><option>NBA</option><option>NBL</option><option>EPL</option><option>NFL</option><option>NRL</option><option>AFL</option><option>Racing</option><option>Other</option></select>
       <label>Type</label><select id="pt"><option value="single">Single</option><option value="multi">Multi</option><option value="same_game_multi">Same game multi</option><option value="powerball">Power Ball</option></select>`}
     ${r ? `<label>Type</label><div style="display:flex;gap:6px"><button class="primary small" style="width:auto;margin:0" id="tsingle">Single</button><button class="ghost small" style="width:auto;margin:0" id="tmulti">Multi</button></div>
-      <div id="legbox" style="display:none;max-height:240px;overflow:auto;margin-top:8px"></div>` : ""}
+      <div id="legwrap" style="display:none"><input id="legq" placeholder="Search player, team or game" style="margin-top:8px">
+      <div id="legbox" style="max-height:260px;overflow:auto;margin-top:8px"></div><div class="muted" id="multinfo" style="margin-top:6px"></div></div>` : ""}
     ${data.accts.length > 1 ? `<label>Account</label><select id="pa">${data.accts.map(a => `<option value="${a.account}"${a.account === acct ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>` : ""}
     <label>Odds you got</label><input id="pp" inputmode="decimal" value="${esc(price)}">
     <label>Stake ($)</label><input id="ps" inputmode="decimal" value="${esc(opt.bonus ? "" : stake)}"><div class="muted" id="pnudge" style="margin-top:6px"></div>
@@ -434,20 +501,37 @@ function placeSheet(id, opt = {}) {
   const refill = () => {
     if (!r) return;
     let p = priceAt(r, book());
-    if (multi) for (const l of extraLegs()) { const lp = priceAt(l, book()); p = p && lp ? p * lp : null; }
+    let prob = Number(r.probability) || 0;
+    const xs = multi ? extraLegs() : [];
+    for (const l of xs) { const lp = priceAt(l, book()); p = p && lp ? p * lp : null; prob *= Number(l.probability) || 0; }
     $("#pp").value = p ? odds(p) : "";
     $("#pp").placeholder = p ? "" : "Type the price your bookie shows";
+    if (!multi || !xs.length) { if ($("#multinfo")) $("#multinfo").textContent = ""; return; }
+    // Multi guidance: true chance = product of leg chances; quarter Kelly on the combined price, capped like singles.
+    const games = new Set([r, ...xs].map(x => x.event_id)).size;
+    const bal = data.bank ? Number(data.bank.balance) : 0;
+    let msg = `${xs.length + 1} legs. True win chance about ${(prob * 100).toFixed(1)}% (1 in ${Math.round(1 / prob)}).`;
+    if (p) {
+      const ev = prob * p - 1;
+      const k = ev > 0 ? Math.min(0.25 * ev / (p - 1), 0.05) * bal : 0;
+      msg += ` Value ${pct(ev)}. ` + (ev > 0 ? `Suggested stake ${money(Math.max(1, k))} or less.` : "Below fair: if you want it for fun, keep it to $1 to $3.");
+    }
+    if (games < xs.length + 1) msg += " Two legs from the same game move together, so the real chance may differ.";
+    $("#multinfo").textContent = msg;
   };
   if (r) {
+    const rank = { GOOD_VALUE: 0, LEAN: 1, PICK: 2 };
     const others = data.today.filter(x => x.rec_id !== r.rec_id && !data.betOf[x.rec_id] && x.tier !== "WATCH")
-      .sort((a, b) => a.start_time.localeCompare(b.start_time)).slice(0, 40);
-    $("#legbox").innerHTML = others.length ? others.map(x => `<label class="leg" style="display:flex;gap:10px;align-items:center;margin:0">
+      .sort((a, b) => (rank[a.tier] - rank[b.tier]) || (b.ev - a.ev));
+    $("#legbox").innerHTML = others.length ? others.map(x => `<label class="leg" data-q="${esc((x.selection + " " + x.home_team + " " + x.away_team + " " + x.competition).toLowerCase())}" style="display:flex;gap:10px;align-items:center;margin:0">
         <input type="checkbox" value="${x.rec_id}" style="width:auto;margin:0"><div style="flex:1">${esc(x.selection)}${esc(lineTxt(x))}
-        <div class="game">${esc(x.competition)} · ${esc(x.home_team)} v ${esc(x.away_team)}</div></div><b>${odds(priceAt(x, book()) || x.sportsbet_price)}</b></label>`).join("")
+        <div class="game">${esc(TIER[x.tier] || x.tier)} · ${esc(x.competition)} · ${esc(x.home_team)} v ${esc(x.away_team)}</div></div><b>${odds(priceAt(x, book()) || x.sportsbet_price)}</b></label>`).join("")
       : `<div class="muted">No other picks today to add.</div>`;
     $("#legbox").onchange = refill;
+    $("#legq").oninput = () => { const t = $("#legq").value.trim().toLowerCase();
+      document.querySelectorAll("#legbox label").forEach(l => { l.style.display = !t || l.dataset.q.includes(t) || l.querySelector("input").checked ? "flex" : "none"; }); };
     const setType = m => { multi = m; $("#tsingle").className = (m ? "ghost" : "primary") + " small"; $("#tmulti").className = (m ? "primary" : "ghost") + " small";
-      $("#legbox").style.display = m ? "block" : "none"; refill(); };
+      $("#legwrap").style.display = m ? "block" : "none"; refill(); };
     $("#tsingle").onclick = () => setType(false); $("#tmulti").onclick = () => setType(true);
   }
   if ($("#pa") && r) $("#pa").onchange = refill;
