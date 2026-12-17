@@ -92,6 +92,10 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     await p.reload(); await p.waitForTimeout(1500);
     if (!(await p.locator('main').innerText()).toLowerCase().includes("didn't finish")) fail(`${name} health: failed update not flagged`);
     await p.screenshot({ path: path.join(out, `${name}_Health.png`) });
+    // Sign out from Settings: lands on the sign-in screen with no tabs.
+    await p.click('#settings'); await p.waitForTimeout(400); await p.click('#sout'); await p.waitForTimeout(600);
+    if (!(await p.locator('body').innerText()).toLowerCase().includes('forgot password')) fail(`${name} sign out: no sign-in screen`);
+    if (await p.locator('nav').isVisible() || await p.locator('#sheetbg').isVisible()) fail(`${name} sign out: tabs or sheet still showing`);
     for (const e of errs) fail(`${name} script error: ${e}`);
     errs.length = 0;
     console.log(`${name}: ${errs.length} errors`);

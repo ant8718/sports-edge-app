@@ -81,11 +81,20 @@ async function start() {
   if (!session) return signInScreen();
   const { data: ok, error } = await sb.rpc("claim_owner");
   if (error || !ok) { app.innerHTML = `<div class="empty">This account can't see Sports Edge.<br><br><button class="ghost" id="out">Sign out</button></div>`;
-    $("#out").onclick = () => sb.auth.signOut().then(start); return; }
+    $("#out").onclick = signOut; return; }
   $("#nav").hidden = false;
   await load();
 }
 
+// Sign out on this phone even if the server can't be reached, then show the sign-in screen straight away.
+async function signOut() {
+  try { await sb.auth.signOut({ scope: "local" }); } catch (e) {}
+  Object.keys(localStorage).filter(k => k.startsWith("sb-")).forEach(k => localStorage.removeItem(k));
+  try { closeSheet(); } catch (e) {}
+  full = null; window.scrollTo(0, 0);
+  const m = $("#mini"); if (m) { m.classList.remove("show"); $("#minibal").textContent = ""; }
+  signInScreen();
+}
 function signInScreen(msg = "") {
   $("#nav").hidden = true;
   app.innerHTML = `<div class="signin"><div class="sihead">${LOGO(72)}<h1><span>Sports Edge</span></h1>
@@ -280,7 +289,7 @@ function render() {
   const hb = $("#gosettings"); if (hb) hb.onclick = settingsSheet;
   const lm = $("#limit"); if (lm) lm.onclick = limitSheet;
   const al = $("#alerts"); if (al) al.onclick = e => { e.preventDefault(); enableAlerts(); };
-  const so = $("#signout"); if (so) so.onclick = () => sb.auth.signOut();
+  const so = $("#signout"); if (so) so.onclick = signOut;
   const rf = $("#refresh"); if (rf) rf.onclick = async () => {
     rf.textContent = "Refreshing…"; rf.disabled = true;
     if (navigator.serviceWorker) { const r = await navigator.serviceWorker.getRegistration(); if (r) r.update(); }
@@ -890,7 +899,7 @@ function settingsSheet() {
   $("#sclose").onclick = closeSheet;
   $("#alerts").onclick = e => { e.preventDefault(); enableAlerts(); };
   $("#slimit").onclick = limitSheet;
-  $("#sout").onclick = () => sb.auth.signOut();
+  $("#sout").onclick = signOut;
   const save = async (key, value) => {
     const { error } = await sb.rpc("set_pref", { p_key: key, p_value: value });
     if (error) return toast(error.message);
