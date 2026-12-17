@@ -73,6 +73,11 @@
   .legs { margin-top:8px; } .legs div { font-size:14px; padding:4px 0; border-top:1px solid var(--line); display:flex; justify-content:space-between; }
   .legs div:first-child { border-top:0; }
   @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; } }
+  /* Wide screens: keep the phone layout as a centred column instead of stretching edge to edge. */
+  #app { max-width: 640px; margin: 0 auto; }
+  nav { justify-content: center; } nav button { max-width: 160px; }
+  .sheet { max-width: 640px; margin: 0 auto; }
+  @media (min-width: 700px) { #app { border-left:1px solid var(--line); border-right:1px solid var(--line); min-height:100vh; } }
   .help { font-size:12px; color:var(--muted); text-align:center; padding:20px 0 8px; }
 </style>
 </head>
