@@ -15,7 +15,7 @@ const types = { '.js':'application/javascript', '.html':'text/html', '.png':'ima
 const expect = {
   Today: ['Sydney Kings', 'Power Ball'],
   'My bets': ['Melbourne United'],
-  Record: ['Our own models', 'Track record', 'Testing phase'],
+  Record: ['Our own models', 'Ready to go live', 'Testing phase'],
   Results: ['Profit over time', 'Winnings and losses'],
 };
 let failed = 0;

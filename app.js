@@ -460,24 +460,56 @@ function calibration(xs) {
   const bars = g.map((a, i) => { const x = 10 + i * bw, he = a.exp * (H - 40), ha = a.act * (H - 40);
     return `<rect x="${x + bw * .14}" y="${H - 22 - he}" width="${bw * .34}" height="${he}" rx="3" fill="#60a5fa" opacity="${a.n ? 1 : .25}"/>
       <rect x="${x + bw * .52}" y="${H - 22 - ha}" width="${bw * .34}" height="${ha}" rx="3" fill="#34d399" opacity="${a.n ? 1 : .25}"/>
-      <text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle" fill="#8fa1bd" font-size="11">${a.l} (${a.n})</text>`; }).join("");
+      <text x="${x + bw / 2}" y="${H - 4}" text-anchor="middle" fill="#8fa1bd" font-size="16">${a.l} (${a.n})</text>`; }).join("");
   return `<svg class="chart" viewBox="0 0 ${W} ${H}">${bars}</svg><div class="legend"><span><i style="background:#60a5fa"></i>Our chance</span><span><i style="background:#34d399"></i>Actually won</span></div>
     <div class="muted" style="margin-top:6px;font-size:13px">Bars of similar height mean the chances are honest. Green well below blue means we're too confident in that range.</div>`;
+}
+// One-row segmented control (period, tier): the active option slides on a shared track.
+function seg(attr, list, cur, top) {
+  return `<div class="seg" style="margin-top:${top}px">${list.map(([v, t]) =>
+    `<button class="${v === cur ? "on" : ""}" ${attr}="${esc(v)}">${esc(t)}</button>`).join("")}</div>`;
+}
+// Go-live gate: the four tests the record must pass before the live record starts (the owner decides).
+const CLV_FROM = "2026-12-18";    // real closing prices (taken after the pick) start with games from this day
+function goLive() {
+  const all = full.record, gv = all.filter(r => r.tier === "GOOD_VALUE");
+  const dec = all.filter(r => r.result === "won" || r.result === "lost");
+  const won = dec.filter(r => r.result === "won").length, exp = dec.reduce((a, r) => a + Number(r.probability || 0), 0);
+  const clvs = gv.filter(r => r.closing_price > 1 && r.start_time >= CLV_FROM).map(r => r.price / r.closing_price - 1);
+  const clv = clvs.length ? clvs.reduce((a, b) => a + b, 0) / clvs.length : null;
+  const roi = gv.length ? gv.reduce((a, r) => a + Number(r.flat_pl || 0), 0) / gv.length : null;
+  const gap = dec.length ? (won - exp) / dec.length : null;
+  const sgn = pct;
+  const T = [
+    { k: "Value picks settled", v: `${gv.length} / 300`, p: gv.length / 300, ok: gv.length >= 300, wait: gv.length < 300,
+      why: "Enough picks that luck mostly evens out." },
+    { k: "Beating the closing price", v: clvs.length < 50 ? `${clvs.length} / 50 checked` : sgn(clv), p: clvs.length < 50 ? clvs.length / 50 : clv > 0 ? 1 : .5,
+      ok: clvs.length >= 50 && clv > 0, wait: clvs.length < 50, why: "Our price was better than the market's final price. The quickest honest sign of an edge." },
+    { k: "Chances are honest", v: dec.length < 100 ? `${dec.length} / 100 picks` : `${sgn(gap)} vs expected`, p: dec.length < 100 ? dec.length / 100 : Math.abs(gap) <= .03 ? 1 : .5,
+      ok: dec.length >= 100 && Math.abs(gap) <= .03, wait: dec.length < 100, why: "Wins within 3% of what our chances said." },
+    { k: "Value picks not losing", v: roi == null ? "-" : sgn(roi) + " per $1", p: gv.length < 300 ? Math.min(gv.length / 300, roi >= -.02 ? 1 : .5) : roi >= -.02 ? 1 : .5,
+      ok: gv.length >= 300 && roi >= -.02, wait: gv.length < 300, why: "Return of −2% or better at $1 a pick, over the full sample." }];
+  const passed = T.filter(t => t.ok).length;
+  const state = t => t.ok ? ["✓", "ok"] : t.wait ? ["…", "wait"] : ["✕", "no"];
+  return `<div class="card golive"><div class="row"><b>Ready to go live?</b><span class="tag TESTING">TESTING PHASE</span></div>
+    <div class="glhead"><div class="glcount"><b>${passed}</b><span>of 4 tests passed</span></div>
+      <div class="game">Everything so far counts as testing. When all four pass, you decide the day the live record starts.</div></div>
+    ${T.map(t => { const [ic, cl] = state(t); return `<div class="gl ${cl}"><i>${ic}</i><div class="glbody"><div class="row"><span>${t.k}</span><b>${esc(t.v)}</b></div>
+      <div class="glbar"><span style="width:${Math.round(Math.max(.03, Math.min(1, t.p || 0)) * 100)}%"></span></div><div class="game">${t.why}</div></div></div>`; }).join("")}
+    <div class="muted" style="margin-top:10px;font-size:13px">Closing prices count from games on 18 Dec, when the engine started taking a fresh price before the start. Only you can see this.</div>
+    <a class="ghost small btnlink" style="margin-top:10px" href="record.html" target="_blank">Open the full record</a></div>`;
 }
 // Every recommendation's result, bet or not, so we can see what's working.
 function renderRecord() {
   const rs = data.record.filter(r => inPeriod(r.start_time) && (rtier === "all" || r.tier === rtier));
-  const chip = (attr, val, cur, text) => `<button class="${val === cur ? "primary" : "ghost"} small" style="width:auto;margin:0" ${attr}="${esc(val)}">${esc(text)}</button>`;
-  const opts = [["all", "All time"], ["week", "This week"], ["month", "This month"], ["year", "This year"]];
+  const opts = [["all", "All time"], ["week", "Week"], ["month", "Month"], ["year", "Year"]];
   const decided = rs.filter(r => r.result === "won" || r.result === "lost");
   const won = decided.filter(r => r.result === "won").length;
   const exp = decided.reduce((a, r) => a + Number(r.probability || 0), 0);
   const pl = rs.reduce((a, r) => a + Number(r.flat_pl || 0), 0);
-  let h = `<div class="card pubcard"><div class="row"><b>Track record</b><span class="tag TESTING">TESTING PHASE</span></div>
-    <div class="game" style="margin-top:4px">Every pick with the time it was published, its price and result. Only you can see it. Everything so far counts as testing: the live record starts the day you decide the system is ready.</div>
-    <a class="ghost small btnlink" style="margin-top:10px" href="record.html" target="_blank">Open the full record</a></div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:16px">${opts.map(o => chip("data-period", o[0], period, o[1])).join("")}</div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[["all", "All picks"], ["GOOD_VALUE", "Good value"], ["LEAN", "Close call"], ["PICK", "Below fair"]].map(o => chip("data-rtier", o[0], rtier, o[1])).join("")}</div>
+  let h = goLive() + `
+    ${seg("data-period", opts, period, 16)}
+    ${seg("data-rtier", [["all", "All"], ["GOOD_VALUE", "Good value"], ["LEAN", "Close call"], ["PICK", "Below fair"]], rtier, 8)}
     <h2>Every pick's result</h2><div class="card"><div class="nums" style="margin-top:0">
       <div><span>Settled</span> <b>${rs.length}</b></div><div><span>Won</span> <b>${won}</b></div><div><span>Expected</span> <b>${exp.toFixed(1)}</b></div>
       <div><span>$1 on each</span> <b class="${pl >= 0 ? "won" : "lost"}">${pl >= 0 ? "+" : ""}${money(pl)}</b></div><div><span>ROI</span> <b>${rs.length ? pct(pl / rs.length) : "-"}</b></div></div>
@@ -519,7 +551,7 @@ function profitChart(rs) {
   const col = run >= 0 ? "#34d399" : "#f87171";
   return `<svg class="chart" viewBox="0 0 ${W} ${H}"><defs><linearGradient id="pg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".3"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>
     <line x1="${P}" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="#22304a" stroke-dasharray="4 4"/>
-    <text x="0" y="${Y(mx) + 4}" fill="#8fa1bd" font-size="11">${money(mx).replace(".00", "")}</text><text x="0" y="${Y(mn) + 4}" fill="#8fa1bd" font-size="11">${money(mn).replace(".00", "")}</text>
+    <text x="0" y="${Y(mx) + 4}" fill="#8fa1bd" font-size="16">${money(mx).replace(".00", "")}</text><text x="0" y="${Y(mn) + 4}" fill="#8fa1bd" font-size="16">${money(mn).replace(".00", "")}</text>
     <path d="${d} L${X(v.length - 1)} ${Y(mn)} L${X(0)} ${Y(mn)} Z" fill="url(#pg)"/>
     <path d="${d}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"><animate attributeName="stroke-dashoffset" to="0" dur=".9s" fill="freeze"/></path>
     <circle cx="${X(v.length - 1)}" cy="${Y(run)}" r="4" fill="${col}"/></svg>
@@ -537,7 +569,7 @@ function weekBars() {
     const lbl = new Date(a.w).toLocaleDateString("en-AU", { day: "numeric", month: "short" });
     return `<rect x="${x + bw * .14}" y="${H - 22 - hw}" width="${bw * .34}" height="${hw}" rx="3" fill="#34d399"><animate attributeName="height" from="0" to="${hw}" dur=".6s" fill="freeze"/><animate attributeName="y" from="${H - 22}" to="${H - 22 - hw}" dur=".6s" fill="freeze"/></rect>
       <rect x="${x + bw * .52}" y="${H - 22 - hl}" width="${bw * .34}" height="${hl}" rx="3" fill="#f87171"><animate attributeName="height" from="0" to="${hl}" dur=".6s" fill="freeze"/><animate attributeName="y" from="${H - 22}" to="${H - 22 - hl}" dur=".6s" fill="freeze"/></rect>
-      <text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle" fill="#8fa1bd" font-size="11">${lbl}</text>`; }).join("");
+      <text x="${x + bw / 2}" y="${H - 4}" text-anchor="middle" fill="#8fa1bd" font-size="17">${lbl}</text>`; }).join("");
   return `<svg class="chart" viewBox="0 0 ${W} ${H}">${bars}</svg><div class="legend"><span><i style="background:#34d399"></i>Won</span><span><i style="background:#f87171"></i>Lost</span></div>`;
 }
 
@@ -546,7 +578,7 @@ function renderResults() {
   const thisYear = new Date().toLocaleDateString("en-CA", { timeZone: TZ, year: "numeric" });
   const years = [...new Set(data.results.map(r => new Date(r.settled_at).toLocaleDateString("en-CA", { timeZone: TZ, year: "numeric" })))]
     .filter(y => y !== thisYear).sort().reverse();
-  const opts = [["all", "All time"], ["week", "This week"], ["month", "This month"], ["year", "This year"], ...years.map(y => [y, y])];
+  const opts = [["all", "All time"], ["week", "Week"], ["month", "Month"], ["year", "Year"], ...years.map(y => [y, y])];
   const rs = data.results.filter(r => inPeriod(r.settled_at));
   const staked = rs.reduce((s, r) => s + cashStake(r), 0);
   const pl = rs.reduce((s, r) => s + Number(r.profit || 0), 0);
@@ -555,8 +587,7 @@ function renderResults() {
   const lost = rs.filter(r => r.result === "lost").length;
   const pb = rs.filter(r => r.bet_type === "powerball");
   const pbPl = pb.reduce((s, r) => s + Number(r.profit || 0), 0);
-  const chip = (attr, val, cur, text) => `<button class="${val === cur ? "primary" : "ghost"} small" style="width:auto;margin:0" ${attr}="${esc(val)}">${esc(text)}</button>`;
-  let h = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:16px">${opts.map(o => chip("data-period", o[0], period, o[1])).join("")}</div>
+  let h = `${seg("data-period", opts, period, 16)}
    <h2>Your bets: ${esc(label.toLowerCase())}${sport === "all" ? "" : " · " + esc(sport)}</h2><div class="card"><div class="nums" style="margin-top:0">
      <div><span>Settled</span> <b>${rs.length}</b></div><div><span>Won</span> <b>${won}</b></div><div><span>Lost</span> <b>${lost}</b></div><div><span>Staked</span> <b>${money(staked)}</b></div>
      <div><span>Profit</span> <b class="${pl >= 0 ? "won" : "lost"}">${money(pl)}</b></div><div><span>ROI</span> <b>${staked ? pct(pl / staked) : "-"}</b></div></div>
