@@ -955,10 +955,12 @@ async function shareLink(url, title, text) {
 // Brand mark (same drawing as the app icon).
 const LOGO = (px) => `<svg class="logo" width="${px}" height="${px}" viewBox="0 0 512 512" aria-hidden="true"><defs>
   <linearGradient id="lgb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#16304a"/><stop offset="1" stop-color="#0a101d"/></linearGradient>
-  <linearGradient id="lgl" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#60a5fa"/><stop offset="1" stop-color="#34d399"/></linearGradient></defs>
+  <linearGradient id="lgl" gradientUnits="userSpaceOnUse" x1="90" y1="420" x2="430" y2="90"><stop offset="0" stop-color="#60a5fa"/><stop offset="1" stop-color="#34d399"/></linearGradient></defs>
   <rect width="512" height="512" rx="120" fill="url(#lgb)"/>
-  <path d="M104 372 L196 288 L262 326 L392 170" fill="none" stroke="url(#lgl)" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="392" cy="170" r="34" fill="#34d399"/><circle cx="392" cy="170" r="13" fill="#eafff6"/></svg>`;
+  <path d="M104 330 L196 246 L262 284 L392 128" fill="none" stroke="url(#lgl)" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="392" cy="128" r="32" fill="#34d399"/><circle cx="392" cy="128" r="12" fill="#eafff6"/>
+  <g fill="none" stroke="#8fa1bd" stroke-width="${px < 40 ? 24 : 16}" stroke-linecap="round" stroke-linejoin="round" opacity=".9">
+  <path d="M330 432 L362 352 L394 432"/><path d="M344 404 H380"/><path d="M452 370 C444 352 412 350 410 372 C408 392 452 392 450 414 C448 436 414 440 404 424"/></g></svg>`;
 // Calm scanning radar for days with nothing worth betting.
 const RADAR = `<svg viewBox="0 0 120 120" class="radar" aria-hidden="true"><defs><linearGradient id="rsw" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#34d399" stop-opacity="0"/><stop offset="1" stop-color="#34d399" stop-opacity=".45"/></linearGradient></defs>
   <circle cx="60" cy="60" r="50" fill="none" stroke="#22304a" stroke-width="2"/><circle cx="60" cy="60" r="32" fill="none" stroke="#22304a" stroke-width="2"/><circle cx="60" cy="60" r="14" fill="none" stroke="#22304a" stroke-width="2"/>
