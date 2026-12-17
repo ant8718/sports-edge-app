@@ -17,7 +17,7 @@ const expect = {
   'My bets': ['Melbourne United'],
   Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%'],
   'My account': ['Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],
-  Admin: ['Whole system', 'Odds credits left', 'Last engine run', 'Our own models', 'Ready to go live', 'Beating the sharp closing price', 'Median CLV', 'Testing phase', "What's working", 'Won 1 (expected'],
+  Admin: ['Whole system', 'Odds credits left', 'Last engine run', 'Our own models', 'Ready to go live', 'Beating the sharp closing price', 'Median CLV', 'Testing phase', "What's working", 'Won 1 (expected', 'Scoreboard by tier'],
 };
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL ' + m); };
@@ -53,6 +53,8 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
         if (!(await p.locator('.why').first().innerText()).toLowerCase().includes('fair price')) fail(`${name} why this pick: no reasons`); }
       await p.screenshot({ path: path.join(out, `${name}_${tab.replace(' ', '')}.png`), fullPage: true });
     }
+    { const rt = (await (async () => { await p.click('nav >> text=Results'); await p.waitForTimeout(800); return p.locator('main').innerText(); })()).toLowerCase();
+      if (rt.includes('scoreboard') || rt.includes('sign out')) fail(`${name} results: scoreboard or sign out still on Results`); }
     // A signed-in user who isn't the owner: no Admin tab.
     { const p2 = await c.newPage();
       await p2.addInitScript(() => { globalThis.__OWNER = false; localStorage.setItem('introSeen', '1'); });

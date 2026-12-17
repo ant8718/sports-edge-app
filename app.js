@@ -696,6 +696,17 @@ function goLive() {
     <a class="ghost small btnlink" style="margin-top:10px" href="record.html" target="_blank">Open the full record</a></div>`;
 }
 // Every recommendation's result, bet or not, so we can see what's working.
+// Every scanned selection by tier, $1 flat, all time: the whole system's scoreboard (admin only).
+function scoreboardCard() {
+  const order = ["GOOD_VALUE", "LEAN", "PICK", "WATCH", "NO_BET"];
+  const sc = [...data.score].sort((a, b) => order.indexOf(a.tier) - order.indexOf(b.tier));
+  const name = t => ({ GOOD_VALUE: "Good value", LEAN: "Close call", PICK: "Below fair", WATCH: "Check price", NO_BET: "No bet" })[t] || t;
+  return `<h2>Scoreboard by tier (all time${sport === "all" ? "" : " · " + esc(sport)})</h2><div class="card">${sc.length ? `<table><tr><th>Tier</th><th>Settled</th><th>Win</th><th>$1 P/L</th><th>CLV</th></tr>${sc.map(s =>
+     `<tr><td>${name(s.tier)}</td><td>${s.settled}</td><td>${s.win_rate == null ? "-" : Math.round(s.win_rate * 100) + "%"}</td><td class="${s.flat_pl >= 0 ? "won" : "lost"}">${Number(s.flat_pl) >= 0 ? "+" : "-"}${money(Math.abs(Number(s.flat_pl)))}</td><td>${pct(s.avg_clv)}</td></tr>`).join("")}</table>
+     <div class="muted" style="margin-top:8px">Every scanned selection is settled, bet or not, at $1 flat. CLV above zero means we beat the closing price. Small samples prove nothing.</div>`
+    : `<div class="empty">The scoreboard fills in as games finish.</div>`}</div>`;
+}
+
 function renderRecord() {
   const rs = data.record.filter(r => inPeriod(r.start_time) && (rtier === "all" || r.tier === rtier));
   const opts = [["all", "All time"], ["week", "Week"], ["month", "Month"], ["year", "Year"]];
@@ -710,6 +721,7 @@ function renderRecord() {
       <div><span>Settled</span> <b>${rs.length}</b></div><div><span>Won</span> <b>${won}</b></div><div><span>Expected</span> <b>${exp.toFixed(1)}</b></div>
       <div><span>$1 on each</span> <b class="${pl >= 0 ? "won" : "lost"}">${pl >= 0 ? "+" : ""}${money(pl)}</b></div><div><span>ROI</span> <b>${rs.length ? pct(pl / rs.length) : "-"}</b></div></div>
       <div class="muted" style="margin-top:8px">Whether you bet them or not. "Expected" is how many our chances said should win. Winning more than expected means the model is underrating; fewer means it's too confident.</div></div>`;
+  h += scoreboardCard();
   h += `<h2>Our own models</h2><div class="card">${shadowCard()}</div>`;
   h += `<h2>Is the model honest?</h2><div class="card">${calibration(decided)}</div>`;
   // What's working: by label and market.
@@ -848,8 +860,6 @@ function renderResults() {
   h += `<h2>Winnings and losses${sport === "all" ? "" : " · " + esc(sport)}</h2><div class="card"><table><tr><th></th><th>Won</th><th>Lost</th><th>Net</th></tr>${[["week", "This week"], ["month", "This month"], ["year", "This year"]].map(([k, t]) => {
     const [w, l, n] = sumUp(k);
     return `<tr><td>${t}</td><td class="won">+${money(w)}</td><td class="lost">${l < 0 ? "-" + money(-l) : money(0)}</td><td class="${n >= 0 ? "won" : "lost"}"><b>${n > 0 ? "+" : n < 0 ? "-" : ""}${money(Math.abs(n))}</b></td></tr>`; }).join("")}</table></div>`;
-  const order = ["GOOD_VALUE", "LEAN", "PICK", "WATCH", "NO_BET"];
-  const sc = [...data.score].sort((a, b) => order.indexOf(a.tier) - order.indexOf(b.tier));
   // Did the price you actually took beat the sharp market's final price?
   const bc = (full.betClv || []).filter(b => inPeriod(b.placed_at));
   const bcAvg = bc.length ? bc.reduce((a, b) => a + Number(b.clv), 0) / bc.length : null;
@@ -858,12 +868,6 @@ function renderResults() {
       <table style="margin-top:10px"><tr><th>Bet</th><th>You got</th><th>CLV</th></tr>${bc.slice(0, 10).map(b => `<tr><td>${esc(b.selection)}<div class="game">${esc(day(b.placed_at))}</div></td><td>${odds(b.price)}</td><td class="${b.clv >= 0 ? "won" : "lost"}">${pct(b.clv)}</td></tr>`).join("")}</table>`
     : `<div class="empty">Shows once a bet you logged from a pick has settled with a sharp closing price (from 18 Dec).</div>`}
     <div class="muted" style="margin-top:8px;font-size:13px">CLV compares the price you actually got with Pinnacle's final price, margin removed. Above zero means you beat the market's last word, the best early sign of a real edge, whatever the result.</div></div>`;
-  h += `<h2>Model scoreboard (all time${sport === "all" ? "" : " · " + esc(sport)})</h2><div class="card">${sc.length ? `<table><tr><th>Tier</th><th>Settled</th><th>Win</th><th>$1 P/L</th><th>CLV</th></tr>${sc.map(s =>
-     `<tr><td>${TIER[s.tier] || s.tier.replace("_", " ")}</td><td>${s.settled}</td><td>${s.win_rate == null ? "-" : Math.round(s.win_rate * 100) + "%"}</td><td class="${s.flat_pl >= 0 ? "won" : "lost"}">${Number(s.flat_pl).toFixed(2)}</td><td>${pct(s.avg_clv)}</td></tr>`).join("")}</table>
-     <div class="muted" style="margin-top:8px">Every scanned selection is settled, bet or not, at $1 flat. CLV above zero means we beat the closing price. Small samples prove nothing.</div>`
-    : `<div class="empty">The scoreboard fills in as games finish.</div>`}</div>`;
-  h += `<button class="ghost" style="width:100%;margin-top:18px" id="gosettings">Settings, alerts and safer betting</button>`;
-  h += `<button class="ghost" style="width:100%;margin-top:18px" id="signout">Sign out</button>`;
   return h;
 }
 
