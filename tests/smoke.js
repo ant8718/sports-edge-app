@@ -16,7 +16,7 @@ const expect = {
   Today: ['Sydney Kings', 'Power Ball', 'Fun bet', 'Price checked 3 hours ago', 'Your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days', 'Keeps', 'I placed the Power Ball as a bonus bet'],
   'My bets': ['Melbourne United'],
   Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%'],
-  'My account': ['Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Change password', 'Sign out'],
+  'My account': ['Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],
   Admin: ['Whole system', 'Odds credits left', 'Last engine run', 'Our own models', 'Ready to go live', 'Beating the sharp closing price', 'Median CLV', 'Testing phase'],
 };
 let failed = 0;
@@ -75,14 +75,16 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     // Settings: open, flip a switch, change stake style, hide a sport, start a break.
     await p.click('#settings'); await p.waitForTimeout(400);
     let st = (await p.locator('#sheet').innerText()).toLowerCase();
-    for (const want of ['phone alerts', 'stake size', 'sports shown', 'safer betting', 'betstop', '1800 858 858'])
+    for (const want of ['phone alerts', 'stake size', 'sports shown', 'my account tab'])
       if (!st.includes(want)) fail(`${name} settings: "${want}" not shown`);
     await p.screenshot({ path: path.join(out, `${name}_Settings.png`) });
     await p.click('#sheet [data-pref="alert_powerball"]'); await p.waitForTimeout(300);
     if (!(await p.locator('#sheet [data-pref="alert_powerball"]').getAttribute('class')).includes('on')) fail(`${name} settings: switch didn't turn on`);
     await p.click('#sheet [data-style="cautious"]'); await p.waitForTimeout(600);
     await p.click('#sheet [data-hide="NBA"]'); await p.waitForTimeout(600);
-    await p.click('#sheet [data-break="7"]'); await p.waitForTimeout(300);
+    await p.click('#sclose'); await p.waitForTimeout(200);
+    await p.click('nav >> text=My account'); await p.waitForTimeout(800);
+    await p.click('main [data-break="7"]'); await p.waitForTimeout(300);
     await p.click('#bgo'); await p.waitForTimeout(500);
     await p.click('nav >> text=Today'); await p.waitForTimeout(1300);
     const home = (await p.locator('main').innerText()).toLowerCase();
@@ -106,11 +108,11 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     await p.screenshot({ path: path.join(out, `${name}_Bonus.png`) });
     await p.click('#bclose'); await p.waitForTimeout(200);
     // Change password from Settings.
-    await p.click('#settings'); await p.waitForTimeout(400); await p.click('#chpw'); await p.waitForTimeout(300);
+    await p.click('nav >> text=My account'); await p.waitForTimeout(800); await p.click('#achpw'); await p.waitForTimeout(300);
     await p.fill('#np', 'newpassword1'); await p.click('#npsave'); await p.waitForTimeout(400);
     if (await p.locator('#sheetbg').isVisible()) fail(`${name} change password: sheet didn't close`);
     // Sign out from Settings: lands on the sign-in screen with no tabs.
-    await p.click('#settings'); await p.waitForTimeout(400); await p.click('#sout'); await p.waitForTimeout(600);
+    await p.click('nav >> text=My account'); await p.waitForTimeout(800); await p.click('#asout'); await p.waitForTimeout(600);
     if (!(await p.locator('body').innerText()).toLowerCase().includes('forgot password')) fail(`${name} sign out: no sign-in screen`);
     if (await p.locator('nav').isVisible() || await p.locator('#sheetbg').isVisible()) fail(`${name} sign out: tabs or sheet still showing`);
     for (const e of errs) fail(`${name} script error: ${e}`);

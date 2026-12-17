@@ -300,7 +300,7 @@ function render() {
   app.querySelectorAll("[data-bal]").forEach(b => b.onclick = () => balanceSheet(b.dataset.bal));
   const addA = $("#addacct"); if (addA) addA.onclick = addAccountSheet;
   const on = (id, fn) => { const el = $("#" + id); if (el) el.onclick = fn; };
-on("alimit", limitSheet); on("asettings", settingsSheet); on("asettings2", settingsSheet);
+on("alimit", limitSheet); on("asettings", settingsSheet); app.querySelectorAll("main [data-break]").forEach(b => b.onclick = () => breakSheet(Number(b.dataset.break)));
   on("achpw", newPasswordSheet); on("asout", signOut);
   app.querySelectorAll("main [data-brm]").forEach(b => b.onclick = async () => {
     if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap to confirm"; return; }
@@ -708,10 +708,14 @@ function renderAccount() {
   const L = full.limit;
   h += `<h2>Safer betting</h2><div class="card">
     <div class="setrow"><div><div>Monthly loss limit</div><div class="game">${L && L.limit_amount != null ? `${money(Math.max(0, Number(L.limit_amount) - Number(L.used)))} of ${money(L.limit_amount)} left this month` : "Not set"}</div></div><button class="ghost small" style="width:auto;margin:0" id="alimit">Change</button></div>
-    <div class="setrow"><div><div>Take a break</div><div class="game">${onBreak() ? "On a break until " + esc(whenD(P.break_until)) : "Hides picks and pick alerts for 1, 7 or 30 days"}</div></div><button class="ghost small" style="width:auto;margin:0" id="asettings2">Open</button></div>
-    <div class="links"><a href="https://www.betstop.gov.au/" target="_blank" rel="noopener">BetStop ›</a><a href="tel:1800858858">Gambling Help 1800 858 858 ›</a></div></div>`;
+    <div class="setrow"><div><div>Take a break</div><div class="game">${onBreak() ? "On a break until " + esc(whenD(P.break_until)) : "Hides picks and pick alerts. Can't be ended early."}</div></div></div>
+    <div class="seg">${[1, 7, 30].map(d => `<button class="ghost small" data-break="${d}">${d === 1 ? "24 hours" : d + " days"}</button>`).join("")}</div>
+    <div class="links">
+      <a href="https://www.betstop.gov.au/" target="_blank" rel="noopener">BetStop: block yourself from every Australian bookmaker ›</a>
+      <a href="https://www.gamblinghelponline.org.au/" target="_blank" rel="noopener">Gambling Help Online: free chat and counselling ›</a>
+      <a href="tel:1800858858">Call 1800 858 858 (free, 24/7) ›</a></div></div>`;
   h += `<h2>Settings and sign-in</h2><div class="card">
-    <button class="ghost" style="width:100%" id="asettings">Settings (alerts, stake size, sports)</button>
+    <button class="ghost" style="width:100%" id="asettings">Settings: alerts, stake size, sports</button>
     <button class="ghost" style="width:100%;margin-top:8px" id="achpw">Change password</button>
     <button class="ghost" style="width:100%;margin-top:8px" id="asout">Sign out</button></div>`;
   return h;
@@ -1028,23 +1032,9 @@ function settingsSheet() {
     <div class="sh">Sports shown</div>
     <div class="seg wrap">${sports.map(x => `<button class="${hid.includes(x) ? "ghost" : "primary"} small" data-hide="${esc(x)}">${ICON[x] || "🎯"} ${esc(x)}</button>`).join("")}</div>
     <div class="muted" style="margin-top:6px">Hidden sports drop out of picks, the Power Ball and alerts. Your past bets stay.</div>
-
-    <div class="sh">Safer betting</div>
-    <div class="setrow"><div><div>This month</div><div class="game">${monthRs.length} bet${monthRs.length === 1 ? "" : "s"} settled</div></div><b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></div>
-    <div class="setrow"><div><div>Monthly loss limit</div><div class="game">${data.limit && data.limit.limit_amount != null ? money(data.limit.limit_amount) : "Not set"}</div></div><button class="ghost small" style="width:auto;margin:0" id="slimit">Change</button></div>
-    <div class="setrow"><div><div>Take a break</div><div class="game">${onBreak() ? "On a break until " + esc(whenD(P.break_until)) : "Hides picks and pick alerts. Can't be ended early."}</div></div></div>
-    <div class="seg">${[1, 7, 30].map(d => `<button class="ghost small" data-break="${d}">${d === 1 ? "24 hours" : d + " days"}</button>`).join("")}</div>
-    <div class="links">
-      <a href="https://www.betstop.gov.au/" target="_blank" rel="noopener">BetStop: block yourself from every Australian bookmaker ›</a>
-      <a href="https://www.gamblinghelponline.org.au/" target="_blank" rel="noopener">Gambling Help Online: free chat and counselling ›</a>
-      <a href="tel:1800858858">Call 1800 858 858 (free, 24/7) ›</a></div>
-    <button class="ghost" style="width:100%;margin-top:16px" id="chpw">Change password</button>
-    <button class="ghost" style="width:100%;margin-top:8px" id="sout">Sign out</button>`);
+    <div class="muted" style="margin-top:16px">Loss limit, take a break, password and sign out are in the My account tab.</div>`);
   $("#sclose").onclick = closeSheet;
   $("#alerts").onclick = e => { e.preventDefault(); enableAlerts(); };
-  $("#slimit").onclick = limitSheet;
-  $("#sout").onclick = signOut;
-  $("#chpw").onclick = newPasswordSheet;
   const save = async (key, value) => {
     const { error } = await sb.rpc("set_pref", { p_key: key, p_value: value });
     if (error) return toast(error.message);
@@ -1058,7 +1048,6 @@ function settingsSheet() {
     const x = b.dataset.hide, cur = hiddenSports();
     const next = cur.includes(x) ? cur.filter(y => y !== x) : [...cur, x];
     if (await save("sports_hidden", next.join(","))) { await load(); settingsSheet(); } });
-  document.querySelectorAll("#sheet [data-break]").forEach(b => b.onclick = () => breakSheet(Number(b.dataset.break)));
 }
 
 // Bonus bets he holds: add (bookmaker, amount, expiry, note) and remove. Using one on a bet ticks it off automatically.
