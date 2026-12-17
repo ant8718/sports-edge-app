@@ -13,7 +13,7 @@ const espnSum = {boxscore:{players:[{statistics:[{keys:["minutes","points"],athl
 const types = { '.js':'application/javascript', '.html':'text/html', '.png':'image/png', '.webmanifest':'application/manifest+json' };
 // What each tab must show with the fake data
 const expect = {
-  Today: ['Sydney Kings', 'Power Ball', 'Fun bet', 'Price checked 3 hours ago', 'Your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days', 'Keeps', 'I placed the Power Ball as a bonus bet'],
+  Today: ['Sydney Kings', 'Power Ball', 'Fun bet', 'Price checked 3 hours ago', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days', 'Keeps', 'I placed the Power Ball as a bonus bet'],
   'My bets': ['Melbourne United'],
   Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%'],
   'My account': ['Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],

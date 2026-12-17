@@ -416,7 +416,7 @@ function renderBonus(placed) {
   const held = data.bonusHeld || [];
   if (!held.length) return "";
   const books = [...new Set(held.map(c => c.account))];
-  let h = `<h2>Your bonus bets</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">A bonus bet pays the winnings only. "Keeps" is roughly what each $1 of bonus is worth on average: higher is better.</div>`;
+  let h = `<h2>Best uses for your bonus bets</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Suggestions for the bonus bets in My account, at the bookmaker that holds them. A bonus bet pays the winnings only. "Keeps" is roughly what each $1 of bonus is worth on average: higher is better.</div>`;
   for (const b of books) {
     const cs = held.filter(c => c.account === b), tot = cs.reduce((a, c) => a + Number(c.amount), 0);
     const exp = cs.map(c => c.expires_on).filter(Boolean).sort()[0];
