@@ -330,7 +330,7 @@ function renderToday() {
       <button class="ghost" style="width:100%;margin-top:12px" data-bonus="${r.rec_id}" data-book="${esc(b)}">I placed this as a bonus bet</button></div>`).join("")}</details>`;
   h += `<details><summary>Paper picks: ${lean.length} close call, ${pick.length} below fair (tracked, no money)</summary>
     <div class="muted" style="margin:8px 0">Close call: about fair, roughly break-even. Below fair: the bookie has the edge, loses slowly over time. Neither gets a stake.</div>${[...lean, ...pick].map(r => recCard(r, true)).join("")}</details>`;
-  h += `<div style="display:flex;gap:8px;margin-top:14px"><button class="ghost" style="flex:1" id="other">Log another bet</button><button class="ghost" id="refresh">Refresh</button></div>`;
+  h += `<button class="ghost" style="width:100%;margin-top:14px" id="other">Log another bet</button>`;
   return h;
 }
 
@@ -835,7 +835,9 @@ window.addEventListener("scroll", onScroll, { passive: true });
   window.addEventListener("touchmove", e => { if (y0 == null) return; pulled = Math.max(0, e.touches[0].clientY - y0);
     ptr.style.transform = `translate(-50%, ${Math.min(pulled, 90) - 60}px)`; ptr.textContent = pulled > 70 ? "Release to refresh" : "Pull to refresh"; }, { passive: true });
   window.addEventListener("touchend", async () => { if (y0 == null) return; y0 = null;
-    if (pulled > 70) { ptr.textContent = "Refreshing…"; counted = false; await load(); }
+    if (pulled > 70) { ptr.textContent = "Refreshing…"; counted = false;
+      if (navigator.serviceWorker) { const r = await navigator.serviceWorker.getRegistration(); if (r) r.update(); }
+      await load(); toast("Up to date"); }
     pulled = 0; ptr.style.transform = "translate(-50%, -60px)"; });
 })();
 
