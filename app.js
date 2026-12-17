@@ -1208,7 +1208,7 @@ function aboutSheet() {
     <p><b>Your limits:</b> the monthly loss limit stops suggestions once it's reached. Quiet days with no bet are normal. That's the system working.</p>
     <p>${HELP}</p></div>
     <button class="ghost" style="width:100%;margin-top:8px" id="abintro">Show the 3-step intro</button>
-    <a class="ghost" style="display:block;text-align:center;width:100%;margin-top:8px;padding:12px;border-radius:12px;text-decoration:none" href="record.html" target="_blank">Track record ›</a>
+    ${isAdmin ? `<a class="ghost" style="display:block;text-align:center;width:100%;margin-top:8px;padding:12px;border-radius:12px;text-decoration:none" href="record.html" target="_blank">Track record (admin) ›</a>` : ""}
     <button class="ghost" style="width:100%;margin-top:8px" id="abno">Close</button>`);
   $("#abno").onclick = closeSheet;
   $("#abintro").onclick = () => introSheet(0);

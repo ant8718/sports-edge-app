@@ -59,6 +59,11 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       await p2.goto('http://app.test/'); await p2.waitForTimeout(1500);
       if (await p2.locator('nav >> text=Admin').isVisible()) fail(`${name} non-owner: Admin tab shown`);
       if (!(await p2.locator('nav >> text=Results').isVisible())) fail(`${name} non-owner: nav missing`);
+      await p2.click('#about'); await p2.waitForTimeout(300);
+      if ((await p2.locator('#sheet').innerText()).toLowerCase().includes('track record')) fail(`${name} non-owner: track record link shown`);
+      await p2.goto('http://app.test/record.html'); await p2.waitForTimeout(1200);
+      const rp = (await p2.locator('body').innerText()).toLowerCase();
+      if (!rp.includes('admin only') || rp.includes('settled picks')) fail(`${name} non-owner: record page not blocked`);
       await p2.close(); }
     // Signed out: the sign-in screen, with no sign-up button and a working password reset.
     { const p3 = await c.newPage(), e3 = [];
@@ -133,7 +138,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     // Public track record page (no login).
     await p.goto('http://app.test/record.html'); await p.waitForTimeout(1200);
     const rec = (await p.locator('body').innerText()).toLowerCase();
-    for (const want of ['track record', 'testing phase', 'settled picks', 'beat closing price', 'power ball', 'every pick', 'meleek thomas', 'gambling help'])
+    for (const want of ['track record', 'testing phase', 'settled picks', 'beat closing price', 'power ball', 'every pick', 'meleek thomas', 'gambling help', '9 pts (over 6.5)', 'final: sydney kings 96 - 101 cairns taipans'])
       if (!rec.includes(want)) fail(`${name} public record: "${want}" not shown`);
     await p.click('[data-tier="all"]'); await p.waitForTimeout(300);
     if (!(await p.locator('body').innerText()).includes('Over 218.5')) fail(`${name} public record: filter to everything failed`);

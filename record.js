@@ -59,6 +59,26 @@ function pbCard() {
     <div class="muted small" style="margin-top:8px">The daily long shot: 5 or 6 legs at about 20 to 30. It loses most days by design and is shown separately so it can't hide in the main numbers.</div>`;
 }
 
+// What actually happened: the player's box line for props, the final score otherwise.
+const actual = {};
+const n0 = v => v == null ? "-" : Number(v) % 1 ? Number(v).toFixed(1) : String(Number(v));
+function actualLine(r) {
+  const x = actual[r.rec_id]; if (!x) return "";
+  let t;
+  if (r.market === "player_points") {
+    if (x.played === false) t = "Did not play";
+    else if (x.points == null) return "";
+    else {
+      const over = Number(x.points) > Number(r.line);
+      t = `<b>${n0(x.points)} pts</b> (${over ? "over" : "under"} ${n0(r.line)}) · ${n0(x.rebounds)} reb · ${n0(x.assists)} ast · ${n0(x.threes)} 3pm · ${n0(Math.round(x.minutes || 0))} min`;
+    }
+  } else if (x.home_score != null) {
+    t = `Final: ${esc(r.home_team)} <b>${n0(x.home_score)}</b> - <b>${n0(x.away_score)}</b> ${esc(r.away_team)}`;
+    if (r.market === "totals") t += ` · total ${n0(Number(x.home_score) + Number(x.away_score))}`;
+  } else return "";
+  return `<div class="g act">${t}</div>`;
+}
+
 function render() {
   const rs = filtered(), st = stats(rs);
   const comps = [...new Set(rows.map(r => r.competition))].sort();
@@ -84,7 +104,7 @@ function render() {
     <h2>Every pick</h2><div class="card">${list.length ? list.slice(0, shown).map(r => `<div class="pick"><div style="min-width:0">
         <div class="sel">${esc(r.selection)}${r.line != null && r.market !== "h2h" ? " " + esc(r.market === "spreads" && r.line > 0 ? "+" + r.line : r.line) : ""}<span class="tag ${r.tier}">${esc(TIER[r.tier] || r.tier)}</span></div>
         <div class="g">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(MKT[r.market] || r.market)}</div>
-        <div class="g">Published ${esc(time(r.published_at))}, game ${esc(time(r.start_time))}</div></div>
+        <div class="g">Published ${esc(time(r.published_at))}, game ${esc(time(r.start_time))}</div>${actualLine(r)}</div>
       <div class="r"><div><b>${Number(r.price).toFixed(2)}</b> <span class="muted small">fair ${r.fair_price ? Number(r.fair_price).toFixed(2) : "-"}</span></div>
         <div class="${esc(r.result)}" style="font-weight:700">${r.result === "won" ? "Won " + units(Number(r.flat_pl)) : r.result === "lost" ? "Lost −1.00" : "Void"}</div>
         ${r.closing_price ? `<div class="muted small">closed ${Number(r.closing_price).toFixed(2)}</div>` : ""}</div></div>`).join("")
@@ -102,11 +122,15 @@ function render() {
 }
 
 (async () => {
-  const [r, p] = await Promise.all([
+  const own = await sb.rpc("is_owner");
+  if (own.error || own.data !== true) { $("#m").innerHTML = `<h1>Sports Edge track record</h1><div class="empty">This page is for the admin only. Sign in to the app as the admin, then open this page again.</div><a class="btn" href="./">Open the app</a>`; return; }
+  const [r, p, a] = await Promise.all([
     sb.from("v_public_record").select("*").order("start_time", { ascending: false }).limit(5000),
     sb.from("v_public_powerball").select("*").order("published_at", { ascending: false }).limit(500),
+    Promise.resolve(sb.from("v_rec_actuals").select("*").limit(5000)).then(x => x.error ? { data: [] } : x),
   ]);
   if (r.error) { $("#m").innerHTML = `<h1>Sports Edge track record</h1><div class="empty">The track record is private for now. Sign in to the app as the admin, then open this page again.</div><a class="btn" href="./">Open the app</a>`; return; }
   rows = r.data || []; pbs = (p.data || []);
+  (a.data || []).forEach(x => { actual[x.rec_id] = x; });
   render();
 })();

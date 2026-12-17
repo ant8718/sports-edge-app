@@ -34,6 +34,7 @@ const D = {
   {rec_id:3,tier:"LEAN",competition:"NBA",home_team:"Boston Celtics",away_team:"Washington Wizards",start_time:new Date(now-10*H).toISOString(),published_at:new Date(now-12*H).toISOString(),market:"totals",selection:"Over",line:218.5,price:1.93,book:"sportsbet",fair_price:1.92,probability:0.52,ev:0.005,result:"won",closing_price:null,flat_pl:0.93}]),
  v_public_powerball:[{group_id:1,published_at:new Date(now-40*H).toISOString(),combined_price:29.87,true_prob:0.033,legs:6,first_start:new Date(now-30*H).toISOString(),result:"lost"}],
  v_bonus_open:(globalThis.__BONUS||[{bonus_id:7,account:"pointsbetau",account_name:"PointsBet",amount:25,expires_on:new Date(now+7*24*H).toLocaleDateString("en-CA",{timeZone:"Australia/Sydney"}),note:null,created_at:new Date(now-H).toISOString()}]),
+ v_rec_actuals:[{rec_id:1,home_score:null,away_score:null,played:true,minutes:31.5,points:9,rebounds:4,assists:3,threes:1},{rec_id:2,home_score:96,away_score:101,played:null,points:null},{rec_id:3,home_score:110,away_score:104,played:null,points:null}],
  v_credits:{remaining:412,logged_at:new Date(now-H).toISOString(),used_this_month:88},
  v_scoreboard:[{tier:"PICK",settled:20,win_rate:0.55,flat_pl:-0.8,avg_clv:0.004},{tier:"GOOD_VALUE",settled:3,win_rate:0.67,flat_pl:0.9,avg_clv:0.021}]};
 function q(name){ const o={_d:D[name],select(){return o},not(){return o},neq(){return o},gt(){return o},order(){return o},limit(){return o},
