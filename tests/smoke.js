@@ -13,7 +13,7 @@ const espnSum = {boxscore:{players:[{statistics:[{keys:["minutes","points"],athl
 const types = { '.js':'application/javascript', '.html':'text/html', '.png':'image/png', '.webmanifest':'application/manifest+json' };
 // What each tab must show with the fake data
 const expect = {
-  Today: ['Sydney Kings', 'Power Ball', 'Fun bet', 'Price checked 3 hours ago', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
+  Today: ['Sydney Kings', 'Our analysis: 2 games', 'Power Ball', 'Fun bet', 'Price checked 3 hours ago', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
   'My bets': ['Melbourne United'],
   Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%'],
   'My account': ['Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],
@@ -100,6 +100,13 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     await p.reload(); await p.waitForTimeout(1500);
     if (!(await p.locator('main').innerText()).toLowerCase().includes("didn't finish")) fail(`${name} health: failed update not flagged`);
     await p.screenshot({ path: path.join(out, `${name}_Health.png`) });
+    // Our analysis: opens, shows both chances and reasons.
+    await p.click('nav >> text=Today'); await p.waitForTimeout(600);
+    await p.click('details.an > summary'); await p.waitForTimeout(300);
+    const an = (await p.locator('details.an').innerText()).toLowerCase();
+    for (const want of ['our model', 'cairns taipans', 'expected score', 'recent form: about 28.4 points', 'nba player points']) if (!an.includes(want)) fail(`${name} analysis: "${want}" not shown`);
+    await p.locator('details.an').screenshot({ path: path.join(out, `${name}_Analysis.png`) });
+    await p.click('details.an > summary'); await p.waitForTimeout(200);
     // Bonus bets: log one from Today, the held bonus fills the stake; manage sheet lists and adds.
     await p.click('nav >> text=Today'); await p.waitForTimeout(800);
     await p.click('details.bonusd > summary'); await p.waitForTimeout(300);

@@ -294,6 +294,8 @@ function render() {
   app.querySelectorAll("[data-settle]").forEach(b => b.onclick = () => settleSheet(b.dataset.settle));
   const pbBtn = $("#placepb"); if (pbBtn) pbBtn.onclick = () => placeSheet("pb");
   app.querySelectorAll("[data-bonuspb]").forEach(b => b.onclick = () => placeSheet("pb", { bonus: true }));
+  const an = app.querySelector("details.an"); if (an) an.ontoggle = () => { anOpen = an.open; };
+  const anm = $("#anmore"); if (anm) anm.onclick = () => { anShown += 10; anOpen = true; render(); };
   app.querySelectorAll("[data-bday]").forEach(b => b.onclick = () => { bday = b.dataset.bday; render(); });
   app.querySelectorAll("details.bonusd").forEach(d => d.ontoggle = () => { bopen[d.dataset.bk] = d.open;
     const s = d.querySelector("summary .muted"); if (s) s.textContent = d.open ? "Hide ▴" : "Show ▾"; });
@@ -363,7 +365,7 @@ function whyThis(r) {
   }
   if (I.model_detail && I.model_detail.margin != null) {
     const d = I.model_detail;
-    out.push(`Our ${esc(r.competition)} model (still testing) has it ${esc(r.home_team)} ${Math.round(d.home_pts ?? d.home_goals ?? 0)}, ${esc(r.away_team)} ${Math.round(d.away_pts ?? d.away_goals ?? 0)}: ${Math.round(I.p_model * 100)}% for this pick. It doesn't change the price yet.`);
+    out.push(`Our ${esc(r.competition)} model has it ${esc(r.home_team)} ${Math.round(d.home_pts ?? d.home_goals ?? 0)}, ${esc(r.away_team)} ${Math.round(d.away_pts ?? d.away_goals ?? 0)}: ${Math.round(I.p_model * 100)}% for this pick. The fair price still comes from the sharp market.`);
   }
   if (!out.length) return "";
   return `<details class="why"><summary>Why this pick</summary><ul>${out.map(x => `<li>${x}</li>`).join("")}</ul></details>`;
@@ -386,7 +388,7 @@ function recCard(r, withButton) {
       <span class="badge ${r.ev >= 0 ? "up" : "down"}" style="margin-left:auto">${pct(r.ev)}</span></div>
     <div class="row" style="margin-top:10px;align-items:center"><div class="books" style="margin-top:0">${(prices.length ? prices : [[bb, bp]]).map(([b, p], i) =>
       `<span class="book${i === 0 && prices.length > 1 ? " best" : ""}"><i style="background:${bookCol(b)}"></i>${esc(bookName(b))} <b>${odds(p)}</b></span>`).join("")}</div>${tipIn(r.start_time)}</div>
-    ${r.inputs && r.inputs.p_model != null ? `<div class="muted" style="margin-top:8px;font-size:13px">Our ${esc(r.competition)} model (testing) gives it ${Math.round(r.inputs.p_model * 100)}%, against the market's ${Math.round(r.probability * 100)}%.</div>` : ""}
+    ${ourP(r) != null ? `<div class="ours"><span>Market <b>${Math.round(r.probability * 100)}%</b></span><span>Our model <b class="${ourP(r) >= r.probability ? "won" : "lost"}">${Math.round(ourP(r) * 100)}%</b></span></div>` : ""}
     ${r.tier === "GOOD_VALUE" ? staleNote(r) + stakeAdvice(r) : ""}
     ${r.tier !== "WATCH" ? whyThis(r) : ""}
     ${r.tier === "WATCH" ? `<div class="muted" style="margin-top:8px">${esc(bookName(recBook(r)))} looks far above every other bookmaker. Usually a data error: check the price in its app first.</div>` : ""}
@@ -475,6 +477,53 @@ function renderBonus(placed) {
   return h;
 }
 
+// Our own models' chance for a pick: team models (p_model) or the NBA points model (p_blend).
+const ourP = r => { const I = r.inputs || {}; const v = I.p_model ?? I.p_blend; return v == null ? null : Number(v); };
+let anShown = 8;
+function analysisReasons(r) {
+  const I = r.inputs || {}, d = I.model_detail || {};
+  if (r.market === "player_points") {
+    const bits = [];
+    if (I.mu_stats != null) bits.push(`Recent form: about ${Number(I.mu_stats).toFixed(1)} points${I.proj_min ? ` in ${Math.round(I.proj_min)} minutes` : ""}${I.ppm ? ` (${Number(I.ppm).toFixed(2)} a minute)` : ""}${I.games ? ` over the last ${I.games} games` : ""}.`);
+    if (I.mu_market != null) bits.push(`The market expects ${Number(I.mu_market).toFixed(1)}. The line is ${r.line}.`);
+    if (I.status) bits.push(`Injury report: ${esc(I.status)}.`);
+    return bits;
+  }
+  if (d.home_pts != null) return [`Expected score: ${esc(r.home_team)} ${Math.round(d.home_pts)}, ${esc(r.away_team)} ${Math.round(d.away_pts)} (margin ${d.margin > 0 ? "+" : ""}${Number(d.margin).toFixed(1)}, total ${Math.round(d.total)}).`, "Built from each team's attack, defence and home advantage over recent seasons."];
+  if (d.home_goals != null) return [`Expected goals: ${esc(r.home_team)} ${Number(d.home_goals).toFixed(1)}, ${esc(r.away_team)} ${Number(d.away_goals).toFixed(1)}.`,
+    `Our chances: home ${Math.round(d.p_home * 100)}%, draw ${Math.round(d.p_draw * 100)}%, away ${Math.round(d.p_away * 100)}%.`];
+  return [];
+}
+function renderAnalysis(placed) {
+  // One line per game and market: the side our model likes most compared with the market.
+  const best = {};
+  for (const r of data.today) {
+    const p = ourP(r); if (p == null || r.tier === "WATCH" || !(r.probability > 0)) continue;
+    const k = r.event_id + "|" + r.market + "|" + (r.market === "player_points" ? r.selection.replace(/ (Over|Under)$/, "") : "");
+    const d = p - r.probability;
+    if (!best[k] || d > best[k].d) best[k] = { r, p, d };
+  }
+  const xs = Object.values(best).filter(x => x.d > 0).sort((a, b) => b.d - a.d);
+  if (!xs.length) return "";
+  const rec = MODELS.map(([c, name, f]) => ({ c, name, ...modelStats(full.shadow.filter(f)) })).filter(m => xs.some(x => MODELS.find(z => z[0] === m.c)[2](x.r)));
+  const card = ({ r, p, d }) => {
+    const [bb, bp] = recPrices(r)[0] || [recBook(r), r.sportsbet_price];
+    const val = p * bp - 1;
+    return `<div class="card"><div class="row"><div style="min-width:0"><div class="sel">${ico(r.competition)}${esc(r.selection)}${esc(lineTxt(r))}</div>
+      <div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div></div>
+      <span class="badge up" style="white-space:nowrap">+${Math.round(d * 100)} pts</span></div>
+      <div class="ours"><span>Market <b>${Math.round(r.probability * 100)}%</b></span><span>Our model <b class="won">${Math.round(p * 100)}%</b></span><span>${esc(bookName(bb))} <b>${odds(bp)}</b></span></div>
+      <ul class="anr">${analysisReasons(r).map(t => `<li>${t}</li>`).join("")}<li>If our model is right, ${odds(bp)} is ${val >= 0 ? `${pct(val)} value` : `still ${pct(val)} below fair`}.</li></ul>
+      ${placed(r) ? `<div class="muted" style="margin-top:8px">You've logged this one.</div>` : `<button class="ghost" style="width:100%;margin-top:10px" data-place="${r.rec_id}">I placed this bet</button>`}</div>`;
+  };
+  return `<details class="an"${anOpen ? " open" : ""}><summary>Our analysis: ${xs.length} game${xs.length === 1 ? "" : "s"} our models rate higher than the market</summary>
+    <div class="card" style="margin-top:8px">${rec.map(m => `<div class="setrow"><div>${ICON[m.c]} ${m.name}</div><div class="muted" style="text-align:right">${verdict(m)}${m.n ? `<div class="game">closer than the market ${Math.round(m.closer * 100)}% of the time</div>` : ""}</div></div>`).join("")}
+      <div class="muted" style="margin-top:8px;font-size:13px">Our models use form, minutes, scoring rates, injuries and team ratings. The market is usually right when we disagree, so there's no suggested stake here until a model beats the market over 50+ results.</div></div>
+    ${xs.slice(0, anShown).map(card).join("")}
+    ${xs.length > anShown ? `<button class="ghost" style="width:100%" id="anmore">Show ${Math.min(10, xs.length - anShown)} more</button>` : ""}</details>`;
+}
+let anOpen = false;
+
 function renderToday() {
   const placed = r => data.betOf[r.rec_id];
   const good = data.today.filter(r => r.tier === "GOOD_VALUE" && !placed(r));
@@ -488,6 +537,7 @@ function renderToday() {
   let h = healthBanner() + `<h2>Good value</h2>` + (good.length ? good.map(r => recCard(r, true)).join("")
     : `<div class="card empty">${placedGood ? "" : RADAR}${placedGood ? "You've placed today's good value bets. They're under My bets." : "Nothing good enough right now. Your bookmakers are at or below the fair price on everything checked. No bet is the right call."}</div>`);
   if (watch.length) h += `<h2>Check price</h2>` + watch.map(r => recCard(r, true)).join("");
+  h += renderAnalysis(placed);
   h += renderBonus(placed);
   h += `<details><summary>Paper picks: ${lean.length} close call, ${pick.length} below fair (tracked, no money)</summary>
     <div class="muted" style="margin:8px 0">Close call: about fair, roughly break-even. Below fair: the bookie has the edge, loses slowly over time. Neither gets a stake.</div>${[...lean, ...pick].map(r => recCard(r, true)).join("")}</details>`;
@@ -565,15 +615,21 @@ function inPeriod(t, per = period) {
 
 let rtier = "all";
 // NBL and EPL models run in the background: compare their chances with the market's on settled games.
+const MODELS = [["NBL", "NBL team ratings", r => r.competition === "NBL" && r.market !== "player_points"],
+  ["EPL", "EPL goals", r => r.competition === "EPL"], ["NBA", "NBA player points", r => r.market === "player_points"]];
+function modelStats(xs) {
+  const br = k => xs.length ? xs.reduce((a, r) => a + Math.pow(Number(r[k]) - (r.result === "won" ? 1 : 0), 2), 0) / xs.length : null;
+  const closer = xs.length ? xs.filter(r => Math.abs(Number(r.p_model) - (r.result === "won" ? 1 : 0)) < Math.abs(Number(r.probability) - (r.result === "won" ? 1 : 0))).length / xs.length : null;
+  return { n: xs.length, m: br("probability"), o: br("p_model"), closer };
+}
+const verdict = s => s.n < 50 ? `Early days (${s.n} result${s.n === 1 ? "" : "s"})` : s.o < s.m - 0.002 ? '<span class="won">Beating the market</span>' : s.o > s.m + 0.002 ? '<span class="lost">Behind the market</span>' : "Level with the market";
 function shadowCard() {
   const xs = data.shadow.filter(r => inPeriod(r.start_time) && (sport === "all" || r.competition === sport));
-  const rows = ["NBL", "EPL"].map(c => { const x = xs.filter(r => r.competition === c);
-    const br = k => x.length ? x.reduce((a, r) => a + Math.pow(Number(r[k]) - (r.result === "won" ? 1 : 0), 2), 0) / x.length : null;
-    return { c, n: x.length, m: br("probability"), o: br("p_model") }; });
-  return `<table><tr><th>Model</th><th>Games</th><th>Market error</th><th>Ours</th><th></th></tr>${rows.map(r =>
-    `<tr><td>${ICON[r.c]} ${r.c === "NBL" ? "NBL team ratings" : "EPL goals"}</td><td>${r.n}</td><td>${r.m == null ? "-" : r.m.toFixed(3)}</td><td>${r.o == null ? "-" : r.o.toFixed(3)}</td>
-     <td class="muted">${r.n < 50 ? "Testing" : r.o < r.m - 0.002 ? '<span class="won">Beating market</span>' : r.o > r.m + 0.002 ? '<span class="lost">Behind</span>' : "Level"}</td></tr>`).join("")}</table>
-    <div class="muted" style="margin-top:8px;font-size:13px">These models make their own forecasts but don't affect picks yet. Lower error is better. Once one has 50+ games and beats the market's error, it can start counting, small at first.</div>`;
+  const rows = MODELS.map(([c, name, f]) => ({ c, name, ...modelStats(xs.filter(f)) }));
+  return `<table><tr><th>Model</th><th>Results</th><th>Market error</th><th>Ours</th><th></th></tr>${rows.map(r =>
+    `<tr><td>${ICON[r.c]} ${r.name}</td><td>${r.n}</td><td>${r.m == null ? "-" : r.m.toFixed(3)}</td><td>${r.o == null ? "-" : r.o.toFixed(3)}</td>
+     <td class="muted">${verdict(r)}</td></tr>`).join("")}</table>
+    <div class="muted" style="margin-top:8px;font-size:13px">Lower error is better. Once a model has 50+ results and beats the market's error, it can start feeding into the fair price, a little at a time.</div>`;
 }
 // Picks grouped by the chance we gave them: what we said vs what happened.
 function calibration(xs) {
@@ -654,7 +710,7 @@ function renderRecord() {
       <div><span>Settled</span> <b>${rs.length}</b></div><div><span>Won</span> <b>${won}</b></div><div><span>Expected</span> <b>${exp.toFixed(1)}</b></div>
       <div><span>$1 on each</span> <b class="${pl >= 0 ? "won" : "lost"}">${pl >= 0 ? "+" : ""}${money(pl)}</b></div><div><span>ROI</span> <b>${rs.length ? pct(pl / rs.length) : "-"}</b></div></div>
       <div class="muted" style="margin-top:8px">Whether you bet them or not. "Expected" is how many our chances said should win. Winning more than expected means the model is underrating; fewer means it's too confident.</div></div>`;
-  h += `<h2>Our own models (testing)</h2><div class="card">${shadowCard()}</div>`;
+  h += `<h2>Our own models</h2><div class="card">${shadowCard()}</div>`;
   h += `<h2>Is the model honest?</h2><div class="card">${calibration(decided)}</div>`;
   // What's working: by label and market.
   const groups = {};
