@@ -13,10 +13,10 @@ const espnSum = {boxscore:{players:[{statistics:[{keys:["minutes","points"],athl
 const types = { '.js':'application/javascript', '.html':'text/html', '.png':'image/png', '.webmanifest':'application/manifest+json' };
 // What each tab must show with the fake data
 const expect = {
-  Today: ['Sydney Kings', 'Power Ball', 'Price checked 3 hours ago'],
+  Today: ['Sydney Kings', 'Power Ball', 'Fun bet', 'Price checked 3 hours ago'],
   'My bets': ['Melbourne United'],
-  Results: ['Profit over time', 'Winnings and losses'],
-  Admin: ['Whole system', 'Odds credits left', 'Last engine run', 'Our own models', 'Ready to go live', 'Beating the sharp closing price', 'Testing phase'],
+  Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%'],
+  Admin: ['Whole system', 'Odds credits left', 'Last engine run', 'Our own models', 'Ready to go live', 'Beating the sharp closing price', 'Median CLV', 'Testing phase'],
 };
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL ' + m); };
