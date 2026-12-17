@@ -13,7 +13,7 @@ const espnSum = {boxscore:{players:[{statistics:[{keys:["minutes","points"],athl
 const types = { '.js':'application/javascript', '.html':'text/html', '.png':'image/png', '.webmanifest':'application/manifest+json' };
 // What each tab must show with the fake data
 const expect = {
-  Today: ['Sydney Kings', 'Power Ball', 'Fun bet', 'Price checked 3 hours ago', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days', 'Keeps', 'I placed the Power Ball as a bonus bet'],
+  Today: ['Sydney Kings', 'Power Ball', 'Fun bet', 'Price checked 3 hours ago', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
   'My bets': ['Melbourne United'],
   Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%'],
   'My account': ['Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],
@@ -97,11 +97,23 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     await p.screenshot({ path: path.join(out, `${name}_Health.png`) });
     // Bonus bets: log one from Today, the held bonus fills the stake; manage sheet lists and adds.
     await p.click('nav >> text=Today'); await p.waitForTimeout(800);
+    await p.click('details.bonusd > summary'); await p.waitForTimeout(300);
+    let bt = (await p.locator('details.bonusd').innerText()).toLowerCase();
+    for (const want of ['keeps', 'next 7 days', 'tomorrow', 'i placed the power ball as a bonus bet', '3-leg multi', 'i placed this multi as a bonus bet']) if (!bt.includes(want)) fail(`${name} bonus drop-down: "${want}" not shown`);
+    await p.locator('details.bonusd').screenshot({ path: path.join(out, `${name}_BonusUses.png`) });
+    await p.click('[data-bday="tomorrow"]'); await p.waitForTimeout(300);
+    if (!(await p.locator('details.bonusd').getAttribute('open') !== null)) fail(`${name} bonus drop-down: closed after day change`);
+    await p.click('[data-bday="week"]'); await p.waitForTimeout(300);
+    await p.click('[data-bonusmulti]'); await p.waitForTimeout(300);
+    if ((await p.locator('#legbox input:checked').count()) !== 2) fail(`${name} bonus multi: extra legs not ticked`);
+    if (await p.inputValue('#ps') !== '25.00') fail(`${name} bonus multi: stake not filled`);
+    await p.click('#pno'); await p.waitForTimeout(200);
     await p.locator('[data-bonus]').first().click(); await p.waitForTimeout(300);
     if (await p.inputValue('#ps') !== '25.00') fail(`${name} bonus: stake not filled from held bonus`);
     if (!(await p.locator('#pbid').count())) fail(`${name} bonus: no bonus choice`);
     await p.click('#pno'); await p.waitForTimeout(200);
-    await p.locator('[data-bmanage]').first().click(); await p.waitForTimeout(300);
+    await p.click('nav >> text=My account'); await p.waitForTimeout(800);
+    await p.click('[data-bacct="pointsbetau"]'); await p.waitForTimeout(300);
     const bs = (await p.locator('#sheet').innerText()).toLowerCase();
     if (!bs.includes('pointsbet $25.00') || !bs.includes('add a bonus bet')) fail(`${name} bonus sheet: missing content`);
     await p.click('#bshow'); await p.fill('#bamt', '10'); await p.click('#bgo'); await p.waitForTimeout(500);

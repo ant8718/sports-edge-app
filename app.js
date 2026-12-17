@@ -294,7 +294,11 @@ function render() {
   app.querySelectorAll("[data-settle]").forEach(b => b.onclick = () => settleSheet(b.dataset.settle));
   const pbBtn = $("#placepb"); if (pbBtn) pbBtn.onclick = () => placeSheet("pb");
   app.querySelectorAll("[data-bonuspb]").forEach(b => b.onclick = () => placeSheet("pb", { bonus: true }));
-  app.querySelectorAll("[data-bmanage]").forEach(b => b.onclick = () => bonusSheet());
+  app.querySelectorAll("[data-bday]").forEach(b => b.onclick = () => { bday = b.dataset.bday; render(); });
+  app.querySelectorAll("details.bonusd").forEach(d => d.ontoggle = () => { bopen[d.dataset.bk] = d.open;
+    const s = d.querySelector("summary .muted"); if (s) s.textContent = d.open ? "Hide ▴" : "Show ▾"; });
+  app.querySelectorAll("[data-bonusmulti]").forEach(b => { const ids = b.dataset.bonusmulti.split(",");
+    b.onclick = () => placeSheet(ids[0], { bonus: true, book: b.dataset.book, legs: ids.slice(1) }); });
   const addB = $("#addbonus"); if (addB) addB.onclick = () => bonusSheet(true);
   const other = $("#other"); if (other) other.onclick = () => placeSheet(null);
   app.querySelectorAll("[data-bal]").forEach(b => b.onclick = () => balanceSheet(b.dataset.bal));
@@ -390,20 +394,49 @@ function recCard(r, withButton) {
 }
 
 // Best uses of the bonus bets he holds: only at the bookmaker that holds them (a bonus can't move between bookies),
-// price 2.50 to 8.00, ranked by "keeps" = win chance x winnings per $1. The Power Ball is added when it's priced there, to compare.
-function bonusPicks(placed, book) {
-  const out = [];
-  for (const r of data.today) {
-    if (r.tier === "WATCH" || placed(r) || !(r.probability > 0)) continue;
-    const p = priceAt(r, book);
-    if (p >= 2.5 && p <= 8) out.push({ r, book, p, keep: r.probability * (p - 1) });
-  }
-  out.sort((x, y) => y.keep - x.keep).splice(3);
-  const x = data.pb[0];
-  if (x && (x.book || "sportsbet") === book && !data.pb.some(placed) && x.true_prob > 0)
-    out.push({ pb: true, book, p: Number(x.combined_price), prob: Number(x.true_prob), keep: x.true_prob * (x.combined_price - 1) });
-  return out;
+// ranked by "keeps" = win chance x winnings per $1 of bonus. Singles 2.50 to 8.00, the best 2 or 3 leg multi from
+// different games (4.00 to 15.00), and the Power Ball when it's priced there.
+const sydDate = t => new Date(t).toLocaleDateString("en-CA", { timeZone: TZ });
+function bonusWindow(t) {
+  const d = sydDate(t), today = sydToday();
+  const tom = new Date(Date.parse(today + "T12:00:00Z") + 864e5).toISOString().slice(0, 10);
+  if (bday === "today") return d === today;
+  if (bday === "tomorrow") return d === tom;
+  return new Date(t).getTime() < Date.now() + 7 * 864e5;
 }
+function bonusPicks(placed, book) {
+  const ok = r => r.tier !== "WATCH" && !placed(r) && r.probability > 0 && bonusWindow(r.start_time);
+  const singles = [];
+  for (const r of data.today) {
+    if (!ok(r)) continue;
+    const p = priceAt(r, book);
+    if (p >= 2.5 && p <= 8) singles.push({ r, book, p, keep: r.probability * (p - 1) });
+  }
+  singles.sort((x, y) => y.keep - x.keep).splice(3);
+  // Multi: legs whose price is closest to fair (highest win chance x price), one per game.
+  const legs = data.today.filter(ok).map(r => ({ r, p: priceAt(r, book) })).filter(x => x.p >= 1.25 && x.p <= 4)
+    .sort((a, b) => b.r.probability * b.p - a.r.probability * a.p).slice(0, 18);
+  let best = null;
+  const tryM = ls => {
+    if (new Set(ls.map(x => x.r.event_id)).size < ls.length) return;
+    const p = ls.reduce((a, x) => a * x.p, 1), prob = ls.reduce((a, x) => a * x.r.probability, 1);
+    if (p < 4 || p > 15) return;
+    const keep = prob * (p - 1);
+    if (!best || keep > best.keep) best = { multi: ls.map(x => x.r), book, p, prob, keep };
+  };
+  for (let i = 0; i < legs.length; i++) for (let j = i + 1; j < legs.length; j++) {
+    tryM([legs[i], legs[j]]);
+    for (let k = j + 1; k < legs.length; k++) tryM([legs[i], legs[j], legs[k]]);
+  }
+  const out = [...singles];
+  if (best) out.push(best);
+  const x = data.pb[0];
+  if (x && (x.book || "sportsbet") === book && !data.pb.some(placed) && x.true_prob > 0 && bonusWindow(x.start_time))
+    out.push({ pb: true, book, p: Number(x.combined_price), prob: Number(x.true_prob), keep: x.true_prob * (x.combined_price - 1) });
+  return out.sort((a, b) => b.keep - a.keep);
+}
+let bday = "week";
+const bopen = {};
 const sydToday = () => new Date().toLocaleDateString("en-CA", { timeZone: TZ });
 function expiryTxt(d) {
   if (!d) return "No expiry entered";
@@ -416,23 +449,28 @@ function renderBonus(placed) {
   const held = data.bonusHeld || [];
   if (!held.length) return "";
   const books = [...new Set(held.map(c => c.account))];
-  let h = `<h2>Best uses for your bonus bets</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Suggestions for the bonus bets in My account, at the bookmaker that holds them. A bonus bet pays the winnings only. "Keeps" is roughly what each $1 of bonus is worth on average: higher is better.</div>`;
+  let h = `<h2>Best uses for your bonus bets</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Tap to see suggestions at the bookmaker that holds the bonus. A bonus bet pays the winnings only. "Keeps" is roughly what each $1 of bonus is worth on average: higher is better.</div>`;
   for (const b of books) {
     const cs = held.filter(c => c.account === b), tot = cs.reduce((a, c) => a + Number(c.amount), 0);
     const exp = cs.map(c => c.expires_on).filter(Boolean).sort()[0];
     const soon = exp && (Date.parse(exp) - Date.parse(sydToday())) / 864e5 <= 2;
-    h += `<div class="card"><div class="row"><div><div class="sel">${esc(bookName(b))}: ${cs.length} bonus bet${cs.length === 1 ? "" : "s"}, ${money(tot)}</div>
-      <div class="game${soon ? " lost" : ""}">${esc(expiryTxt(exp))}</div></div><button class="ghost small" style="width:auto;margin:0" data-bmanage>Manage</button></div></div>`;
     const picks = bonusPicks(placed, b);
-    h += picks.length ? picks.map(x => x.pb
-      ? `<div class="card pb"><div class="row"><div class="sel">Power Ball, ${data.pb.length}-leg multi</div><span class="tag POWERBALL">POWER BALL</span></div>
-        <div class="nums"><div><span>${esc(bookName(b))}</span> <b>${odds(x.p)}</b></div><div><span>Win chance</span> <b>1 in ${Math.round(1 / x.prob)}</b></div><div><span>Keeps</span> <b>${Math.round(x.keep * 100)}c</b></div></div>
-        <button class="ghost" style="width:100%;margin-top:12px" data-bonuspb>I placed the Power Ball as a bonus bet</button></div>`
-      : `<div class="card"><div class="row"><div><div class="sel">${ico(x.r.competition)}${esc(x.r.selection)}${esc(lineTxt(x.r))}</div>
+    const card = x => {
+      const nums = (pr, win) => `<div class="nums"><div><span>${esc(bookName(b))}</span> <b>${odds(pr)}</b></div><div><span>Win chance</span> <b>${win}</b></div><div><span>Keeps</span> <b>${Math.round(x.keep * 100)}c</b></div></div>`;
+      if (x.pb) return `<div class="card pb"><div class="row"><div class="sel">Power Ball, ${data.pb.length}-leg multi</div><span class="tag POWERBALL">POWER BALL</span></div>
+        ${nums(x.p, "1 in " + Math.round(1 / x.prob))}<button class="ghost" style="width:100%;margin-top:12px" data-bonuspb>I placed the Power Ball as a bonus bet</button></div>`;
+      if (x.multi) return `<div class="card"><div class="row"><div class="sel">${x.multi.length}-leg multi</div><span class="tag">MULTI</span></div>
+        <div style="margin-top:8px">${x.multi.map(l => `<div class="leg"><div>${ico(l.competition)}${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.competition)} · ${esc(l.home_team)} v ${esc(l.away_team)} · ${esc(when(l.start_time))}</div></div><b>${odds(priceAt(l, b))}</b></div>`).join("")}</div>
+        ${nums(x.p, Math.round(x.prob * 100) + "%")}<div class="muted" style="margin-top:6px">Place all legs in one multi at ${esc(bookName(b))}. It may price the multi a little differently: use the price it shows.</div>
+        <button class="ghost" style="width:100%;margin-top:12px" data-bonusmulti="${x.multi.map(l => l.rec_id).join(",")}" data-book="${esc(b)}">I placed this multi as a bonus bet</button></div>`;
+      return `<div class="card"><div class="row"><div><div class="sel">${ico(x.r.competition)}${esc(x.r.selection)}${esc(lineTxt(x.r))}</div>
         <div class="game">${esc(x.r.competition)} · ${esc(x.r.home_team)} v ${esc(x.r.away_team)} · ${esc(when(x.r.start_time))}</div><div class="game">${esc(mkt(x.r.market))}</div></div></div>
-        <div class="nums"><div><span>${esc(bookName(b))}</span> <b>${odds(x.p)}</b></div><div><span>Win chance</span> <b>${Math.round(x.r.probability * 100)}%</b></div><div><span>Keeps</span> <b>${Math.round(x.keep * 100)}c</b></div></div>
-        <button class="ghost" style="width:100%;margin-top:12px" data-bonus="${x.r.rec_id}" data-book="${esc(b)}">I placed this as a bonus bet</button></div>`).join("")
-      : `<div class="card muted">Nothing at ${esc(bookName(b))} between 2.50 and 8.00 right now. Check again after the next update.</div>`;
+        ${nums(x.p, Math.round(x.r.probability * 100) + "%")}<button class="ghost" style="width:100%;margin-top:12px" data-bonus="${x.r.rec_id}" data-book="${esc(b)}">I placed this as a bonus bet</button></div>`;
+    };
+    h += `<details class="bonusd" data-bk="${esc(b)}"${bopen[b] ? " open" : ""}><summary class="card" style="list-style:none;cursor:pointer"><div class="row"><div><div class="sel">${esc(bookName(b))}: ${cs.length} bonus bet${cs.length === 1 ? "" : "s"}, ${money(tot)}</div>
+      <div class="game${soon ? " lost" : ""}">${esc(expiryTxt(exp))}</div></div><span class="muted" style="white-space:nowrap">${bopen[b] ? "Hide ▴" : "Show " + picks.length + " ▾"}</span></div></summary>
+      <div class="segc" style="margin:8px 0">${[["today", "Today"], ["tomorrow", "Tomorrow"], ["week", "Next 7 days"]].map(([v, t]) => `<button class="${bday === v ? "on" : ""}" data-bday="${v}">${t}</button>`).join("")}</div>
+      ${picks.length ? picks.map(card).join("") : `<div class="card muted">Nothing at ${esc(bookName(b))} for ${bday === "week" ? "the next 7 days" : bday} yet. Try another day, or check after the next update.</div>`}</details>`;
   }
   return h;
 }
@@ -870,6 +908,10 @@ function placeSheet(id, opt = {}) {
     const setType = m => { multi = m; $("#tsingle").className = (m ? "ghost" : "primary") + " small"; $("#tmulti").className = (m ? "primary" : "ghost") + " small";
       $("#legwrap").style.display = m ? "block" : "none"; refill(); };
     $("#tsingle").onclick = () => setType(false); $("#tmulti").onclick = () => setType(true);
+    if (opt.legs && opt.legs.length) {
+      opt.legs.forEach(id => { const c = document.querySelector(`#legbox input[value="${id}"]`); if (c) c.checked = true; });
+      setType(true);
+    }
   }
   if ($("#pa") && r) $("#pa").onchange = refill;
   const sugg = parseFloat(stake) || 0;
