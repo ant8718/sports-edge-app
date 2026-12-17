@@ -31,6 +31,26 @@ const recPrices = r => {
 const priceAt = (r, b) => { const p = r.inputs && r.inputs.prices; return p ? (p[b] ?? null) : (recBook(r) === b ? r.sportsbet_price : null); };
 // A bonus bet's stake is bookmaker credit, not cash.
 const cashStake = b => (data.bonusOf && data.bonusOf[b.bet_id]) ? 0 : Number(b.stake);
+const BOOK_COL = { sportsbet: "#1d6ef0", pointsbetau: "#e3263b", ladbrokes_au: "#d9262c", neds: "#f47b20", tab: "#00a651", unibet: "#14805e", betr_au: "#7c3aed", playup: "#0ea5e9" };
+const bookCol = b => BOOK_COL[b] || "#8fa1bd";
+// Win chance ring.
+const ring = p => { if (p == null || isNaN(p)) return ""; const r = 19, c = 2 * Math.PI * r, col = p >= 0.6 ? "var(--good)" : p >= 0.4 ? "var(--lean)" : "var(--pick)";
+  return `<div class="ring" title="Win chance"><svg width="46" height="46" viewBox="0 0 46 46"><circle cx="23" cy="23" r="${r}" stroke="#22304a" stroke-width="5" fill="none"/>
+    <circle class="fg" cx="23" cy="23" r="${r}" stroke="${col}" stroke-width="5" fill="none" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${c.toFixed(1)}" data-off="${(c * (1 - p)).toFixed(1)}"/></svg><b>${Math.round(p * 100)}%</b></div>`; };
+// "Tips in 2h 10m" for a start time.
+const tipIn = t => { const m = Math.round((new Date(t) - Date.now()) / 60000); if (m <= 0) return `<span class="tip"><span class="dot"></span>Started</span>`;
+  const txt = m < 60 ? `${m}m` : m < 60 * 24 ? `${Math.floor(m / 60)}h ${m % 60}m` : when(t);
+  return `<span class="tip${m <= 90 ? " soon" : ""}"><span class="dot"></span>${m < 60 * 24 ? "Starts in " + txt : txt}</span>`; };
+// Small SVG line for a series of numbers.
+function sparkline(vals, w = 120, h = 40) {
+  if (vals.length < 2) return "";
+  const mn = Math.min(0, ...vals), mx = Math.max(0, ...vals), sp = mx - mn || 1;
+  const pts = vals.map((v, i) => [i / (vals.length - 1) * w, h - 3 - (v - mn) / sp * (h - 6)]);
+  const d = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+  const up = vals[vals.length - 1] >= 0, col = up ? "#34d399" : "#f87171";
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="sg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".35"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>
+    <path d="${d} L${w} ${h} L0 ${h} Z" fill="url(#sg)"/><path d="${d}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round"/></svg>`;
+}
 const mkt = m => ({ h2h: "Head to head", spreads: "Line", totals: "Total points", player_points: "Player points" }[m] || m);
 
 if ("serviceWorker" in navigator) {
@@ -39,8 +59,12 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloaded) { reloaded = true; location.reload(); } });
 }
 
+const TABS = ["today", "bets", "record", "results"];
+let slideDir = "", counted = false;
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
-  tab = b.dataset.tab;
+  if (b.dataset.tab === tab) { window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+  slideDir = TABS.indexOf(b.dataset.tab) > TABS.indexOf(tab) ? "l" : "r";
+  tab = b.dataset.tab; window.scrollTo(0, 0);
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
   render();
 });
@@ -101,16 +125,19 @@ async function load() {
     sb.from("v_bet_account").select("*"),
     sb.from("v_scoreboard_comp").select("*"),
     sb.from("v_rec_record").select("*").order("start_time", { ascending: false }).limit(1500),
+    sb.from("v_open_legs").select("*").order("start_time"),
   ]);
   const err = q.find(r => r.error);
   if (err) { app.innerHTML = `<div class="empty">Couldn't load: ${esc(err.error.message)}</div>`; return; }
-  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs] = q.map(r => r.data);
   const acctOf = {}, bonusOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; bonusOf[a.bet_id] = !!a.bonus; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
   legs.forEach(l => { betOf[l.rec_id] = l.bet_id; });
   const latestPb = pb.length ? pb.filter(r => r.run_id === (run && run.run_id)) : [];
-  full = { bank, run, today, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record };
+  full = { bank, run, today, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [] };
+  celebrate(results);
+  refreshLive();
   render();
 }
 
@@ -120,13 +147,21 @@ function header() {
   const monthPl = data.results.filter(r => new Date(r.settled_at).toLocaleDateString("en-AU", { timeZone: TZ, month: "numeric", year: "numeric" }) === m)
     .reduce((s, r) => s + Number(r.profit || 0), 0);
   const openStake = data.open.reduce((s, b) => s + cashStake(b), 0);
-  return `<header><h1><span>Sports Edge</span></h1><div class="sub">${data.run ? "Prices checked " + esc(when(data.run.ran_at)) : "No engine run yet"} · <a href="#" id="about" style="color:var(--lean)">How it works</a></div>
-    <select id="sportsel" style="margin-top:10px">${[["all", "All sports"], ...sportList().map(x => [x, x])].map(([v, t]) => `<option value="${esc(v)}"${v === sport ? " selected" : ""}>${v === "all" ? "🎯" : (ICON[v] || "🎯")} ${esc(t === "Mixed" ? "Mixed-sport multis" : t)}</option>`).join("")}</select></header>
-  <div class="stats">
-    <div class="stat"><div class="k">${data.accts.length > 1 ? "Total balance" : "Balance"}</div><div class="v">${money(bal)}</div></div>
-    <div class="stat"><div class="k">This month</div><div class="v ${monthPl >= 0 ? "won" : "lost"}">${money(monthPl)}</div></div>
-    <div class="stat"><div class="k">In play</div><div class="v">${money(openStake)}</div></div>
-  </div>${limitMeter()}`;
+  // Profit over the last 30 days, one point per settled bet, for the trend line.
+  const since = Date.now() - 30 * 864e5; let run = 0;
+  const trend = [0, ...[...full.results].filter(r => new Date(r.settled_at) >= since).sort((a, b) => a.settled_at.localeCompare(b.settled_at)).map(r => (run += Number(r.profit || 0)))];
+  const L = data.limit; let bar = "";
+  if (L && L.limit_amount != null) {
+    const lim = Number(L.limit_amount), used = Number(L.used), u = lim > 0 ? Math.min(1, used / lim) : 1;
+    const col = u >= 1 ? "var(--bad)" : u >= 0.7 ? "var(--gold)" : "var(--good)";
+    bar = `<div class="limitbar" id="limit" title="Monthly loss limit"><div style="width:${Math.max(2, u * 100).toFixed(0)}%;background:${col}"></div></div>
+      <div class="sub" style="font-size:12px;color:var(--muted);margin-top:4px">${u >= 1 ? "Loss limit reached: no suggestions until the 1st" : `Loss limit: ${money(Math.max(0, lim - used))} of ${money(lim)} left this month`}</div>`;
+  }
+  return `<header class="top" id="top"><div class="brand"><h1><span>Sports Edge</span></h1><a href="#" id="about" style="color:var(--lean);font-size:13px">How it works</a></div>
+    <div class="hero"><div><div class="k">${data.accts.length > 1 ? "Total balance" : "Balance"}</div><div class="big" data-count="${bal ?? ""}">${money(bal)}</div></div>${sparkline(trend)}</div>
+    <div class="chips"><span class="chip">This month <b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></span><span class="chip">In play <b>${money(openStake)}</b></span>
+      <span class="chip">${data.run ? "Prices " + esc(when(data.run.ran_at)) : "No engine run yet"}</span></div>${bar}</header>
+  <div class="sports">${[["all", "🎯 All"], ...sportList().map(x => [x, (ICON[x] || "🎯") + " " + (x === "Mixed" ? "Mixed multis" : x)])].map(([v, t]) => `<button data-sport="${esc(v)}" class="${v === sport ? "on" : ""}">${esc(t)}</button>`).join("")}</div>`;
 }
 
 function limitMeter() {
@@ -188,14 +223,19 @@ function render() {
   if (sport !== "all" && !sportList().includes(sport)) sport = "all";
   data = applySport(full);
   const body = { today: renderToday, bets: renderBets, record: renderRecord, results: renderResults }[tab]();
-  app.innerHTML = header() + `<main>${body}<div class="help">${HELP}</div></main>`;
-  app.querySelectorAll(".stat .v").forEach(el => {
-    const m = el.textContent.match(/^(-?)\$([0-9.]+)$/); if (!m) return;
-    const target = parseFloat(m[2]), sign = m[1]; const t0 = performance.now();
-    const step = t => { const k = Math.min(1, (t - t0) / 600), e = 1 - Math.pow(1 - k, 3);
-      el.textContent = sign + "$" + (target * e).toFixed(2); if (k < 1) requestAnimationFrame(step); };
-    requestAnimationFrame(step);
-  });
+  app.innerHTML = header() + `<main class="${slideDir ? "slide-" + slideDir : ""}">${body}<div class="help">${HELP}</div></main>`;
+  slideDir = "";
+  app.querySelectorAll("main .card").forEach((c, i) => c.style.setProperty("--i", Math.min(i, 10)));
+  // Count the balance up once per load, not on every tab change.
+  const big = app.querySelector(".hero .big");
+  if (big && big.dataset.count !== "" && !counted) { counted = true;
+    const target = Number(big.dataset.count), t0 = performance.now();
+    const step = t => { const k = Math.min(1, (t - t0) / 700), e = 1 - Math.pow(1 - k, 3);
+      big.textContent = money(target * e); if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step); }
+  requestAnimationFrame(() => app.querySelectorAll(".ring circle.fg").forEach(c => c.style.strokeDashoffset = c.dataset.off));
+  app.querySelectorAll("[data-sport]").forEach(b => b.onclick = () => { sport = b.dataset.sport; render(); });
+  onScroll();
   app.querySelectorAll("[data-place]").forEach(b => b.onclick = () => placeSheet(b.dataset.place));
   app.querySelectorAll("[data-bonus]").forEach(b => b.onclick = () => placeSheet(b.dataset.bonus, { bonus: true, book: b.dataset.book }));
   app.querySelectorAll("[data-settle]").forEach(b => b.onclick = () => settleSheet(b.dataset.settle));
@@ -207,7 +247,6 @@ function render() {
   app.querySelectorAll("[data-period]").forEach(b => b.onclick = () => { period = b.dataset.period; render(); });
   app.querySelectorAll("[data-rtier]").forEach(b => b.onclick = () => { rtier = b.dataset.rtier; render(); });
   const ab = $("#about"); if (ab) ab.onclick = e => { e.preventDefault(); aboutSheet(); };
-  const ss = $("#sportsel"); if (ss) ss.onchange = () => { sport = ss.value; render(); };
   const lm = $("#limit"); if (lm) lm.onclick = limitSheet;
   const al = $("#alerts"); if (al) al.onclick = e => { e.preventDefault(); enableAlerts(); };
   const so = $("#signout"); if (so) so.onclick = () => sb.auth.signOut();
@@ -233,14 +272,17 @@ function stakeAdvice(r) {
 }
 
 function recCard(r, withButton) {
-  return `<div class="card${r.tier === "GOOD_VALUE" ? " hot" : ""}"><div class="row"><div><div class="sel">${ico(r.competition)}${esc(r.selection)}${esc(lineTxt(r))}</div>
-    <div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div>
-    <div class="game">${esc(mkt(r.market))}</div></div><span class="tag ${r.tier}">${TIER[r.tier] || r.tier}</span></div>
-    <div class="nums"><div><span>${esc(bookName((recPrices(r)[0] || [recBook(r)])[0]))}</span> <b>${odds((recPrices(r)[0] || [0, r.sportsbet_price])[1])}</b></div><div><span>Win chance</span> <b>${Math.round(r.probability * 100)}%</b></div><div><span>Fair</span> <b>${odds(r.fair_price)}</b></div>
-    <div><span>Value</span> <b class="${r.ev >= 0 ? "won" : "lost"}">${pct(r.ev)}</b></div>
-    ${r.tier === "GOOD_VALUE" ? `<div><span>Stake</span> <b>${money(r.suggested_stake)}</b></div>` : `<div><span>Worth it at</span> <b>${odds(r.worth_it_at)}</b></div>`}</div>
+  const prices = recPrices(r);
+  const [bb, bp] = prices[0] || [recBook(r), r.sportsbet_price];
+  return `<div class="card${r.tier === "GOOD_VALUE" ? " hot" : ""}"><div class="row"><div style="min-width:0"><div class="sel">${ico(r.competition)}${esc(r.selection)}${esc(lineTxt(r))}</div>
+    <div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(mkt(r.market))}</div></div><span class="tag ${r.tier}">${TIER[r.tier] || r.tier}</span></div>
+    <div class="pick-main">${ring(r.probability)}<span class="pill">${odds(bp)}</span>
+      <div class="kv">Fair<b>${odds(r.fair_price)}</b></div>
+      <div class="kv">${r.tier === "GOOD_VALUE" ? "Stake" : "Worth it at"}<b>${r.tier === "GOOD_VALUE" ? money(r.suggested_stake) : odds(r.worth_it_at)}</b></div>
+      <span class="badge ${r.ev >= 0 ? "up" : "down"}" style="margin-left:auto">${pct(r.ev)}</span></div>
+    <div class="row" style="margin-top:10px;align-items:center"><div class="books" style="margin-top:0">${(prices.length ? prices : [[bb, bp]]).map(([b, p], i) =>
+      `<span class="book${i === 0 && prices.length > 1 ? " best" : ""}"><i style="background:${bookCol(b)}"></i>${esc(bookName(b))} <b>${odds(p)}</b></span>`).join("")}</div>${tipIn(r.start_time)}</div>
     ${r.tier === "GOOD_VALUE" ? stakeAdvice(r) : ""}
-    ${recPrices(r).length > 1 ? `<div class="muted" style="margin-top:8px">${recPrices(r).map(([b, p], i) => `${esc(bookName(b))} ${i === 0 ? `<b class="won">${odds(p)}</b>` : odds(p)}`).join(" · ")}</div>` : ""}
     ${r.tier === "WATCH" ? `<div class="muted" style="margin-top:8px">${esc(bookName(recBook(r)))} looks far above every other bookmaker. Usually a data error: check the price in its app first.</div>` : ""}
     ${withButton ? `<button class="${r.tier === "GOOD_VALUE" ? "primary" : "ghost"}" style="width:100%;margin-top:12px" data-place="${r.rec_id}">I placed this bet</button>` : ""}</div>`;
 }
@@ -295,9 +337,9 @@ function renderToday() {
 const RES = { won: "Won", lost: "Lost", void: "Void", cashed_out: "Cashed out", half_won: "Half won", half_lost: "Half lost" };
 function renderBets() {
   const tot = data.results.reduce((s, b) => s + Number(b.profit || 0), 0);
-  let h = `<h2>Open</h2>` + (data.open.length ? data.open.map(b => `<div class="card${b.bet_type === "powerball" ? " pb" : ""}"><div class="row"><div class="sel">${ico(data.compOf[b.bet_id])}${esc(betTitle(b))}</div><span class="muted" style="white-space:nowrap">${esc(day(b.placed_at))}${data.accts.length > 1 ? "<br>" + esc(bookName(data.acctOf[b.bet_id])) : ""}</span></div>${legList(b)}
+  let h = `<h2>Open</h2>` + (data.open.length ? data.open.map(b => `<div class="card${b.bet_type === "powerball" ? " pb" : ""}"><div class="row"><div class="sel">${ico(data.compOf[b.bet_id])}${esc(betTitle(b))}</div><span class="muted" style="white-space:nowrap">${esc(day(b.placed_at))}${data.accts.length > 1 ? "<br>" + esc(bookName(data.acctOf[b.bet_id])) : ""}</span></div>${liveLegs(b) || legList(b)}
      <div class="nums"><div><span>${data.bonusOf[b.bet_id] ? "Bonus bet" : "Stake"}</span> <b>${money(b.stake)}</b></div><div><span>Odds</span> <b>${odds(b.price)}</b></div><div><span>${data.bonusOf[b.bet_id] ? "Pays if it wins" : "Returns"}</span> <b>${money(data.bonusOf[b.bet_id] ? b.stake * (b.price - 1) : b.stake * b.price)}</b></div></div>
-     <button class="ghost small" style="margin-top:10px" data-settle="${esc(b.bet_id)}">Mark result</button></div>`).join("")
+     ${data.openLegs.some(l => l.bet_id === b.bet_id) ? `<div class="muted" style="margin-top:8px;font-size:12px">Marks itself won or lost when the games finish.</div>` : `<button class="ghost small" style="margin-top:10px" data-settle="${esc(b.bet_id)}">Mark result</button>`}</div>`).join("")
     : `<div class="card empty">No open bets.</div>`);
   h += `<h2>Settled</h2>` + (data.results.length ? `<div class="card"><table><tr><th>Bet</th><th>Odds</th><th>Stake</th><th>Profit</th></tr>${data.results.slice(0, 40).map(b =>
      `<tr data-settle="${esc(b.bet_id)}" style="cursor:pointer"><td>${esc(betTitle(b))}<div class="game">${esc(day(b.settled_at))} · tap to change</div></td><td>${odds(b.price)}</td><td>${money(b.stake)}${data.bonusOf[b.bet_id] ? '<div class="game">bonus</div>' : ""}</td><td class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}<div class="game">${RES[b.result] || b.result}</div></td></tr>`).join("")}
@@ -345,6 +387,20 @@ function inPeriod(t, per = period) {
 }
 
 let rtier = "all";
+// Picks grouped by the chance we gave them: what we said vs what happened.
+function calibration(xs) {
+  if (xs.length < 10) return `<div class="empty">Needs 10 settled picks (has ${xs.length}). It shows whether picks we rate at 60% really win about 60% of the time.</div>`;
+  const B = [[0, .35, "<35%"], [.35, .5, "35-50%"], [.5, .65, "50-65%"], [.65, .8, "65-80%"], [.8, 1.01, "80%+"]];
+  const g = B.map(([a, b, l]) => { const x = xs.filter(r => r.probability >= a && r.probability < b);
+    return { l, n: x.length, exp: x.length ? x.reduce((s, r) => s + Number(r.probability), 0) / x.length : 0, act: x.length ? x.filter(r => r.result === "won").length / x.length : 0 }; });
+  const W = 600, H = 170, bw = (W - 20) / 5;
+  const bars = g.map((a, i) => { const x = 10 + i * bw, he = a.exp * (H - 40), ha = a.act * (H - 40);
+    return `<rect x="${x + bw * .14}" y="${H - 22 - he}" width="${bw * .34}" height="${he}" rx="3" fill="#60a5fa" opacity="${a.n ? 1 : .25}"/>
+      <rect x="${x + bw * .52}" y="${H - 22 - ha}" width="${bw * .34}" height="${ha}" rx="3" fill="#34d399" opacity="${a.n ? 1 : .25}"/>
+      <text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle" fill="#8fa1bd" font-size="11">${a.l} (${a.n})</text>`; }).join("");
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}">${bars}</svg><div class="legend"><span><i style="background:#60a5fa"></i>Our chance</span><span><i style="background:#34d399"></i>Actually won</span></div>
+    <div class="muted" style="margin-top:6px;font-size:13px">Bars of similar height mean the chances are honest. Green well below blue means we're too confident in that range.</div>`;
+}
 // Every recommendation's result, bet or not, so we can see what's working.
 function renderRecord() {
   const rs = data.record.filter(r => inPeriod(r.start_time) && (rtier === "all" || r.tier === rtier));
@@ -360,6 +416,7 @@ function renderRecord() {
       <div><span>Settled</span> <b>${rs.length}</b></div><div><span>Won</span> <b>${won}</b></div><div><span>Expected</span> <b>${exp.toFixed(1)}</b></div>
       <div><span>$1 on each</span> <b class="${pl >= 0 ? "won" : "lost"}">${pl >= 0 ? "+" : ""}${money(pl)}</b></div><div><span>ROI</span> <b>${rs.length ? pct(pl / rs.length) : "-"}</b></div></div>
       <div class="muted" style="margin-top:8px">Whether you bet them or not. "Expected" is how many our chances said should win. Winning more than expected means the model is underrating; fewer means it's too confident.</div></div>`;
+  h += `<h2>Is the model honest?</h2><div class="card">${calibration(decided)}</div>`;
   // What's working: by label and market.
   const groups = {};
   rs.forEach(r => {
@@ -384,6 +441,39 @@ function renderRecord() {
   return h;
 }
 
+// Cumulative profit across the settled bets in the period.
+function profitChart(rs) {
+  const xs = [...rs].sort((a, b) => a.settled_at.localeCompare(b.settled_at));
+  if (xs.length < 2) return `<div class="empty">The chart starts after two settled bets.</div>`;
+  let run = 0; const v = [0, ...xs.map(r => (run += Number(r.profit || 0)))];
+  const W = 600, H = 170, P = 26, mn = Math.min(0, ...v), mx = Math.max(0, ...v), sp = mx - mn || 1;
+  const X = i => P + i / (v.length - 1) * (W - P - 8), Y = y => 10 + (mx - y) / sp * (H - 30);
+  const d = v.map((y, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(y).toFixed(1)).join(" ");
+  const col = run >= 0 ? "#34d399" : "#f87171";
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}"><defs><linearGradient id="pg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".3"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>
+    <line x1="${P}" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="#22304a" stroke-dasharray="4 4"/>
+    <text x="0" y="${Y(mx) + 4}" fill="#8fa1bd" font-size="11">${money(mx).replace(".00", "")}</text><text x="0" y="${Y(mn) + 4}" fill="#8fa1bd" font-size="11">${money(mn).replace(".00", "")}</text>
+    <path d="${d} L${X(v.length - 1)} ${Y(mn)} L${X(0)} ${Y(mn)} Z" fill="url(#pg)"/>
+    <path d="${d}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"><animate attributeName="stroke-dashoffset" to="0" dur=".9s" fill="freeze"/></path>
+    <circle cx="${X(v.length - 1)}" cy="${Y(run)}" r="4" fill="${col}"/></svg>
+    <div class="legend"><span>${xs.length} bets</span><span>Now <b class="${run >= 0 ? "won" : "lost"}">${run > 0 ? "+" : ""}${money(run)}</b></span><span>Best ${money(mx)}</span><span>Lowest ${money(mn)}</span></div>`;
+}
+// Won and lost per week (Monday start), last 8 weeks.
+function weekBars() {
+  const wk = t => { const d = new Date(new Date(t).toLocaleString("en-US", { timeZone: TZ })); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
+  const now = wk(Date.now()), weeks = [...Array(8)].map((_, i) => now - (7 - i) * 7 * 864e5);
+  const agg = weeks.map(w => { const x = data.results.filter(r => wk(r.settled_at) === w);
+    return { w, won: x.reduce((a, r) => a + Math.max(0, Number(r.profit || 0)), 0), lost: -x.reduce((a, r) => a + Math.min(0, Number(r.profit || 0)), 0) }; });
+  if (!agg.some(a => a.won || a.lost)) return `<div class="empty">No settled bets yet.</div>`;
+  const W = 600, H = 160, mx = Math.max(1, ...agg.map(a => Math.max(a.won, a.lost))), bw = (W - 20) / 8;
+  const bars = agg.map((a, i) => { const x = 10 + i * bw, hw = a.won / mx * (H - 40), hl = a.lost / mx * (H - 40);
+    const lbl = new Date(a.w).toLocaleDateString("en-AU", { day: "numeric", month: "short" });
+    return `<rect x="${x + bw * .14}" y="${H - 22 - hw}" width="${bw * .34}" height="${hw}" rx="3" fill="#34d399"><animate attributeName="height" from="0" to="${hw}" dur=".6s" fill="freeze"/><animate attributeName="y" from="${H - 22}" to="${H - 22 - hw}" dur=".6s" fill="freeze"/></rect>
+      <rect x="${x + bw * .52}" y="${H - 22 - hl}" width="${bw * .34}" height="${hl}" rx="3" fill="#f87171"><animate attributeName="height" from="0" to="${hl}" dur=".6s" fill="freeze"/><animate attributeName="y" from="${H - 22}" to="${H - 22 - hl}" dur=".6s" fill="freeze"/></rect>
+      <text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle" fill="#8fa1bd" font-size="11">${lbl}</text>`; }).join("");
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}">${bars}</svg><div class="legend"><span><i style="background:#34d399"></i>Won</span><span><i style="background:#f87171"></i>Lost</span></div>`;
+}
+
 function renderResults() {
   // Past years come from the bets themselves, so each new year adds itself.
   const thisYear = new Date().toLocaleDateString("en-CA", { timeZone: TZ, year: "numeric" });
@@ -406,6 +496,8 @@ function renderResults() {
      ${pb.length ? `<div class="muted" style="margin-top:8px">Power Ball: ${pb.length} settled, <span class="${pbPl >= 0 ? "won" : "lost"}">${money(pbPl)}</span></div>` : ""}
      ${rs.length ? "" : `<div class="muted" style="margin-top:8px">No settled bets in this period.</div>`}
      </div>`;
+  h += `<h2>Profit over time</h2><div class="card">${profitChart(rs)}</div>`;
+  h += `<h2>Week by week</h2><div class="card">${weekBars()}</div>`;
   // Winnings, losses and net for this week, month and year (bonus bets count their winnings only).
   const sumUp = per => { const x = data.results.filter(r => inPeriod(r.settled_at, per));
     const w = x.reduce((a, r) => a + Math.max(0, Number(r.profit || 0)), 0), l = x.reduce((a, r) => a + Math.min(0, Number(r.profit || 0)), 0);
@@ -413,11 +505,15 @@ function renderResults() {
   h += `<h2>Winnings and losses${sport === "all" ? "" : " · " + esc(sport)}</h2><div class="card"><table><tr><th></th><th>Won</th><th>Lost</th><th>Net</th></tr>${[["week", "This week"], ["month", "This month"], ["year", "This year"]].map(([k, t]) => {
     const [w, l, n] = sumUp(k);
     return `<tr><td>${t}</td><td class="won">+${money(w)}</td><td class="lost">${l < 0 ? "-" + money(-l) : money(0)}</td><td class="${n >= 0 ? "won" : "lost"}"><b>${n > 0 ? "+" : n < 0 ? "-" : ""}${money(Math.abs(n))}</b></td></tr>`; }).join("")}</table></div>`;
-  h += `<h2>My accounts</h2><div class="card"><table>${data.accts.map(a =>
-     `<tr><td>${esc(a.name)}<div class="muted">checked ${esc(day(a.checked_at))}</div></td><td style="text-align:right"><b>${money(a.balance)}</b></td>
-      <td style="text-align:right"><button class="ghost small" style="width:auto;margin:0" data-bal="${esc(a.account)}">Update</button>
-      ${data.accts.length > 1 ? `<button class="ghost small" style="width:auto;margin:4px 0 0" data-rm="${esc(a.account)}">Remove</button>` : ""}</td></tr>`).join("")}
-     <tr><td><b>Total</b></td><td style="text-align:right"><b>${money(data.bank && data.bank.balance)}</b></td><td></td></tr></table>
+  const tb = Number(data.bank && data.bank.balance) || 0;
+  h += `<h2>My accounts</h2><div class="card">${data.accts.map(a =>
+     `<div class="acct"><div class="av" style="background:${bookCol(a.account)}">${esc(a.name.slice(0, 1))}</div>
+      <div style="flex:1;min-width:0"><div style="font-weight:650">${esc(a.name)}</div><div class="game">checked ${esc(day(a.checked_at))}${tb ? ` · ${Math.round(Number(a.balance) / tb * 100)}% of total` : ""}</div>
+        <div style="height:4px;border-radius:3px;background:#0b1220;margin-top:6px;overflow:hidden"><div style="height:100%;width:${tb ? Math.max(0, Number(a.balance) / tb * 100).toFixed(0) : 0}%;background:${bookCol(a.account)}"></div></div></div>
+      <div style="text-align:right"><div style="font-weight:750;font-size:17px">${money(a.balance)}</div>
+        <button class="ghost small" style="width:auto;margin:4px 0 0;padding:4px 9px;font-size:12px" data-bal="${esc(a.account)}">Update</button>
+        ${data.accts.length > 1 ? `<button class="ghost small" style="width:auto;margin:4px 0 0;padding:4px 9px;font-size:12px" data-rm="${esc(a.account)}">Remove</button>` : ""}</div></div>`).join("")}
+     <div class="acct"><div style="flex:1;font-weight:650">Total</div><div style="font-weight:750;font-size:17px">${money(tb)}</div></div>
      <div class="muted" style="margin-top:8px">Each balance moves by itself as bets are placed and settled. Update one when it doesn't match that bookmaker's app.</div>
      <button class="ghost small" style="margin-top:12px" id="addacct">Add an account</button></div>`;
   const order = ["GOOD_VALUE", "LEAN", "PICK", "WATCH", "NO_BET"];
@@ -645,6 +741,103 @@ function aboutSheet() {
     <button class="ghost" style="width:100%;margin-top:8px" id="abno">Close</button>`);
   $("#abno").onclick = closeSheet;
 }
+
+// ---------- live leg status ----------
+// Scores come from ESPN's public scoreboard (NBA, NBL, EPL, NFL); final results also come from the engine.
+const ESPN = { basketball_nba: "basketball/nba", basketball_nbl: "basketball/nbl", soccer_epl: "soccer/eng.1", americanfootball_nfl: "football/nfl" };
+let live = {};            // event_id -> {state, home, away, hs, as, detail, box}
+const normT = t => String(t || "").toLowerCase().replace(/^la clippers$/, "los angeles clippers").replace(/[^a-z ]/g, "").trim();
+async function refreshLive() {
+  const legs = (full && full.openLegs) || [];
+  const now = Date.now();
+  const due = legs.filter(l => new Date(l.start_time) < now + 15 * 60000 && ESPN[l.competition_id]);
+  if (!due.length) return;
+  const days = {};
+  due.forEach(l => { const d = new Date(new Date(l.start_time).getTime() - 8 * 3600e3).toISOString().slice(0, 10).replace(/-/g, ""); (days[l.competition_id + "|" + d] = 1); });
+  try {
+    for (const key of Object.keys(days)) {
+      const [comp, d] = key.split("|");
+      const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${ESPN[comp]}/scoreboard?dates=${d}`).then(x => x.json());
+      for (const ev of r.events || []) {
+        const c = ev.competitions[0], H = c.competitors.find(x => x.homeAway === "home"), A = c.competitors.find(x => x.homeAway === "away");
+        const g = { id: ev.id, state: c.status.type.state, detail: c.status.type.shortDetail, hs: Number(H.score), as: Number(A.score), home: normT(H.team.displayName), away: normT(A.team.displayName) };
+        due.filter(l => l.competition_id === comp && (l.espn_id === ev.id || (normT(l.home_team) === g.home && normT(l.away_team) === g.away))).forEach(l => { live[l.event_id] = { ...live[l.event_id], ...g }; });
+      }
+    }
+    // Player points need the box score.
+    for (const l of due.filter(l => l.market === "player_points" && live[l.event_id] && live[l.event_id].state !== "pre")) {
+      const g = live[l.event_id]; if (g.boxAt && Date.now() - g.boxAt < 50000) continue;
+      const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${ESPN[l.competition_id]}/summary?event=${g.id}`).then(x => x.json());
+      const pts = {};
+      (r.boxscore && r.boxscore.players || []).forEach(t => (t.statistics || []).forEach(st => { const i = st.keys ? st.keys.indexOf("points") : -1;
+        (st.athletes || []).forEach(a => { if (i >= 0 && a.stats && a.stats[i] != null) pts[normT(a.athlete.displayName)] = Number(a.stats[i]); }); }));
+      g.box = pts; g.boxAt = Date.now();
+    }
+  } catch (e) { /* offline or blocked: leave the last known state */ }
+  if (tab === "bets") render();
+  clearTimeout(refreshLive.t);
+  if (due.some(l => !live[l.event_id] || live[l.event_id].state !== "post")) refreshLive.t = setTimeout(refreshLive, 60000);
+}
+// One leg's state: won / lost / live (winning or losing) / pending, from final results or live scores.
+function legState(l) {
+  const g = live[l.event_id] || {};
+  const fin = l.home_score != null ? { hs: Number(l.home_score), as: Number(l.away_score), state: "post" } : g;
+  if (!fin.state || fin.state === "pre") return { st: "pending", txt: tipIn(l.start_time) };
+  const done = fin.state === "post";
+  const sel = String(l.selection), line = l.line == null ? null : Number(l.line);
+  const homeSel = normT(sel) === normT(l.home_team), awaySel = normT(sel) === normT(l.away_team);
+  let ok = null, txt = `${fin.as}-${fin.hs}${g.detail && !done ? " · " + g.detail : done ? " · Final" : ""}`;
+  if (l.market === "h2h") ok = homeSel ? fin.hs > fin.as : awaySel ? fin.as > fin.hs : sel === "Draw" ? fin.hs === fin.as : null;
+  else if (l.market === "totals") { const t = fin.hs + fin.as; ok = sel.startsWith("Over") ? t > line : t < line; txt = `Total ${t} (${line})` + (g.detail && !done ? " · " + g.detail : ""); }
+  else if (l.market === "spreads") ok = homeSel ? fin.hs + line > fin.as : awaySel ? fin.as + line > fin.hs : null;
+  else if (l.market === "player_points") {
+    const name = normT(sel.replace(/ (Over|Under)$/, "")), p = g.box ? g.box[name] : undefined;
+    if (p === undefined) return { st: done ? "pending" : "live", txt: done ? "Checking box score" : (g.detail || "In play") };
+    ok = sel.endsWith("Over") ? p > line : p < line; txt = `${p} pts (${line})` + (g.detail && !done ? " · " + g.detail : "");
+  }
+  if (ok === null) return { st: done ? "pending" : "live", txt };
+  return done ? { st: ok ? "won" : "lost", txt } : { st: "live", txt: (ok ? "Winning · " : "Behind · ") + txt };
+}
+function liveLegs(b) {
+  const legs = data.openLegs.filter(l => l.bet_id === b.bet_id);
+  if (!legs.length) return "";
+  const states = legs.map(legState);
+  const won = states.filter(x => x.st === "won").length, lost = states.some(x => x.st === "lost");
+  const mark = { won: "✓", lost: "✕", live: "•", pending: "", void: "–" };
+  return `${legs.length > 1 ? `<div class="progress">${states.map(x => `<span class="${x.st}"></span>`).join("")}</div>
+    <div class="muted" style="font-size:12px">${lost ? "A leg has lost" : `${won} of ${legs.length} won`}</div>` : ""}
+    <div class="lglist" style="margin-top:6px">${legs.map((l, i) => `<div class="lg"><span class="st ${states[i].st}">${mark[states[i].st]}</span>
+      <div class="info">${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.away_team)} at ${esc(l.home_team)} · ${states[i].txt}</div></div><b>${odds(l.price)}</b></div>`).join("")}</div>`;
+}
+
+// ---------- small delights ----------
+// Confetti the first time a newly settled winning bet shows up on this device.
+function celebrate(results) {
+  const seen = new Set(JSON.parse(localStorage.getItem("seenWins") || "[]"));
+  const wins = results.filter(r => Number(r.profit) > 0 && Date.now() - new Date(r.settled_at) < 3 * 864e5);
+  const fresh = wins.filter(r => !seen.has(r.bet_id));
+  wins.forEach(r => seen.add(r.bet_id));
+  const first = !localStorage.getItem("seenWins");
+  localStorage.setItem("seenWins", JSON.stringify([...seen].slice(-200)));
+  if (!fresh.length || first || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const cols = ["#34d399", "#60a5fa", "#fbbf24", "#a78bfa", "#f87171"];
+  for (let i = 0; i < 70; i++) { const c = document.createElement("div"); c.className = "confetti";
+    c.style.cssText = `left:${Math.random() * 100}vw;background:${cols[i % 5]};animation-duration:${1.6 + Math.random() * 1.6}s;animation-delay:${Math.random() * .4}s;border-radius:${Math.random() > .5 ? "50%" : "2px"}`;
+    document.body.appendChild(c); setTimeout(() => c.remove(), 3800); }
+  setTimeout(() => toast(`${fresh.length > 1 ? fresh.length + " bets" : betTitle(fresh[0])} won: +${money(fresh.reduce((a, r) => a + Number(r.profit), 0))}`), 400);
+}
+// Header shrinks once you scroll.
+function onScroll() { const t = $("#top"); if (t) t.classList.toggle("compact", window.scrollY > 40); }
+window.addEventListener("scroll", onScroll, { passive: true });
+// Pull down from the top to refresh.
+(() => { let y0 = null, pulled = 0; const ptr = $("#ptr");
+  window.addEventListener("touchstart", e => { y0 = window.scrollY <= 0 && !$("#sheetbg").style.display.includes("flex") ? e.touches[0].clientY : null; }, { passive: true });
+  window.addEventListener("touchmove", e => { if (y0 == null) return; pulled = Math.max(0, e.touches[0].clientY - y0);
+    ptr.style.transform = `translate(-50%, ${Math.min(pulled, 90) - 60}px)`; ptr.textContent = pulled > 70 ? "Release to refresh" : "Pull to refresh"; }, { passive: true });
+  window.addEventListener("touchend", async () => { if (y0 == null) return; y0 = null;
+    if (pulled > 70) { ptr.textContent = "Refreshing…"; counted = false; await load(); }
+    pulled = 0; ptr.style.transform = "translate(-50%, -60px)"; });
+})();
 
 function toast(msg) {
   const t = document.createElement("div");

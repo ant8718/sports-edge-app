@@ -78,16 +78,80 @@
   nav { justify-content: center; } nav button { max-width: 160px; }
   .sheet { max-width: 640px; margin: 0 auto; }
   @media (min-width: 700px) { #app { border-left:1px solid var(--line); border-right:1px solid var(--line); min-height:100vh; } }
+
+  /* ---------- redesign (17/12) ---------- */
+  header.top { position: sticky; top: 0; z-index: 5; padding: calc(12px + env(safe-area-inset-top)) 16px 10px; margin-top: calc(-1 * env(safe-area-inset-top));
+    background: radial-gradient(120% 140% at 0% 0%, rgba(52,211,153,.16), transparent 55%), radial-gradient(120% 140% at 100% 0%, rgba(96,165,250,.14), transparent 55%), rgba(11,18,32,.92);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); transition: padding .25s ease; border-bottom: 1px solid transparent; }
+  header.top.compact { padding-top: calc(6px + env(safe-area-inset-top)); padding-bottom: 6px; border-bottom-color: var(--line); }
+  .brand { display:flex; justify-content:space-between; align-items:center; }
+  .brand h1 { font-size: 20px; margin: 0; }
+  .hero { margin-top: 10px; display:flex; justify-content:space-between; align-items:flex-end; gap: 12px; transition: all .25s ease; }
+  .hero .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+  .hero .big { font-size: 34px; font-weight: 750; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .compact .hero { margin-top: 2px; } .compact .hero .big { font-size: 22px; } .compact .spark, .compact .sub, .compact .hero .k { display:none; }
+  .spark { width: 120px; height: 40px; flex-shrink: 0; }
+  .chips { display:flex; gap:8px; margin-top: 10px; flex-wrap: wrap; }
+  .chip { display:inline-flex; align-items:center; gap:6px; background: rgba(255,255,255,.04); border:1px solid var(--line); border-radius: 999px; padding: 5px 11px; font-size: 13px; color: var(--muted); }
+  .chip b { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; }
+  .limitbar { height: 4px; border-radius: 4px; background: #0b1220; overflow: hidden; margin-top: 10px; cursor: pointer; }
+  .limitbar > div { height: 100%; border-radius: 4px; transition: width .8s cubic-bezier(.2,.8,.2,1); }
+  .compact .chips, .compact .limitbar { display:none; }
+  .sports { display:flex; gap:8px; overflow-x:auto; padding: 10px 16px 2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .sports::-webkit-scrollbar { display:none; }
+  .sports button { flex-shrink:0; background: var(--card); border:1px solid var(--line); color: var(--muted); border-radius: 999px; padding: 7px 13px; font-size: 14px; font-weight: 600; }
+  .sports button.on { background: var(--text); color: #0b1220; border-color: var(--text); }
+  .pill { display:inline-block; background: rgba(255,255,255,.06); border:1px solid var(--line); border-radius: 10px; padding: 4px 10px; font-weight: 750; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .hot .pill { background: rgba(52,211,153,.14); border-color: rgba(52,211,153,.45); color: var(--good); }
+  .pick-main { display:flex; align-items:center; gap: 14px; margin-top: 12px; }
+  .ring { width: 46px; height: 46px; flex-shrink: 0; position: relative; }
+  .ring svg { transform: rotate(-90deg); } .ring b { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size: 12px; }
+  .ring circle.fg { transition: stroke-dashoffset .9s cubic-bezier(.2,.8,.2,1); }
+  .kv { display:flex; flex-direction:column; font-size: 12px; color: var(--muted); } .kv b { color: var(--text); font-size: 15px; font-weight: 650; }
+  .badge { font-size: 13px; font-weight: 700; padding: 3px 8px; border-radius: 8px; }
+  .badge.up { background: rgba(52,211,153,.14); color: var(--good); } .badge.down { background: rgba(248,113,113,.12); color: var(--bad); }
+  .tip { font-size: 12px; color: var(--muted); display:inline-flex; align-items:center; gap: 5px; }
+  .tip.soon { color: var(--gold); } .tip .dot { width:6px; height:6px; border-radius:50%; background: currentColor; }
+  .tip.soon .dot { animation: pulse 1.4s ease-in-out infinite; }
+  .books { display:flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .book { display:inline-flex; align-items:center; gap:6px; font-size: 13px; color: var(--muted); padding: 3px 9px 3px 7px; border-radius: 8px; background: rgba(255,255,255,.03); }
+  .book i { width: 8px; height: 8px; border-radius: 50%; display:inline-block; } .book.best { color: var(--text); background: rgba(52,211,153,.1); }
+  .lg { display:flex; align-items:center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .lg:first-child { border-top: 0; } .lg .st { width: 22px; height: 22px; border-radius: 50%; display:flex; align-items:center; justify-content:center; font-size: 12px; font-weight: 800; flex-shrink: 0; background: #0b1220; color: var(--muted); border: 1px solid var(--line); }
+  .lg .st.won { background: var(--good); color: #06281d; border-color: var(--good); } .lg .st.lost { background: var(--bad); color: #2a0808; border-color: var(--bad); }
+  .lg .st.live { border-color: var(--gold); color: var(--gold); animation: pulse 1.4s ease-in-out infinite; }
+  .lg .st.void { background: var(--gold); color: #2a1d00; }
+  .lg .info { flex:1; min-width: 0; } .lg .info .game { font-size: 12px; }
+  .progress { display:flex; gap: 4px; margin: 10px 0 4px; } .progress span { flex:1; height: 5px; border-radius: 3px; background: #0b1220; }
+  .progress span.won { background: var(--good); } .progress span.lost { background: var(--bad); } .progress span.live { background: var(--gold); animation: pulse 1.4s infinite; }
+  .chart { width: 100%; height: auto; display:block; }
+  .legend { display:flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; } .legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+  .acct { display:flex; align-items:center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); } .acct:first-child { border-top: 0; }
+  .acct .av { width: 38px; height: 38px; border-radius: 11px; display:flex; align-items:center; justify-content:center; font-weight: 800; color: #fff; flex-shrink: 0; }
+  .skel { background: linear-gradient(90deg, #131c2e 25%, #1b2740 37%, #131c2e 63%); background-size: 400% 100%; animation: shimmer 1.3s ease infinite; border-radius: 14px; }
+  @keyframes shimmer { 0% { background-position: 100% 0 } 100% { background-position: 0 0 } }
+  @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .45 } }
+  @keyframes slideL { from { opacity:0; transform: translateX(24px) } to { opacity:1; transform:none } }
+  @keyframes slideR { from { opacity:0; transform: translateX(-24px) } to { opacity:1; transform:none } }
+  main.slide-l { animation: slideL .28s cubic-bezier(.2,.8,.2,1) both; } main.slide-r { animation: slideR .28s cubic-bezier(.2,.8,.2,1) both; }
+  main .card { animation-delay: calc(var(--i, 0) * 45ms); }
+  nav button { display:flex; flex-direction:column; align-items:center; gap: 3px; padding: 9px 0 8px; font-size: 11px; }
+  nav button svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s; }
+  nav button.on svg { transform: translateY(-1px) scale(1.08); }
+  #ptr { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translate(-50%, -60px); z-index: 30; background: var(--card); border:1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 13px; color: var(--muted); transition: transform .2s; }
+  .confetti { position: fixed; top: -12px; width: 8px; height: 14px; z-index: 40; pointer-events: none; animation: fall linear forwards; }
+  @keyframes fall { to { transform: translateY(105vh) rotate(720deg); opacity: .9; } }
   .help { font-size:12px; color:var(--muted); text-align:center; padding:20px 0 8px; }
 </style>
 </head>
 <body>
-<div id="app"><div class="empty">Loading…</div></div>
+<div id="ptr">Pull to refresh</div>
+<div id="app"><div style="padding:24px 16px"><div class="skel" style="height:110px"></div><div class="skel" style="height:44px;margin-top:12px"></div><div class="skel" style="height:150px;margin-top:20px"></div><div class="skel" style="height:150px;margin-top:12px"></div></div></div>
 <nav id="nav" hidden>
-  <button data-tab="today" class="on">Today</button>
-  <button data-tab="bets">My bets</button>
-  <button data-tab="record">Record</button>
-  <button data-tab="results">Results</button>
+  <button data-tab="today" class="on"><svg viewBox="0 0 24 24"><path d="M12 2l3 6.5 7 .8-5.2 4.8 1.5 7L12 17.6 5.7 21l1.5-7L2 9.3l7-.8z"/></svg>Today</button>
+  <button data-tab="bets"><svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>My bets</button>
+  <button data-tab="record"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Record</button>
+  <button data-tab="results"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Results</button>
 </nav>
 <div class="sheet-bg" id="sheetbg"><div class="sheet" id="sheet"></div></div>
 <script type="module" src="app.js"></script>
