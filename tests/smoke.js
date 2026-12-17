@@ -17,7 +17,7 @@ const expect = {
   'My bets': ['Melbourne United'],
   Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%'],
   'My account': ['Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],
-  Admin: ['Whole system', 'Odds credits left', 'Last engine run', 'Our own models', 'Ready to go live', 'Beating the sharp closing price', 'Median CLV', 'Testing phase'],
+  Admin: ['Whole system', 'Odds credits left', 'Last engine run', 'Our own models', 'Ready to go live', 'Beating the sharp closing price', 'Median CLV', 'Testing phase', "What's working", 'Won 1 (expected'],
 };
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL ' + m); };

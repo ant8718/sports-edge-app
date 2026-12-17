@@ -723,11 +723,14 @@ function renderRecord() {
     if (r.closing_price > 1) { g.c += r.price / r.closing_price - 1; g.cn++; }
   });
   const gs = Object.values(groups).sort((a, b) => b.n - a.n);
-  const verdict = g => g.n < 50 ? "Too early" : g.pl / g.n > 0.02 && g.w >= g.e ? "Working" : g.pl / g.n < -0.08 ? "Not working" : "Break-even";
-  h += `<h2>What's working</h2><div class="card">${gs.length ? `<table><tr><th>Group</th><th>Picks</th><th>Won / exp.</th><th>$1 P/L</th><th></th></tr>${gs.map(g =>
-    `<tr><td>${esc(g.k)}${g.cn ? `<div class="game">beat closing price by ${pct(g.c / g.cn)}</div>` : ""}</td><td>${g.n}</td><td>${g.w} / ${g.e.toFixed(1)}</td>
-     <td class="${g.pl >= 0 ? "won" : "lost"}">${g.pl >= 0 ? "+" : ""}${money(g.pl)}</td><td class="muted">${verdict(g)}</td></tr>`).join("")}</table>
-    <div class="muted" style="margin-top:8px">A group needs about 50 settled picks before it means much, and with this many groups one will look good by luck. Groups marked "Not working" get reviewed and toned down; "Working" ones can earn bigger stakes.</div>`
+  const verdict = g => g.n < 50 ? ["Too early", ""] : g.pl / g.n > 0.02 && g.w >= g.e ? ["Ahead so far", "won"] : g.pl / g.n < -0.08 ? ["Not working", "lost"] : ["Break-even", ""];
+  const cap = t => String(t).toLowerCase().replace(/^./, c => c.toUpperCase());
+  const wkRow = g => { const [v, cls] = verdict(g), clv = g.cn ? g.c / g.cn : null;
+    return `<div class="wk"><div class="wk-top"><div class="wk-name">${esc(cap(g.k.split(" · ")[0]))} <span class="muted">· ${esc(g.k.split(" · ").slice(1).join(" · "))}</span></div>
+      <b class="${g.pl >= 0 ? "won" : "lost"}">${g.pl >= 0 ? "+" : "-"}${money(Math.abs(g.pl))}</b></div>
+      <div class="wk-sub"><span>${g.n} pick${g.n === 1 ? "" : "s"}</span><span>Won ${g.w} (expected ${g.e.toFixed(1)})</span>${clv != null && Math.abs(clv) >= 0.0005 ? `<span>vs close ${pct(clv)}</span>` : ""}<span class="wk-v ${cls}">${v}</span></div></div>`; };
+  h += `<h2>What's working</h2><div class="card">${gs.length ? gs.map(wkRow).join("") + `
+    <div class="muted" style="margin-top:10px">Profit is per $1 on every pick, bet or not. A group needs about 50 settled picks before it means much, and with this many groups one will look good by luck.</div>`
     : `<div class="empty">No settled picks yet.</div>`}</div>`;
   h += `<h2>Latest</h2>` + (rs.length ? `<div class="card"><table><tr><th>Pick</th><th>Odds</th><th>Result</th></tr>${rs.slice(0, 80).map(r =>
     `<tr><td>${ico(r.competition)}${esc(r.selection)}${esc(lineTxt(r))}<div class="game">${esc(TIER[r.tier] || r.tier)} · ${esc(day(r.start_time))} · ${esc(r.home_team)} v ${esc(r.away_team)}</div></td>
