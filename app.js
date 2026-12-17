@@ -164,10 +164,11 @@ async function load() {
     sb.from("v_credits").select("*").maybeSingle(),
     sb.rpc("is_owner"),
     Promise.resolve(sb.from("v_bet_clv").select("*")).then(r => r.error ? { data: [] } : r),   // optional: never blocks loading
+    Promise.resolve(sb.from("v_bonus_open").select("*")).then(r => r.error ? { data: [] } : r),
   ]);
   const err = q.find(r => r.error);
   if (err) { app.innerHTML = `<div class="empty">Couldn't load: ${esc(err.error.message)}</div>`; return; }
-  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld] = q.map(r => r.data);
   const acctOf = {}, bonusOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; bonusOf[a.bet_id] = !!a.bonus; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
@@ -184,7 +185,7 @@ async function load() {
   isAdmin = owner === true;
   $("#nav [data-tab=record]").hidden = !isAdmin;
   if (!isAdmin && tab === "record") tab = "today";
-  full = { betClv: betClv || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [] };
+  full = { betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [] };
   const firstRun = !localStorage.getItem("introSeen");
   if (!firstRun) celebrate(results);   // no confetti over the intro
   refreshLive();
@@ -292,6 +293,9 @@ function render() {
   app.querySelectorAll("[data-bonus]").forEach(b => b.onclick = () => placeSheet(b.dataset.bonus, { bonus: true, book: b.dataset.book }));
   app.querySelectorAll("[data-settle]").forEach(b => b.onclick = () => settleSheet(b.dataset.settle));
   const pbBtn = $("#placepb"); if (pbBtn) pbBtn.onclick = () => placeSheet("pb");
+  app.querySelectorAll("[data-bonuspb]").forEach(b => b.onclick = () => placeSheet("pb", { bonus: true }));
+  app.querySelectorAll("[data-bmanage]").forEach(b => b.onclick = () => bonusSheet());
+  const addB = $("#addbonus"); if (addB) addB.onclick = () => bonusSheet(true);
   const other = $("#other"); if (other) other.onclick = () => placeSheet(null);
   app.querySelectorAll("[data-bal]").forEach(b => b.onclick = () => balanceSheet(b.dataset.bal));
   const addA = $("#addacct"); if (addA) addA.onclick = addAccountSheet;
@@ -376,16 +380,52 @@ function recCard(r, withButton) {
     ${withButton ? `<button class="${r.tier === "GOOD_VALUE" ? "primary" : "ghost"}" style="width:100%;margin-top:12px" data-place="${r.rec_id}">I placed this bet</button>` : ""}</div>`;
 }
 
-// Best uses of a bonus bet: price 2.50 to 8.00 at one of his accounts, ranked by win chance x winnings.
-function bonusPicks(placed) {
+// Best uses of the bonus bets he holds: only at the bookmaker that holds them (a bonus can't move between bookies),
+// price 2.50 to 8.00, ranked by "keeps" = win chance x winnings per $1. The Power Ball is added when it's priced there, to compare.
+function bonusPicks(placed, book) {
   const out = [];
   for (const r of data.today) {
-    if (r.tier === "WATCH" || placed(r)) continue;
-    let best = null;
-    for (const [b, p] of recPrices(r)) if (p >= 2.5 && p <= 8 && (!best || p > best[1])) best = [b, p];
-    if (best) out.push([r, best[0], best[1]]);
+    if (r.tier === "WATCH" || placed(r) || !(r.probability > 0)) continue;
+    const p = priceAt(r, book);
+    if (p >= 2.5 && p <= 8) out.push({ r, book, p, keep: r.probability * (p - 1) });
   }
-  return out.sort((x, y) => y[0].probability * (y[2] - 1) - x[0].probability * (x[2] - 1)).slice(0, 3);
+  out.sort((x, y) => y.keep - x.keep).splice(3);
+  const x = data.pb[0];
+  if (x && (x.book || "sportsbet") === book && !data.pb.some(placed) && x.true_prob > 0)
+    out.push({ pb: true, book, p: Number(x.combined_price), prob: Number(x.true_prob), keep: x.true_prob * (x.combined_price - 1) });
+  return out;
+}
+const sydToday = () => new Date().toLocaleDateString("en-CA", { timeZone: TZ });
+function expiryTxt(d) {
+  if (!d) return "No expiry entered";
+  const n = Math.round((Date.parse(d) - Date.parse(sydToday())) / 864e5);
+  const on = new Date(d + "T12:00:00").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
+  return n <= 0 ? "Expires today" : n === 1 ? "Expires tomorrow" : `Expires in ${n} days (${on})`;
+}
+
+function renderBonus(placed) {
+  const held = data.bonusHeld || [];
+  if (!held.length) return "";
+  const books = [...new Set(held.map(c => c.account))];
+  let h = `<h2>Your bonus bets</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">A bonus bet pays the winnings only. "Keeps" is roughly what each $1 of bonus is worth on average: higher is better.</div>`;
+  for (const b of books) {
+    const cs = held.filter(c => c.account === b), tot = cs.reduce((a, c) => a + Number(c.amount), 0);
+    const exp = cs.map(c => c.expires_on).filter(Boolean).sort()[0];
+    const soon = exp && (Date.parse(exp) - Date.parse(sydToday())) / 864e5 <= 2;
+    h += `<div class="card"><div class="row"><div><div class="sel">${esc(bookName(b))}: ${cs.length} bonus bet${cs.length === 1 ? "" : "s"}, ${money(tot)}</div>
+      <div class="game${soon ? " lost" : ""}">${esc(expiryTxt(exp))}</div></div><button class="ghost small" style="width:auto;margin:0" data-bmanage>Manage</button></div></div>`;
+    const picks = bonusPicks(placed, b);
+    h += picks.length ? picks.map(x => x.pb
+      ? `<div class="card pb"><div class="row"><div class="sel">Power Ball, ${data.pb.length}-leg multi</div><span class="tag POWERBALL">POWER BALL</span></div>
+        <div class="nums"><div><span>${esc(bookName(b))}</span> <b>${odds(x.p)}</b></div><div><span>Win chance</span> <b>1 in ${Math.round(1 / x.prob)}</b></div><div><span>Keeps</span> <b>${Math.round(x.keep * 100)}c</b></div></div>
+        <button class="ghost" style="width:100%;margin-top:12px" data-bonuspb>I placed the Power Ball as a bonus bet</button></div>`
+      : `<div class="card"><div class="row"><div><div class="sel">${ico(x.r.competition)}${esc(x.r.selection)}${esc(lineTxt(x.r))}</div>
+        <div class="game">${esc(x.r.competition)} · ${esc(x.r.home_team)} v ${esc(x.r.away_team)} · ${esc(when(x.r.start_time))}</div><div class="game">${esc(mkt(x.r.market))}</div></div></div>
+        <div class="nums"><div><span>${esc(bookName(b))}</span> <b>${odds(x.p)}</b></div><div><span>Win chance</span> <b>${Math.round(x.r.probability * 100)}%</b></div><div><span>Keeps</span> <b>${Math.round(x.keep * 100)}c</b></div></div>
+        <button class="ghost" style="width:100%;margin-top:12px" data-bonus="${x.r.rec_id}" data-book="${esc(b)}">I placed this as a bonus bet</button></div>`).join("")
+      : `<div class="card muted">Nothing at ${esc(bookName(b))} between 2.50 and 8.00 right now. Check again after the next update.</div>`;
+  }
+  return h;
 }
 
 function renderToday() {
@@ -401,13 +441,7 @@ function renderToday() {
   let h = healthBanner() + `<h2>Good value</h2>` + (good.length ? good.map(r => recCard(r, true)).join("")
     : `<div class="card empty">${placedGood ? "" : RADAR}${placedGood ? "You've placed today's good value bets. They're under My bets." : "Nothing good enough right now. Your bookmakers are at or below the fair price on everything checked. No bet is the right call."}</div>`);
   if (watch.length) h += `<h2>Check price</h2>` + watch.map(r => recCard(r, true)).join("");
-  const bonus = bonusPicks(placed);
-  if (bonus.length) h += `<details><summary>Got a bonus bet? Best uses today</summary>
-    <div class="muted" style="margin:8px 0">A bonus bet pays the winnings only, not the stake. Longer odds keep more of its value. "Keeps" is roughly what each $1 of bonus is worth on average.</div>
-    ${bonus.map(([r, b, p]) => `<div class="card"><div class="row"><div><div class="sel">${ico(r.competition)}${esc(r.selection)}${esc(lineTxt(r))}</div>
-      <div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div><div class="game">${esc(mkt(r.market))}</div></div></div>
-      <div class="nums"><div><span>${esc(bookName(b))}</span> <b>${odds(p)}</b></div><div><span>Win chance</span> <b>${Math.round(r.probability * 100)}%</b></div><div><span>Keeps</span> <b>${Math.round(r.probability * (p - 1) * 100)}c</b></div></div>
-      <button class="ghost" style="width:100%;margin-top:12px" data-bonus="${r.rec_id}" data-book="${esc(b)}">I placed this as a bonus bet</button></div>`).join("")}</details>`;
+  h += renderBonus(placed);
   h += `<details><summary>Paper picks: ${lean.length} close call, ${pick.length} below fair (tracked, no money)</summary>
     <div class="muted" style="margin:8px 0">Close call: about fair, roughly break-even. Below fair: the bookie has the edge, loses slowly over time. Neither gets a stake.</div>${[...lean, ...pick].map(r => recCard(r, true)).join("")}</details>`;
   // Power Ball: its own "fun bet" section at the end, kept apart from the value picks and the edge record.
@@ -426,6 +460,7 @@ function renderToday() {
   }
   if (fun) h += `<h2>Fun bet</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Just for fun: a long-shot multi that loses on average. It isn't a value pick and isn't counted in the system's record.</div>` + fun;
   h += `<button class="ghost" style="width:100%;margin-top:14px" id="other">Log another bet</button>`;
+  if (!(data.bonusHeld || []).length) h += `<button class="ghost" style="width:100%;margin-top:8px" id="addbonus">Got a bonus bet? Add it</button>`;
   return h;
 }
 
@@ -749,6 +784,7 @@ function placeSheet(id, opt = {}) {
     <label>Odds you got</label><input id="pp" inputmode="decimal" value="${esc(price)}">
     <label>Stake ($)</label><input id="ps" inputmode="decimal" value="${esc(opt.bonus ? "" : stake)}"><div class="muted" id="pnudge" style="margin-top:6px"></div>
     <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="pbonus" style="width:auto;margin:0"${opt.bonus ? " checked" : ""}> Bonus bet (bookie credit, not your cash)</label>
+    <div id="pbwrap"></div>
     <button class="primary" id="pgo">Save bet</button><button class="ghost" style="width:100%;margin-top:8px" id="pno">Cancel</button><div class="err" id="perr"></div>`);
   $("#pno").onclick = closeSheet;
   // Multi: tick other picks as legs; the price fills in as the product at the chosen account.
@@ -797,7 +833,17 @@ function placeSheet(id, opt = {}) {
     const v = parseFloat($("#ps").value) || 0;
     $("#pnudge").textContent = $("#pbonus").checked ? "Bonus bet: it won't come out of your balance. A win pays the winnings only." : sugg > 0 && v > sugg * 1.25 ? `That's ${money(v - sugg)} above the suggested ${money(sugg)} (${(v / sugg).toFixed(1)}x). Your call.` : "";
   };
-  $("#ps").oninput = nudge; $("#pbonus").onchange = nudge; nudge();
+  // Which held bonus bet this uses (at the chosen account); picking one fills in its amount as the stake.
+  const credits = () => (full.bonusHeld || []).filter(c => c.account === book());
+  const bonusPick = () => {
+    const cs = $("#pbonus").checked ? credits() : [];
+    $("#pbwrap").innerHTML = cs.length ? `<label>Which bonus bet</label><select id="pbid">${cs.map(c => `<option value="${c.bonus_id}" data-amt="${Number(c.amount)}">${money(c.amount)}${c.expires_on ? " · " + esc(expiryTxt(c.expires_on).toLowerCase()) : ""}${c.note ? " · " + esc(c.note) : ""}</option>`).join("")}<option value="">Another one (not in my list)</option></select>` : "";
+    const sel = $("#pbid");
+    const fill = () => { const o = sel.selectedOptions[0]; if (o && o.dataset.amt) { $("#ps").value = Number(o.dataset.amt).toFixed(2); nudge(); } };
+    if (sel) { sel.onchange = fill; fill(); }
+  };
+  $("#ps").oninput = nudge; $("#pbonus").onchange = () => { bonusPick(); nudge(); }; nudge(); bonusPick();
+  if ($("#pa")) $("#pa").addEventListener("change", bonusPick);
   $("#pgo").onclick = async () => {
     const p = parseFloat($("#pp").value), s = parseFloat($("#ps").value);
     if (!(p > 1) || !(s > 0)) return ($("#perr").textContent = "Enter the odds (above 1.00) and your stake.");
@@ -820,8 +866,10 @@ function placeSheet(id, opt = {}) {
       p_competition: id ? null : $("#pc").value,
       p_account: $("#pa") ? $("#pa").value : acct, p_bonus: bonusBet, ...(multiArgs || {}) };
     $("#pgo").disabled = true;
+    const usedId = bonusBet && $("#pbid") ? $("#pbid").value : "";
     const { data: bid, error } = await sb.rpc("log_bet", args);
     if (error) { $("#pgo").disabled = false; return ($("#perr").textContent = error.message); }
+    if (usedId) await sb.rpc("close_bonus", { p_bonus_id: Number(usedId), p_kind: "used", p_bet_id: bid });
     closeSheet(); await load(); toast(`Saved as ${bid}`);
   };
 }
@@ -919,6 +967,8 @@ function settingsSheet() {
     <div class="muted" style="margin-top:6px">${{ aggressive: "Full quarter-Kelly stake, up to 20% of your balance on one bet. Only once the record shows a real edge.",
       standard: "Half the quarter-Kelly stake, up to 10% of your balance on one bet. Recommended while testing.",
       cautious: "A quarter of the quarter-Kelly stake, up to 5% of your balance on one bet." }[P.stake_style in STYLES ? P.stake_style : "standard"]}</div>
+    <div class="sh">Bonus bets</div>
+    <div class="setrow"><div><div>Bonus bets you hold</div><div class="game">${(full.bonusHeld || []).length ? (full.bonusHeld.length + " unused, " + money(full.bonusHeld.reduce((a, c) => a + Number(c.amount), 0))) : "None added"}</div></div><button class="ghost small" style="width:auto;margin:0" id="sbonus">Manage</button></div>
     <div class="sh">Sports shown</div>
     <div class="seg wrap">${sports.map(x => `<button class="${hid.includes(x) ? "ghost" : "primary"} small" data-hide="${esc(x)}">${ICON[x] || "🎯"} ${esc(x)}</button>`).join("")}</div>
     <div class="muted" style="margin-top:6px">Hidden sports drop out of picks, the Power Ball and alerts. Your past bets stay.</div>
@@ -937,6 +987,7 @@ function settingsSheet() {
   $("#sclose").onclick = closeSheet;
   $("#alerts").onclick = e => { e.preventDefault(); enableAlerts(); };
   $("#slimit").onclick = limitSheet;
+  $("#sbonus").onclick = () => bonusSheet();
   $("#sout").onclick = signOut;
   $("#chpw").onclick = newPasswordSheet;
   const save = async (key, value) => {
@@ -953,6 +1004,42 @@ function settingsSheet() {
     const next = cur.includes(x) ? cur.filter(y => y !== x) : [...cur, x];
     if (await save("sports_hidden", next.join(","))) { await load(); settingsSheet(); } });
   document.querySelectorAll("#sheet [data-break]").forEach(b => b.onclick = () => breakSheet(Number(b.dataset.break)));
+}
+
+// Bonus bets he holds: add (bookmaker, amount, expiry, note) and remove. Using one on a bet ticks it off automatically.
+function bonusSheet(addOpen) {
+  const held = full.bonusHeld || [];
+  const accts = full.accts || [];
+  openSheet(`<div class="row"><div class="sel">Your bonus bets</div><button class="ghost small" style="width:auto;margin:0" id="bclose">Done</button></div>
+    ${held.length ? held.map(c => `<div class="setrow"><div><div>${esc(bookName(c.account))} ${money(c.amount)}</div><div class="game">${esc(expiryTxt(c.expires_on))}${c.note ? " · " + esc(c.note) : ""}</div></div>
+      <button class="ghost small" style="width:auto;margin:0" data-brm="${c.bonus_id}">Remove</button></div>`).join("")
+      : `<div class="muted" style="margin-top:8px">None yet. Add each bonus bet the bookie gives you, and the app will show the best uses for it at that bookmaker.</div>`}
+    <div class="muted" style="margin-top:8px">When you log a bet with Bonus bet ticked, the bonus is ticked off here.</div>
+    <div id="badd"${addOpen || !held.length ? "" : " hidden"}>
+      <div class="sh">Add a bonus bet</div>
+      <label>Bookmaker</label><select id="bacct">${accts.map(a => `<option value="${a.account}">${esc(a.name)}</option>`).join("")}</select>
+      <label>Amount ($)</label><input id="bamt" inputmode="decimal" placeholder="e.g. 25">
+      <label>Expires on (check the bookie's app)</label><input id="bexp" type="date" min="${sydToday()}">
+      <label>Note (optional)</label><input id="bnote" placeholder="e.g. bet return on a multi">
+      <button class="primary" id="bgo">Add bonus bet</button></div>
+    ${addOpen || !held.length ? "" : `<button class="ghost" style="width:100%;margin-top:12px" id="bshow">Add a bonus bet</button>`}
+    <div class="err" id="berr"></div>`);
+  $("#bclose").onclick = closeSheet;
+  const show = $("#bshow"); if (show) show.onclick = () => { $("#badd").hidden = false; show.remove(); };
+  $("#bgo").onclick = async () => {
+    const amt = parseFloat($("#bamt").value);
+    if (!(amt > 0)) return ($("#berr").textContent = "Enter the amount.");
+    $("#bgo").disabled = true;
+    const { error } = await sb.rpc("add_bonus", { p_account: $("#bacct").value, p_amount: amt, p_expires: $("#bexp").value || null, p_note: $("#bnote").value.trim() || null });
+    if (error) { $("#bgo").disabled = false; return ($("#berr").textContent = error.message); }
+    await load(); toast("Bonus bet added"); bonusSheet();
+  };
+  document.querySelectorAll("#sheet [data-brm]").forEach(b => b.onclick = async () => {
+    if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap to confirm"; return; }
+    const { error } = await sb.rpc("close_bonus", { p_bonus_id: Number(b.dataset.brm), p_kind: "removed", p_bet_id: null });
+    if (error) return ($("#berr").textContent = error.message);
+    await load(); bonusSheet();
+  });
 }
 
 function breakSheet(days) {
