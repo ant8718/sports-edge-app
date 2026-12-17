@@ -44,6 +44,27 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       for (const want of expect[tab]) if (!text.includes(want.toLowerCase())) fail(`${name} ${tab}: "${want}" not shown`);
       await p.screenshot({ path: path.join(out, `${name}_${tab.replace(' ', '')}.png`), fullPage: true });
     }
+    // Settings: open, flip a switch, change stake style, hide a sport, start a break.
+    await p.click('#settings'); await p.waitForTimeout(400);
+    let st = (await p.locator('#sheet').innerText()).toLowerCase();
+    for (const want of ['phone alerts', 'stake size', 'sports shown', 'safer betting', 'betstop', '1800 858 858'])
+      if (!st.includes(want)) fail(`${name} settings: "${want}" not shown`);
+    await p.screenshot({ path: path.join(out, `${name}_Settings.png`) });
+    await p.click('#sheet [data-pref="alert_powerball"]'); await p.waitForTimeout(300);
+    if (!(await p.locator('#sheet [data-pref="alert_powerball"]').getAttribute('class')).includes('on')) fail(`${name} settings: switch didn't turn on`);
+    await p.click('#sheet [data-style="cautious"]'); await p.waitForTimeout(600);
+    await p.click('#sheet [data-hide="NBA"]'); await p.waitForTimeout(600);
+    await p.click('#sheet [data-break="7"]'); await p.waitForTimeout(300);
+    await p.click('#bgo'); await p.waitForTimeout(500);
+    await p.click('nav >> text=Today'); await p.waitForTimeout(1300);
+    const home = (await p.locator('main').innerText()).toLowerCase();
+    if (!home.includes("taking a break")) fail(`${name} break: picks still shown`);
+    await p.screenshot({ path: path.join(out, `${name}_Break.png`) });
+    // A failed update shows a warning on Today.
+    await p.addInitScript(() => { globalThis.__HEALTH = { last_ok: new Date(Date.now() - 864e5).toISOString(), last_run: { job: '6 AM odds', status: 'failure', finished_at: new Date().toISOString() }, fails_24h: 1 }; });
+    await p.reload(); await p.waitForTimeout(1500);
+    if (!(await p.locator('main').innerText()).toLowerCase().includes("didn't finish")) fail(`${name} health: failed update not flagged`);
+    await p.screenshot({ path: path.join(out, `${name}_Health.png`) });
     for (const e of errs) fail(`${name} script error: ${e}`);
     console.log(`${name}: ${errs.length} errors`);
     await c.close();

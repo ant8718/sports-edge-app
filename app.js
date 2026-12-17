@@ -14,6 +14,7 @@ const money = v => (v == null ? "-" : (v < 0 ? "-$" : "$") + Math.abs(Number(v))
 const pct = v => (v == null ? "-" : (v > 0 ? "+" : "") + (Number(v) * 100).toFixed(1) + "%");
 const odds = v => (v == null ? "-" : Number(v).toFixed(2));
 const when = t => new Date(t).toLocaleString("en-AU", { timeZone: TZ, weekday: "short", hour: "numeric", minute: "2-digit" });
+const whenD = t => new Date(t).toLocaleString("en-AU", { timeZone: TZ, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const day = t => new Date(t).toLocaleDateString("en-AU", { timeZone: TZ, day: "numeric", month: "short" });
 const TIER = { GOOD_VALUE: "GOOD VALUE", LEAN: "CLOSE CALL", PICK: "BELOW FAIR", WATCH: "CHECK PRICE" };
 const lineTxt = r => r.line == null ? "" : (r.market === "spreads" && r.line > 0 ? " +" : " ") + r.line + (r.market === "player_points" ? " pts" : "");
@@ -108,6 +109,10 @@ function signInScreen(msg = "") {
 }
 
 // ---------- data ----------
+let P = {};   // settings from the database (v_prefs)
+const hiddenSports = () => (P.sports_hidden || "").split(",").map(x => x.trim()).filter(Boolean);
+const onBreak = () => P.break_until && new Date(P.break_until) > new Date();
+
 async function load() {
   const nowIso = new Date().toISOString();
   const q = await Promise.all([
@@ -127,16 +132,24 @@ async function load() {
     sb.from("v_rec_record").select("*").order("start_time", { ascending: false }).limit(1500),
     sb.from("v_open_legs").select("*").order("start_time"),
     sb.from("v_shadow").select("*").limit(3000),
+    sb.from("v_prefs").select("*").maybeSingle(),
+    sb.from("v_health").select("*").maybeSingle(),
   ]);
   const err = q.find(r => r.error);
   if (err) { app.innerHTML = `<div class="empty">Couldn't load: ${esc(err.error.message)}</div>`; return; }
-  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health] = q.map(r => r.data);
   const acctOf = {}, bonusOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; bonusOf[a.bet_id] = !!a.bonus; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
   legs.forEach(l => { betOf[l.rec_id] = l.bet_id; });
-  const latestPb = pb.length ? pb.filter(r => r.run_id === (run && run.run_id)) : [];
-  full = { bank, run, today, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [] };
+  P = Object.assign({ alert_good_value: "on", alert_powerball: "on", alert_settled: "on", alert_health: "on", stake_style: "standard", sports_hidden: "", break_until: null }, prefs || {});
+  const hidden = hiddenSports();
+  // Cautious halves every suggested stake. Hidden sports drop out of picks and the Power Ball.
+  const scale = P.stake_style === "cautious" ? 0.5 : 1;
+  const todayP = today.filter(r => !hidden.includes(r.competition)).map(r => scale === 1 ? r : { ...r, suggested_stake: Math.round(r.suggested_stake * scale * 100) / 100 });
+  const pbRun = pb.length ? pb.filter(r => r.run_id === (run && run.run_id)) : [];
+  const latestPb = pbRun.some(l => hidden.includes(l.competition)) ? [] : pbRun;
+  full = { bank, run, today: todayP, health, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [] };
   celebrate(results);
   refreshLive();
   render();
@@ -158,7 +171,7 @@ function header() {
     bar = `<div class="limitbar" id="limit" title="Monthly loss limit"><div style="width:${Math.max(2, u * 100).toFixed(0)}%;background:${col}"></div></div>
       <div class="sub" style="font-size:12px;color:var(--muted);margin-top:4px">${u >= 1 ? "Loss limit reached: no suggestions until the 1st" : `Loss limit: ${money(Math.max(0, lim - used))} of ${money(lim)} left this month`}</div>`;
   }
-  return `<header class="top" id="top"><div class="brand"><h1><span>Sports Edge</span></h1><a href="#" id="about" style="color:var(--lean);font-size:13px">How it works</a></div>
+  return `<header class="top" id="top"><div class="brand"><h1><span>Sports Edge</span></h1><div style="display:flex;gap:14px;align-items:center"><a href="#" id="about" style="color:var(--lean);font-size:13px">How it works</a><button id="settings" class="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div></div>
     <div class="hero"><div><div class="k">${data.accts.length > 1 ? "Total balance" : "Balance"}</div><div class="big" data-count="${bal ?? ""}">${money(bal)}</div></div>${sparkline(trend)}</div>
     <div class="chips"><span class="chip">This month <b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></span><span class="chip">In play <b>${money(openStake)}</b></span>
       <span class="chip">${data.run ? "Prices " + esc(when(data.run.ran_at)) : "No engine run yet"}</span></div>${bar}</header>
@@ -249,6 +262,8 @@ function render() {
   app.querySelectorAll("[data-period]").forEach(b => b.onclick = () => { period = b.dataset.period; render(); });
   app.querySelectorAll("[data-rtier]").forEach(b => b.onclick = () => { rtier = b.dataset.rtier; render(); });
   const ab = $("#about"); if (ab) ab.onclick = e => { e.preventDefault(); aboutSheet(); };
+  const st = $("#settings"); if (st) st.onclick = settingsSheet;
+  const hb = $("#gosettings"); if (hb) hb.onclick = settingsSheet;
   const lm = $("#limit"); if (lm) lm.onclick = limitSheet;
   const al = $("#alerts"); if (al) al.onclick = e => { e.preventDefault(); enableAlerts(); };
   const so = $("#signout"); if (so) so.onclick = () => sb.auth.signOut();
@@ -309,7 +324,10 @@ function renderToday() {
   const watch = data.today.filter(r => r.tier === "WATCH" && !placed(r));
   const lean = data.today.filter(r => r.tier === "LEAN" && !placed(r));
   const pick = data.today.filter(r => r.tier === "PICK" && r.market !== "player_points" && !placed(r)).slice(0, 15);
-  let h = `<h2>Good value</h2>` + (good.length ? good.map(r => recCard(r, true)).join("")
+  if (onBreak()) return healthBanner() + `<div class="card brk"><div class="sel">You're taking a break</div>
+    <div class="muted" style="margin-top:6px">Picks and pick alerts are off until ${esc(whenD(P.break_until))}. Your bets, record and results still work.</div>
+    <div class="muted" style="margin-top:10px">Need to talk? <a href="tel:1800858858" style="color:var(--lean)">Gambling Help Online 1800 858 858</a> (free, 24/7).</div></div>`;
+  let h = healthBanner() + `<h2>Good value</h2>` + (good.length ? good.map(r => recCard(r, true)).join("")
     : `<div class="card empty">${placedGood ? "You've placed today's good value bets. They're under My bets." : "Nothing good enough right now. Your bookmakers are at or below the fair price on everything checked. No bet is the right call."}</div>`);
   if (watch.length) h += `<h2>Check price</h2>` + watch.map(r => recCard(r, true)).join("");
   if (data.pb.length && data.pb.some(placed)) {
@@ -537,10 +555,7 @@ function renderResults() {
      `<tr><td>${TIER[s.tier] || s.tier.replace("_", " ")}</td><td>${s.settled}</td><td>${s.win_rate == null ? "-" : Math.round(s.win_rate * 100) + "%"}</td><td class="${s.flat_pl >= 0 ? "won" : "lost"}">${Number(s.flat_pl).toFixed(2)}</td><td>${pct(s.avg_clv)}</td></tr>`).join("")}</table>
      <div class="muted" style="margin-top:8px">Every scanned selection is settled, bet or not, at $1 flat. CLV above zero means we beat the closing price. Small samples prove nothing.</div>`
     : `<div class="empty">The scoreboard fills in as games finish.</div>`}</div>`;
-  h += `<h2>Phone alerts</h2><div class="card"><div class="muted">One alert for each Good Value bet, one for the daily Power Ball, and one when a bet settles.</div>
-    ${typeof Notification !== "undefined" && Notification.permission === "granted"
-      ? `<div style="margin-top:10px" class="won"><b>✓ Alerts are on for this phone</b></div><div class="muted" style="margin-top:4px">Not getting them? <a href="#" id="alerts" style="color:var(--lean)">Set up again</a></div>`
-      : `<button class="ghost small" style="margin-top:10px" id="alerts">${alertLabel()}</button>`}</div>`;
+  h += `<button class="ghost" style="width:100%;margin-top:18px" id="gosettings">Settings, alerts and safer betting</button>`;
   h += `<button class="ghost" style="width:100%;margin-top:18px" id="signout">Sign out</button>`;
   return h;
 }
@@ -738,6 +753,82 @@ function removeAccountSheet(acct) {
     const { error } = await sb.rpc("remove_account", { p_code: acct });
     if (error) return ($("#rerr").textContent = error.message);
     closeSheet(); await load(); toast(`${bookName(acct)} removed`);
+  };
+}
+
+// ---------- run health ----------
+function healthBanner() {
+  const H = full && full.health; if (!H) return "";
+  const lr = H.last_run, lastOk = H.last_ok ? new Date(H.last_ok) : null;
+  if (lr && lr.status !== "success") return `<div class="card warnb"><b>The ${esc(lr.job)} update didn't finish</b> (${esc(when(lr.finished_at))}). Picks may be out of date. It tries again at the next scheduled time.</div>`;
+  if (lastOk && Date.now() - lastOk > 26 * 3600e3) return `<div class="card warnb"><b>No fresh prices since ${esc(when(H.last_ok))}.</b> The daily updates may be running late. Treat today's prices with care.</div>`;
+  return "";
+}
+
+// ---------- settings ----------
+function settingsSheet() {
+  const sw = (key, label, sub) => `<div class="setrow"><div><div>${label}</div>${sub ? `<div class="game">${sub}</div>` : ""}</div>
+    <button class="switch ${P[key] === "on" ? "on" : ""}" data-pref="${key}" aria-pressed="${P[key] === "on"}"><span></span></button></div>`;
+  const perm = typeof Notification === "undefined" ? "unsupported" : Notification.permission;
+  const sports = [...new Set([...sportList().filter(x => x !== "Mixed"), ...hiddenSports(), "NBA", "NBL", "EPL"])].sort();
+  const hid = hiddenSports();
+  const m = new Date().toLocaleDateString("en-AU", { timeZone: TZ, month: "numeric", year: "numeric" });
+  const mine = r => new Date(r.settled_at).toLocaleDateString("en-AU", { timeZone: TZ, month: "numeric", year: "numeric" }) === m;
+  const monthRs = full.results.filter(mine), monthPl = monthRs.reduce((a, r) => a + Number(r.profit || 0), 0);
+  openSheet(`<div class="row"><div class="sel">Settings</div><button class="ghost small" style="width:auto;margin:0" id="sclose">Done</button></div>
+    <div class="sh">Phone alerts</div>
+    <div class="muted">${perm === "granted" ? "Alerts are on for this phone." : perm === "denied" ? "Alerts are blocked. Turn them on in iPhone Settings › Notifications › Sports Edge." : "Alerts aren't on for this phone yet."}</div>
+    <button class="ghost small" style="margin:8px 0 4px" id="alerts">${perm === "granted" ? "Set up this phone again" : alertLabel()}</button>
+    ${sw("alert_good_value", "Good value picks", "As soon as one is found")}
+    ${sw("alert_powerball", "Daily Power Ball")}
+    ${sw("alert_settled", "Bet results", "When a bet wins or loses")}
+    ${sw("alert_health", "Failed updates", "If a daily update doesn't finish")}
+    <div class="sh">Stake size</div>
+    <div class="seg">${[["standard", "Standard"], ["cautious", "Cautious (half)"]].map(([v, t]) => `<button class="${P.stake_style === v ? "primary" : "ghost"} small" data-style="${v}">${t}</button>`).join("")}</div>
+    <div class="muted" style="margin-top:6px">Standard is a quarter of the Kelly stake, capped at 20% of your balance. Cautious halves it while the models are unproven.</div>
+    <div class="sh">Sports shown</div>
+    <div class="seg wrap">${sports.map(x => `<button class="${hid.includes(x) ? "ghost" : "primary"} small" data-hide="${esc(x)}">${ICON[x] || "🎯"} ${esc(x)}</button>`).join("")}</div>
+    <div class="muted" style="margin-top:6px">Hidden sports drop out of picks, the Power Ball and alerts. Your past bets stay.</div>
+    <div class="sh">Safer betting</div>
+    <div class="setrow"><div><div>This month</div><div class="game">${monthRs.length} bet${monthRs.length === 1 ? "" : "s"} settled</div></div><b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></div>
+    <div class="setrow"><div><div>Monthly loss limit</div><div class="game">${data.limit && data.limit.limit_amount != null ? money(data.limit.limit_amount) : "Not set"}</div></div><button class="ghost small" style="width:auto;margin:0" id="slimit">Change</button></div>
+    <div class="setrow"><div><div>Take a break</div><div class="game">${onBreak() ? "On a break until " + esc(whenD(P.break_until)) : "Hides picks and pick alerts. Can't be ended early."}</div></div></div>
+    <div class="seg">${[1, 7, 30].map(d => `<button class="ghost small" data-break="${d}">${d === 1 ? "24 hours" : d + " days"}</button>`).join("")}</div>
+    <div class="links">
+      <a href="https://www.betstop.gov.au/" target="_blank" rel="noopener">BetStop: block yourself from every Australian bookmaker ›</a>
+      <a href="https://www.gamblinghelponline.org.au/" target="_blank" rel="noopener">Gambling Help Online: free chat and counselling ›</a>
+      <a href="tel:1800858858">Call 1800 858 858 (free, 24/7) ›</a></div>
+    <button class="ghost" style="width:100%;margin-top:16px" id="sout">Sign out</button>`);
+  $("#sclose").onclick = closeSheet;
+  $("#alerts").onclick = e => { e.preventDefault(); enableAlerts(); };
+  $("#slimit").onclick = limitSheet;
+  $("#sout").onclick = () => sb.auth.signOut();
+  const save = async (key, value) => {
+    const { error } = await sb.rpc("set_pref", { p_key: key, p_value: value });
+    if (error) return toast(error.message);
+    P[key] = value; return true;
+  };
+  document.querySelectorAll("#sheet [data-pref]").forEach(b => b.onclick = async () => {
+    if (await save(b.dataset.pref, P[b.dataset.pref] === "on" ? "off" : "on")) settingsSheet(); });
+  document.querySelectorAll("#sheet [data-style]").forEach(b => b.onclick = async () => {
+    if (b.dataset.style !== P.stake_style && await save("stake_style", b.dataset.style)) { await load(); settingsSheet(); } });
+  document.querySelectorAll("#sheet [data-hide]").forEach(b => b.onclick = async () => {
+    const x = b.dataset.hide, cur = hiddenSports();
+    const next = cur.includes(x) ? cur.filter(y => y !== x) : [...cur, x];
+    if (await save("sports_hidden", next.join(","))) { await load(); settingsSheet(); } });
+  document.querySelectorAll("#sheet [data-break]").forEach(b => b.onclick = () => breakSheet(Number(b.dataset.break)));
+}
+
+function breakSheet(days) {
+  const label = days === 1 ? "24 hours" : days + " days";
+  openSheet(`<div class="sel">Take a ${esc(label)} break?</div>
+    <div class="muted">Picks, the Power Ball and pick alerts will be hidden for ${esc(label)}. You can't end the break early, but you can make it longer. Your bets, results and balance stay available.</div>
+    <button class="primary" id="bgo">Start my break</button><button class="ghost" style="width:100%;margin-top:8px" id="bno">Cancel</button><div class="err" id="berr"></div>`);
+  $("#bno").onclick = settingsSheet;
+  $("#bgo").onclick = async () => {
+    const { data: til, error } = await sb.rpc("take_break", { p_days: days });
+    if (error) { $("#berr").textContent = error.message; return; }
+    P.break_until = til; closeSheet(); render(); toast("Break started. Take care.");
   };
 }
 

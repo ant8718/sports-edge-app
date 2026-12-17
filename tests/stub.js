@@ -25,9 +25,11 @@ const D = {
   {bet_id:"BET-PBX",leg_id:4,market:"h2h",selection:"Minnesota Timberwolves",line:null,price:1.7,event_id:"e4",home_team:"Minnesota Timberwolves",away_team:"Los Angeles Lakers",start_time:new Date(now+2*H).toISOString(),competition:"NBA",competition_id:"basketball_nba",espn_id:"404",home_score:null,away_score:null}],
  v_rec_record:[{rec_id:90,tier:"GOOD_VALUE",competition:"NBA",home_team:"Utah Jazz",away_team:"Chicago Bulls",start_time:new Date(now-5*H).toISOString(),market:"player_points",selection:"Meleek Thomas Over",line:6.5,price:1.8,probability:0.6,result:"won",closing_price:1.7,flat_pl:0.8},
   {rec_id:91,tier:"LEAN",competition:"NBL",home_team:"Sydney Kings",away_team:"Cairns Taipans",start_time:new Date(now-30*H).toISOString(),market:"h2h",selection:"Sydney Kings",line:null,price:1.5,probability:0.66,result:"lost",closing_price:null,flat_pl:-1}],
+ v_prefs:{alert_good_value:"on",alert_powerball:"off",alert_settled:"on",alert_health:"on",stake_style:"standard",sports_hidden:"",break_until:(globalThis.__BREAK||null)},
+ v_health:(globalThis.__HEALTH||{last_ok:new Date(now-H).toISOString(),last_run:{job:"6 AM odds",status:"success",finished_at:new Date(now-H).toISOString()},fails_24h:0}),
  v_scoreboard:[{tier:"PICK",settled:20,win_rate:0.55,flat_pl:-0.8,avg_clv:0.004},{tier:"GOOD_VALUE",settled:3,win_rate:0.67,flat_pl:0.9,avg_clv:0.021}]};
 function q(name){ const o={_d:D[name],select(){return o},not(){return o},neq(){return o},gt(){return o},order(){return o},limit(){return o},
   maybeSingle(){return Promise.resolve({data:o._d,error:null})}, then(r){return Promise.resolve({data:o._d,error:null}).then(r)}}; return o;}
 export function createClient(){ return {
   auth:{getSession:async()=>({data:{session:{user:{}}}}),onAuthStateChange(){},signOut:async()=>{}},
-  rpc:async(n)=>({data:n==="claim_owner"?true:"BET-X",error:null}), from:q }; }
+  rpc:async(n)=>({data:n==="claim_owner"?true:n==="take_break"?new Date(now+7*24*H).toISOString():n==="set_pref"?null:"BET-X",error:null}), from:q }; }
