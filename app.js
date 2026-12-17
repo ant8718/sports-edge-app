@@ -62,7 +62,7 @@ if ("serviceWorker" in navigator) {
 
 // Stake styles: [multiplier on the engine's quarter-Kelly stake, cap as a share of balance]. Same as the engine's config.
 const STYLES = { aggressive: [1, .20], standard: [.5, .10], cautious: [.25, .05] };
-const TABS = ["today", "bets", "results", "record"];
+const TABS = ["today", "bets", "results", "account", "record"];
 let isAdmin = false;   // the owner sees the Admin tab: the whole system's record and the go-live tests
 let slideDir = "", counted = false;
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
@@ -211,9 +211,9 @@ function header() {
   }
   return `<header class="top" id="top"><div class="brand"><h1>${LOGO(26)}<span>Sports Edge</span></h1><div style="display:flex;gap:14px;align-items:center"><a href="#" id="about" style="color:var(--lean);font-size:13px">How it works</a><button id="settings" class="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div></div>
     <div class="hero"><div><div class="k">${data.accts.length > 1 ? "Total balance" : "Balance"}</div><div class="big" data-count="${bal ?? ""}">${money(bal)}</div></div>${sparkline(trend)}</div>
-    <div class="chips"><span class="chip">This month <b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></span><span class="chip">In play <b>${money(openStake)}</b></span>
+    <div class="chips"><span class="chip">This month <b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></span><span class="chip">In play <b>${money(openStake)}</b></span>${(full.bonusHeld || []).length ? `<span class="chip">Bonus <b style="color:var(--lean)">${money(full.bonusHeld.reduce((x, c) => x + Number(c.amount), 0))}</b></span>` : ""}
       <span class="chip">${data.run ? "Prices " + esc(when(data.run.ran_at)) : "No engine run yet"}</span></div>${bar}</header>
-  <div class="sports">${[["all", "🎯 All"], ...sportList().map(x => [x, (ICON[x] || "🎯") + " " + (x === "Mixed" ? "Mixed multis" : x)])].map(([v, t]) => `<button data-sport="${esc(v)}" class="${v === sport ? "on" : ""}">${esc(t)}</button>`).join("")}</div>`;
+  ${tab === "account" ? "" : `<div class="sports">`}${tab === "account" ? "" : [["all", "🎯 All"], ...sportList().map(x => [x, (ICON[x] || "🎯") + " " + (x === "Mixed" ? "Mixed multis" : x)])].map(([v, t]) => `<button data-sport="${esc(v)}" class="${v === sport ? "on" : ""}">${esc(t)}</button>`).join("") + "</div>"}`;
 }
 
 function limitMeter() {
@@ -274,7 +274,7 @@ function render() {
   full.today = full.today.filter(r => new Date(r.start_time).getTime() > now);
   if (sport !== "all" && !sportList().includes(sport)) sport = "all";
   data = applySport(full);
-  const body = { today: renderToday, bets: renderBets, record: renderRecord, results: renderResults }[tab]();
+  const body = { today: renderToday, bets: renderBets, record: renderRecord, results: renderResults, account: renderAccount }[tab]();
   app.innerHTML = header() + `<main class="${slideDir ? "slide-" + slideDir : ""}">${body}<div class="help">${HELP}</div></main>`;
   slideDir = "";
   app.querySelectorAll("main .card").forEach((c, i) => c.style.setProperty("--i", Math.min(i, 10)));
@@ -299,6 +299,14 @@ function render() {
   const other = $("#other"); if (other) other.onclick = () => placeSheet(null);
   app.querySelectorAll("[data-bal]").forEach(b => b.onclick = () => balanceSheet(b.dataset.bal));
   const addA = $("#addacct"); if (addA) addA.onclick = addAccountSheet;
+  const on = (id, fn) => { const el = $("#" + id); if (el) el.onclick = fn; };
+  on("addbonus2", () => bonusSheet(true)); on("alimit", limitSheet); on("asettings", settingsSheet); on("asettings2", settingsSheet);
+  on("achpw", newPasswordSheet); on("asout", signOut);
+  app.querySelectorAll("main [data-brm]").forEach(b => b.onclick = async () => {
+    if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap to confirm"; return; }
+    const { error } = await sb.rpc("close_bonus", { p_bonus_id: Number(b.dataset.brm), p_kind: "removed", p_bet_id: null });
+    if (error) return toast(error.message);
+    await load(); });
   app.querySelectorAll("[data-bacct]").forEach(b => b.onclick = () => bonusSheet(true, b.dataset.bacct));
   app.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => removeAccountSheet(b.dataset.rm));
   app.querySelectorAll("[data-period]").forEach(b => b.onclick = () => { period = b.dataset.period; render(); });
@@ -667,6 +675,52 @@ function weekBars() {
   return `<svg class="chart" viewBox="0 0 ${W} ${H}">${bars}</svg><div class="legend"><span><i style="background:#34d399"></i>Won</span><span><i style="background:#f87171"></i>Lost</span></div>`;
 }
 
+// ---------- My account tab: cash, bonus bets, limits, sign-in ----------
+function accountsCard() {
+  const tb = Number(data.bank && data.bank.balance) || 0;
+  return `<h2>My accounts</h2><div class="card">${data.accts.map(a =>
+     `<div class="acct" style="flex-wrap:wrap"><div class="av" style="background:${bookCol(a.account)}">${esc(a.name.slice(0, 1))}</div>
+      <div style="flex:1;min-width:0"><div style="font-weight:650">${esc(a.name)}</div><div class="game">Cash · checked ${esc(day(a.checked_at))}${tb ? ` · ${Math.round(Number(a.balance) / tb * 100)}% of total` : ""}</div>${bonusLine(a.account)}
+        <div style="height:4px;border-radius:3px;background:#0b1220;margin-top:6px;overflow:hidden"><div style="height:100%;width:${tb ? Math.max(0, Number(a.balance) / tb * 100).toFixed(0) : 0}%;background:${bookCol(a.account)}"></div></div></div>
+      <div style="text-align:right"><div style="font-weight:750;font-size:17px">${money(a.balance)}</div></div>
+      <div style="flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap;padding-left:46px">
+        <button class="ghost small" style="width:auto;margin:0;padding:4px 9px;font-size:12px" data-bal="${esc(a.account)}">Update cash</button>
+        <button class="ghost small" style="width:auto;margin:0;padding:4px 9px;font-size:12px" data-bacct="${esc(a.account)}">Bonus bets</button>
+        ${data.accts.length > 1 ? `<button class="ghost small" style="width:auto;margin:0;padding:4px 9px;font-size:12px" data-rm="${esc(a.account)}">Remove</button>` : ""}</div></div>`).join("")}
+     <div class="acct"><div style="flex:1;font-weight:650">Total cash</div><div style="font-weight:750;font-size:17px">${money(tb)}</div></div>
+     ${(full.bonusHeld || []).length ? `<div class="acct"><div style="flex:1;font-weight:650">Bonus bets (not cash)</div><div style="font-weight:750;font-size:17px;color:var(--lean)">${money(full.bonusHeld.reduce((x, c) => x + Number(c.amount), 0))}</div></div>` : ""}
+     <div class="muted" style="margin-top:8px">Cash moves by itself as bets are placed and settled. Update it when it doesn't match the bookmaker's app, cash only. Bonus bets are kept separately: add each one with Bonus bets.</div>
+     <button class="ghost small" style="margin-top:12px" id="addacct">Add an account</button></div>`;
+}
+
+function renderAccount() {
+  const held = full.bonusHeld || [];
+  const cash = Number(full.bank && full.bank.balance) || 0, bonus = held.reduce((x, c) => x + Number(c.amount), 0);
+  const inPlay = full.open.reduce((s, b) => s + cashStake(b), 0);
+  const m = new Date().toLocaleDateString("en-AU", { timeZone: TZ, month: "numeric", year: "numeric" });
+  const monthPl = full.results.filter(r => new Date(r.settled_at).toLocaleDateString("en-AU", { timeZone: TZ, month: "numeric", year: "numeric" }) === m).reduce((s, r) => s + Number(r.profit || 0), 0);
+  let h = `<h2>Summary</h2><div class="card"><div class="nums" style="margin-top:0">
+    <div><span>Cash</span> <b>${money(cash)}</b></div><div><span>Bonus bets</span> <b style="color:var(--lean)">${money(bonus)}</b></div>
+    <div><span>Cash in play</span> <b>${money(inPlay)}</b></div><div><span>This month</span> <b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></div></div>
+    <div class="muted" style="margin-top:8px">Stakes are worked out from cash only. Bonus bets are bookie credit and are kept apart.</div></div>`;
+  h += accountsCard();
+  h += `<h2>Bonus bets</h2><div class="card">${held.length ? held.map(c => `<div class="setrow"><div><div>${esc(bookName(c.account))} ${money(c.amount)}</div><div class="game">${esc(expiryTxt(c.expires_on))}${c.note ? " · " + esc(c.note) : ""}</div></div>
+      <button class="ghost small" style="width:auto;margin:0" data-brm="${c.bonus_id}">Remove</button></div>`).join("")
+    : `<div class="muted">None right now. Add each bonus bet a bookie gives you, and Today shows the best uses for it at that bookmaker.</div>`}
+    <button class="ghost small" style="margin-top:12px" id="addbonus2">Add a bonus bet</button>
+    <div class="muted" style="margin-top:8px">Logging a bet with Bonus bet ticked ticks the bonus off here.</div></div>`;
+  const L = full.limit;
+  h += `<h2>Safer betting</h2><div class="card">
+    <div class="setrow"><div><div>Monthly loss limit</div><div class="game">${L && L.limit_amount != null ? `${money(Math.max(0, Number(L.limit_amount) - Number(L.used)))} of ${money(L.limit_amount)} left this month` : "Not set"}</div></div><button class="ghost small" style="width:auto;margin:0" id="alimit">Change</button></div>
+    <div class="setrow"><div><div>Take a break</div><div class="game">${onBreak() ? "On a break until " + esc(whenD(P.break_until)) : "Hides picks and pick alerts for 1, 7 or 30 days"}</div></div><button class="ghost small" style="width:auto;margin:0" id="asettings2">Open</button></div>
+    <div class="links"><a href="https://www.betstop.gov.au/" target="_blank" rel="noopener">BetStop ›</a><a href="tel:1800858858">Gambling Help 1800 858 858 ›</a></div></div>`;
+  h += `<h2>Settings and sign-in</h2><div class="card">
+    <button class="ghost" style="width:100%" id="asettings">Settings (alerts, stake size, sports)</button>
+    <button class="ghost" style="width:100%;margin-top:8px" id="achpw">Change password</button>
+    <button class="ghost" style="width:100%;margin-top:8px" id="asout">Sign out</button></div>`;
+  return h;
+}
+
 function renderResults() {
   // Past years come from the bets themselves, so each new year adds itself.
   const thisYear = new Date().toLocaleDateString("en-CA", { timeZone: TZ, year: "numeric" });
@@ -697,20 +751,6 @@ function renderResults() {
   h += `<h2>Winnings and losses${sport === "all" ? "" : " · " + esc(sport)}</h2><div class="card"><table><tr><th></th><th>Won</th><th>Lost</th><th>Net</th></tr>${[["week", "This week"], ["month", "This month"], ["year", "This year"]].map(([k, t]) => {
     const [w, l, n] = sumUp(k);
     return `<tr><td>${t}</td><td class="won">+${money(w)}</td><td class="lost">${l < 0 ? "-" + money(-l) : money(0)}</td><td class="${n >= 0 ? "won" : "lost"}"><b>${n > 0 ? "+" : n < 0 ? "-" : ""}${money(Math.abs(n))}</b></td></tr>`; }).join("")}</table></div>`;
-  const tb = Number(data.bank && data.bank.balance) || 0;
-  h += `<h2>My accounts</h2><div class="card">${data.accts.map(a =>
-     `<div class="acct" style="flex-wrap:wrap"><div class="av" style="background:${bookCol(a.account)}">${esc(a.name.slice(0, 1))}</div>
-      <div style="flex:1;min-width:0"><div style="font-weight:650">${esc(a.name)}</div><div class="game">Cash · checked ${esc(day(a.checked_at))}${tb ? ` · ${Math.round(Number(a.balance) / tb * 100)}% of total` : ""}</div>${bonusLine(a.account)}
-        <div style="height:4px;border-radius:3px;background:#0b1220;margin-top:6px;overflow:hidden"><div style="height:100%;width:${tb ? Math.max(0, Number(a.balance) / tb * 100).toFixed(0) : 0}%;background:${bookCol(a.account)}"></div></div></div>
-      <div style="text-align:right"><div style="font-weight:750;font-size:17px">${money(a.balance)}</div></div>
-      <div style="flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap;padding-left:46px">
-        <button class="ghost small" style="width:auto;margin:0;padding:4px 9px;font-size:12px" data-bal="${esc(a.account)}">Update cash</button>
-        <button class="ghost small" style="width:auto;margin:0;padding:4px 9px;font-size:12px" data-bacct="${esc(a.account)}">Bonus bets</button>
-        ${data.accts.length > 1 ? `<button class="ghost small" style="width:auto;margin:0;padding:4px 9px;font-size:12px" data-rm="${esc(a.account)}">Remove</button>` : ""}</div></div>`).join("")}
-     <div class="acct"><div style="flex:1;font-weight:650">Total cash</div><div style="font-weight:750;font-size:17px">${money(tb)}</div></div>
-     ${(full.bonusHeld || []).length ? `<div class="acct"><div style="flex:1;font-weight:650">Bonus bets (not cash)</div><div style="font-weight:750;font-size:17px;color:var(--lean)">${money(full.bonusHeld.reduce((x, c) => x + Number(c.amount), 0))}</div></div>` : ""}
-     <div class="muted" style="margin-top:8px">Cash moves by itself as bets are placed and settled. Update it when it doesn't match the bookmaker's app, cash only. Bonus bets are kept separately: add each one with Bonus bets.</div>
-     <button class="ghost small" style="margin-top:12px" id="addacct">Add an account</button></div>`;
   const order = ["GOOD_VALUE", "LEAN", "PICK", "WATCH", "NO_BET"];
   const sc = [...data.score].sort((a, b) => order.indexOf(a.tier) - order.indexOf(b.tier));
   // Did the price you actually took beat the sharp market's final price?
@@ -979,8 +1019,6 @@ function settingsSheet() {
     <div class="muted" style="margin-top:6px">${{ aggressive: "Full quarter-Kelly stake, up to 20% of your balance on one bet. Only once the record shows a real edge.",
       standard: "Half the quarter-Kelly stake, up to 10% of your balance on one bet. Recommended while testing.",
       cautious: "A quarter of the quarter-Kelly stake, up to 5% of your balance on one bet." }[P.stake_style in STYLES ? P.stake_style : "standard"]}</div>
-    <div class="sh">Bonus bets</div>
-    <div class="setrow"><div><div>Bonus bets you hold</div><div class="game">${(full.bonusHeld || []).length ? (full.bonusHeld.length + " unused, " + money(full.bonusHeld.reduce((a, c) => a + Number(c.amount), 0))) : "None added"}</div></div><button class="ghost small" style="width:auto;margin:0" id="sbonus">Manage</button></div>
     <div class="sh">Sports shown</div>
     <div class="seg wrap">${sports.map(x => `<button class="${hid.includes(x) ? "ghost" : "primary"} small" data-hide="${esc(x)}">${ICON[x] || "🎯"} ${esc(x)}</button>`).join("")}</div>
     <div class="muted" style="margin-top:6px">Hidden sports drop out of picks, the Power Ball and alerts. Your past bets stay.</div>
@@ -999,7 +1037,6 @@ function settingsSheet() {
   $("#sclose").onclick = closeSheet;
   $("#alerts").onclick = e => { e.preventDefault(); enableAlerts(); };
   $("#slimit").onclick = limitSheet;
-  $("#sbonus").onclick = () => bonusSheet();
   $("#sout").onclick = signOut;
   $("#chpw").onclick = newPasswordSheet;
   const save = async (key, value) => {
