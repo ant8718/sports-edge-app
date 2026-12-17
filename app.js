@@ -266,7 +266,6 @@ function render() {
   app.querySelectorAll("[data-rtier]").forEach(b => b.onclick = () => { rtier = b.dataset.rtier; render(); });
   const ab = $("#about"); if (ab) ab.onclick = e => { e.preventDefault(); aboutSheet(); };
   const st = $("#settings"); if (st) st.onclick = settingsSheet;
-  const sr = $("#sharerec"); if (sr) sr.onclick = () => shareLink(new URL("record.html", location.href).href, "Sports Edge track record", "Every pick published before the game, wins and losses included.");
   const hb = $("#gosettings"); if (hb) hb.onclick = settingsSheet;
   const lm = $("#limit"); if (lm) lm.onclick = limitSheet;
   const al = $("#alerts"); if (al) al.onclick = e => { e.preventDefault(); enableAlerts(); };
@@ -474,8 +473,9 @@ function renderRecord() {
   const won = decided.filter(r => r.result === "won").length;
   const exp = decided.reduce((a, r) => a + Number(r.probability || 0), 0);
   const pl = rs.reduce((a, r) => a + Number(r.flat_pl || 0), 0);
-  let h = `<div class="card pubcard"><div><b>Public track record</b><div class="game">Every pick, published before the game, results included. Members only for now: anyone you share it with must be signed in.</div></div>
-    <div class="seg" style="margin-top:10px"><a class="ghost small btnlink" href="record.html" target="_blank">Open</a><button class="primary small" id="sharerec">Share link</button></div></div>
+  let h = `<div class="card pubcard"><div class="row"><b>Track record</b><span class="tag TESTING">TESTING PHASE</span></div>
+    <div class="game" style="margin-top:4px">Every pick with the time it was published, its price and result. Only you can see it. Everything so far counts as testing: the live record starts the day you decide the system is ready.</div>
+    <a class="ghost small btnlink" style="margin-top:10px" href="record.html" target="_blank">Open the full record</a></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:16px">${opts.map(o => chip("data-period", o[0], period, o[1])).join("")}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[["all", "All picks"], ["GOOD_VALUE", "Good value"], ["LEAN", "Close call"], ["PICK", "Below fair"]].map(o => chip("data-rtier", o[0], rtier, o[1])).join("")}</div>
     <h2>Every pick's result</h2><div class="card"><div class="nums" style="margin-top:0">

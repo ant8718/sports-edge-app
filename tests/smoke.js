@@ -15,7 +15,7 @@ const types = { '.js':'application/javascript', '.html':'text/html', '.png':'ima
 const expect = {
   Today: ['Sydney Kings', 'Power Ball'],
   'My bets': ['Melbourne United'],
-  Record: ['Our own models', 'Public track record'],
+  Record: ['Our own models', 'Track record', 'Testing phase'],
   Results: ['Profit over time', 'Winnings and losses'],
 };
 let failed = 0;
@@ -79,7 +79,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     // Public track record page (no login).
     await p.goto('http://app.test/record.html'); await p.waitForTimeout(1200);
     const rec = (await p.locator('body').innerText()).toLowerCase();
-    for (const want of ['track record', 'settled picks', 'beat closing price', 'power ball', 'every pick', 'meleek thomas', 'gambling help'])
+    for (const want of ['track record', 'testing phase', 'settled picks', 'beat closing price', 'power ball', 'every pick', 'meleek thomas', 'gambling help'])
       if (!rec.includes(want)) fail(`${name} public record: "${want}" not shown`);
     await p.click('[data-tier="all"]'); await p.waitForTimeout(300);
     if (!(await p.locator('body').innerText()).includes('Over 218.5')) fail(`${name} public record: filter to everything failed`);

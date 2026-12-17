@@ -14,11 +14,11 @@ const time = t => new Date(t).toLocaleString("en-AU", { timeZone: TZ, day: "nume
 const TIER = { GOOD_VALUE: "Good value", LEAN: "Lean", PICK: "Paper pick" };
 const MKT = { h2h: "Head to head", totals: "Total points", spreads: "Line", player_points: "Player points" };
 
-let rows = [], pbs = [], tier = "GOOD_VALUE", comp = "all", period = "all", shown = 30;
+let rows = [], pbs = [], tier = "GOOD_VALUE", comp = "all", period = "all", phase = "all", shown = 30;
 
 function filtered() {
   const since = period === "all" ? 0 : Date.now() - Number(period) * 864e5;
-  return rows.filter(r => (tier === "all" || r.tier === tier) && (comp === "all" || r.competition === comp) && new Date(r.start_time) >= since);
+  return rows.filter(r => (phase === "all" || r.phase === phase) && (tier === "all" || r.tier === tier) && (comp === "all" || r.competition === comp) && new Date(r.start_time) >= since);
 }
 
 function stats(rs) {
@@ -67,6 +67,8 @@ function render() {
   const list = [...rs].sort((a, b) => b.start_time.localeCompare(a.start_time));
   $("#m").innerHTML = `<h1>Sports Edge track record</h1>
     <div class="muted">Every pick is published before the game starts and is never edited or deleted. Wins and losses both stay.${first ? ` Record starts ${esc(day(first))}.` : ""}</div>
+    ${rows.some(r => r.phase === "live") ? `<div class="chips">${[["all", "Testing and live"], ["live", "Live only"], ["testing", "Testing only"]].map(([v, t]) => chip("phase", v, phase, t)).join("")}</div>`
+      : `<div class="card" style="margin-top:14px;border-color:var(--gold)"><b style="color:var(--gold)">Testing phase.</b> <span class="muted">Every pick so far is from testing, while the models are tuned. The live record starts on the go-live date and is shown separately.</span></div>`}
     <div class="chips">${[["GOOD_VALUE", "Good value"], ["LEAN", "Lean"], ["PICK", "Paper picks"], ["all", "Everything"]].map(([v, t]) => chip("tier", v, tier, t)).join("")}</div>
     <div class="chips">${[["all", "All sports"], ...comps.map(c => [c, c])].map(([v, t]) => chip("comp", v, comp, t)).join("")}</div>
     <div class="chips">${[["all", "All time"], ["30", "30 days"], ["7", "7 days"]].map(([v, t]) => chip("period", v, period, t)).join("")}</div>
@@ -88,19 +90,15 @@ function render() {
         ${r.closing_price ? `<div class="muted small">closed ${Number(r.closing_price).toFixed(2)}</div>` : ""}</div></div>`).join("")
         + (list.length > shown ? `<button class="btn ghost" id="more">Show more (${list.length - shown} left)</button>` : "")
       : `<div class="empty">No settled picks for this filter yet.</div>`}</div>
-    <button class="btn" id="share">Share this record</button>
     <a class="btn ghost" href="./">Open the app</a>
     <footer><p>How it works: for each game we build a fair price from the sharpest bookmakers with their margin removed, then flag Australian prices that beat it. "Good value" means at least 3% better than fair. Lean is 0 to 3%. Paper picks are tracked but not recommended.</p>
       <p>This is information, not financial advice. Past results don't predict future results. Betting is for people 18 and over. Only bet what you can afford to lose.</p>
       <p>Gambling Help Online: <a href="tel:1800858858">1800 858 858</a> or <a href="https://www.gamblinghelponline.org.au/" rel="noopener">gamblinghelponline.org.au</a>. Block yourself from every Australian bookmaker at <a href="https://www.betstop.gov.au/" rel="noopener">BetStop</a>.</p></footer>`;
   document.querySelectorAll("[data-tier]").forEach(b => b.onclick = () => { tier = b.dataset.tier; shown = 30; render(); });
   document.querySelectorAll("[data-comp]").forEach(b => b.onclick = () => { comp = b.dataset.comp; shown = 30; render(); });
+  document.querySelectorAll("[data-phase]").forEach(b => b.onclick = () => { phase = b.dataset.phase; shown = 30; render(); });
   document.querySelectorAll("[data-period]").forEach(b => b.onclick = () => { period = b.dataset.period; shown = 30; render(); });
   const more = $("#more"); if (more) more.onclick = () => { shown += 50; render(); };
-  $("#share").onclick = async () => {
-    const url = location.href.split("#")[0], text = `Sports Edge: every pick published before the game, results included. ${st.n} settled, ${pct(st.roi)} per $1.`;
-    try { if (navigator.share) await navigator.share({ title: "Sports Edge track record", text, url }); else { await navigator.clipboard.writeText(url); $("#share").textContent = "Link copied"; } } catch (_) {}
-  };
 }
 
 (async () => {
@@ -108,7 +106,7 @@ function render() {
     sb.from("v_public_record").select("*").order("start_time", { ascending: false }).limit(5000),
     sb.from("v_public_powerball").select("*").order("published_at", { ascending: false }).limit(500),
   ]);
-  if (r.error) { $("#m").innerHTML = `<h1>Sports Edge track record</h1><div class="empty">The track record is for members. Sign in to the app first, then open this page again.</div><a class="btn" href="./">Open the app</a>`; return; }
+  if (r.error) { $("#m").innerHTML = `<h1>Sports Edge track record</h1><div class="empty">The track record is private for now. Sign in to the app as the admin, then open this page again.</div><a class="btn" href="./">Open the app</a>`; return; }
   rows = r.data || []; pbs = (p.data || []);
   render();
 })();
