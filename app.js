@@ -134,10 +134,11 @@ async function load() {
     sb.from("v_shadow").select("*").limit(3000),
     sb.from("v_prefs").select("*").maybeSingle(),
     sb.from("v_health").select("*").maybeSingle(),
+    sb.from("v_credits").select("*").maybeSingle(),
   ]);
   const err = q.find(r => r.error);
   if (err) { app.innerHTML = `<div class="empty">Couldn't load: ${esc(err.error.message)}</div>`; return; }
-  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits] = q.map(r => r.data);
   const acctOf = {}, bonusOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; bonusOf[a.bet_id] = !!a.bonus; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
@@ -149,7 +150,7 @@ async function load() {
   const todayP = today.filter(r => !hidden.includes(r.competition)).map(r => scale === 1 ? r : { ...r, suggested_stake: Math.round(r.suggested_stake * scale * 100) / 100 });
   const pbRun = pb.length ? pb.filter(r => r.run_id === (run && run.run_id)) : [];
   const latestPb = pbRun.some(l => hidden.includes(l.competition)) ? [] : pbRun;
-  full = { bank, run, today: todayP, health, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [] };
+  full = { bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [] };
   const firstRun = !localStorage.getItem("introSeen");
   if (!firstRun) celebrate(results);   // no confetti over the intro
   refreshLive();
@@ -822,6 +823,8 @@ function settingsSheet() {
     <div class="sh">Sports shown</div>
     <div class="seg wrap">${sports.map(x => `<button class="${hid.includes(x) ? "ghost" : "primary"} small" data-hide="${esc(x)}">${ICON[x] || "🎯"} ${esc(x)}</button>`).join("")}</div>
     <div class="muted" style="margin-top:6px">Hidden sports drop out of picks, the Power Ball and alerts. Your past bets stay.</div>
+    ${full.credits ? (() => { const c = full.credits, d = new Date(), days = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate() + 1;
+      return `<div class="sh">Market scanning</div><div class="setrow"><div><div>Odds credits left this month</div><div class="game">Free plan: 500 a month, resets on the 1st. About ${Math.max(0, Math.floor((c.remaining - 30) / days))} a day available for the rest of the month.</div></div><b>${c.remaining}</b></div>`; })() : ""}
     <div class="sh">Safer betting</div>
     <div class="setrow"><div><div>This month</div><div class="game">${monthRs.length} bet${monthRs.length === 1 ? "" : "s"} settled</div></div><b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></div>
     <div class="setrow"><div><div>Monthly loss limit</div><div class="game">${data.limit && data.limit.limit_amount != null ? money(data.limit.limit_amount) : "Not set"}</div></div><button class="ghost small" style="width:auto;margin:0" id="slimit">Change</button></div>

@@ -55,7 +55,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     // Settings: open, flip a switch, change stake style, hide a sport, start a break.
     await p.click('#settings'); await p.waitForTimeout(400);
     let st = (await p.locator('#sheet').innerText()).toLowerCase();
-    for (const want of ['phone alerts', 'stake size', 'sports shown', 'safer betting', 'betstop', '1800 858 858'])
+    for (const want of ['phone alerts', 'stake size', 'sports shown', 'odds credits left', 'safer betting', 'betstop', '1800 858 858'])
       if (!st.includes(want)) fail(`${name} settings: "${want}" not shown`);
     await p.screenshot({ path: path.join(out, `${name}_Settings.png`) });
     await p.click('#sheet [data-pref="alert_powerball"]'); await p.waitForTimeout(300);

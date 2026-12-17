@@ -31,6 +31,7 @@ const D = {
   {rec_id:2,tier:"GOOD_VALUE",competition:"NBL",home_team:"Sydney Kings",away_team:"Cairns Taipans",start_time:new Date(now-20*H).toISOString(),published_at:new Date(now-28*H).toISOString(),market:"h2h",selection:"Sydney Kings",line:null,price:1.5,book:"pointsbetau",fair_price:1.42,probability:0.7,ev:0.05,result:"lost",closing_price:1.45,flat_pl:-1},
   {rec_id:3,tier:"LEAN",competition:"NBA",home_team:"Boston Celtics",away_team:"Washington Wizards",start_time:new Date(now-10*H).toISOString(),published_at:new Date(now-12*H).toISOString(),market:"totals",selection:"Over",line:218.5,price:1.93,book:"sportsbet",fair_price:1.92,probability:0.52,ev:0.005,result:"won",closing_price:null,flat_pl:0.93}]),
  v_public_powerball:[{group_id:1,published_at:new Date(now-40*H).toISOString(),combined_price:29.87,true_prob:0.033,legs:6,first_start:new Date(now-30*H).toISOString(),result:"lost"}],
+ v_credits:{remaining:412,logged_at:new Date(now-H).toISOString(),used_this_month:88},
  v_scoreboard:[{tier:"PICK",settled:20,win_rate:0.55,flat_pl:-0.8,avg_clv:0.004},{tier:"GOOD_VALUE",settled:3,win_rate:0.67,flat_pl:0.9,avg_clv:0.021}]};
 function q(name){ const o={_d:D[name],select(){return o},not(){return o},neq(){return o},gt(){return o},order(){return o},limit(){return o},
   maybeSingle(){return Promise.resolve({data:o._d,error:null})}, then(r){return Promise.resolve({data:o._d,error:null}).then(r)}}; return o;}
