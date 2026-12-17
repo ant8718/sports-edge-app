@@ -898,7 +898,8 @@ function settingsSheet() {
     <div class="seg wrap">${sports.map(x => `<button class="${hid.includes(x) ? "ghost" : "primary"} small" data-hide="${esc(x)}">${ICON[x] || "🎯"} ${esc(x)}</button>`).join("")}</div>
     <div class="muted" style="margin-top:6px">Hidden sports drop out of picks, the Power Ball and alerts. Your past bets stay.</div>
     ${full.credits ? (() => { const c = full.credits, d = new Date(), days = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate() + 1;
-      return `<div class="sh">Market scanning</div><div class="setrow"><div><div>Odds credits left this month</div><div class="game">Free plan: 500 a month, resets on the 1st. About ${Math.max(0, Math.floor((c.remaining - 30) / days))} a day available for the rest of the month.</div></div><b>${c.remaining}</b></div>`; })() : ""}
+      return `<div class="sh">Market scanning</div><div class="setrow"><div><div>Odds credits left this month</div><div class="game">Free plan: 500 a month, resets on the 1st. About ${Math.max(0, Math.floor((c.remaining - 30) / days))} a day available for the rest of the month.</div></div><b>${c.remaining}</b></div>`; })()
+      : `<div class="sh">Market scanning</div><div class="setrow"><div><div>Odds credits left this month</div><div class="game">Free plan: 500 a month, resets on the 1st. The count shows after the next scan that checks prices.</div></div><b>-</b></div>`}
     <div class="sh">Safer betting</div>
     <div class="setrow"><div><div>This month</div><div class="game">${monthRs.length} bet${monthRs.length === 1 ? "" : "s"} settled</div></div><b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></div>
     <div class="setrow"><div><div>Monthly loss limit</div><div class="game">${data.limit && data.limit.limit_amount != null ? money(data.limit.limit_amount) : "Not set"}</div></div><button class="ghost small" style="width:auto;margin:0" id="slimit">Change</button></div>
