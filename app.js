@@ -299,6 +299,7 @@ function render() {
   const other = $("#other"); if (other) other.onclick = () => placeSheet(null);
   app.querySelectorAll("[data-bal]").forEach(b => b.onclick = () => balanceSheet(b.dataset.bal));
   const addA = $("#addacct"); if (addA) addA.onclick = addAccountSheet;
+  app.querySelectorAll("[data-bacct]").forEach(b => b.onclick = () => bonusSheet(true, b.dataset.bacct));
   app.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => removeAccountSheet(b.dataset.rm));
   app.querySelectorAll("[data-period]").forEach(b => b.onclick = () => { period = b.dataset.period; render(); });
   app.querySelectorAll("[data-rtier]").forEach(b => b.onclick = () => { rtier = b.dataset.rtier; render(); });
@@ -698,14 +699,17 @@ function renderResults() {
     return `<tr><td>${t}</td><td class="won">+${money(w)}</td><td class="lost">${l < 0 ? "-" + money(-l) : money(0)}</td><td class="${n >= 0 ? "won" : "lost"}"><b>${n > 0 ? "+" : n < 0 ? "-" : ""}${money(Math.abs(n))}</b></td></tr>`; }).join("")}</table></div>`;
   const tb = Number(data.bank && data.bank.balance) || 0;
   h += `<h2>My accounts</h2><div class="card">${data.accts.map(a =>
-     `<div class="acct"><div class="av" style="background:${bookCol(a.account)}">${esc(a.name.slice(0, 1))}</div>
-      <div style="flex:1;min-width:0"><div style="font-weight:650">${esc(a.name)}</div><div class="game">checked ${esc(day(a.checked_at))}${tb ? ` · ${Math.round(Number(a.balance) / tb * 100)}% of total` : ""}</div>
+     `<div class="acct" style="flex-wrap:wrap"><div class="av" style="background:${bookCol(a.account)}">${esc(a.name.slice(0, 1))}</div>
+      <div style="flex:1;min-width:0"><div style="font-weight:650">${esc(a.name)}</div><div class="game">Cash · checked ${esc(day(a.checked_at))}${tb ? ` · ${Math.round(Number(a.balance) / tb * 100)}% of total` : ""}</div>${bonusLine(a.account)}
         <div style="height:4px;border-radius:3px;background:#0b1220;margin-top:6px;overflow:hidden"><div style="height:100%;width:${tb ? Math.max(0, Number(a.balance) / tb * 100).toFixed(0) : 0}%;background:${bookCol(a.account)}"></div></div></div>
-      <div style="text-align:right"><div style="font-weight:750;font-size:17px">${money(a.balance)}</div>
-        <button class="ghost small" style="width:auto;margin:4px 0 0;padding:4px 9px;font-size:12px" data-bal="${esc(a.account)}">Update</button>
-        ${data.accts.length > 1 ? `<button class="ghost small" style="width:auto;margin:4px 0 0;padding:4px 9px;font-size:12px" data-rm="${esc(a.account)}">Remove</button>` : ""}</div></div>`).join("")}
-     <div class="acct"><div style="flex:1;font-weight:650">Total</div><div style="font-weight:750;font-size:17px">${money(tb)}</div></div>
-     <div class="muted" style="margin-top:8px">Each balance moves by itself as bets are placed and settled. Update one when it doesn't match that bookmaker's app.</div>
+      <div style="text-align:right"><div style="font-weight:750;font-size:17px">${money(a.balance)}</div></div>
+      <div style="flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap;padding-left:46px">
+        <button class="ghost small" style="width:auto;margin:0;padding:4px 9px;font-size:12px" data-bal="${esc(a.account)}">Update cash</button>
+        <button class="ghost small" style="width:auto;margin:0;padding:4px 9px;font-size:12px" data-bacct="${esc(a.account)}">Bonus bets</button>
+        ${data.accts.length > 1 ? `<button class="ghost small" style="width:auto;margin:0;padding:4px 9px;font-size:12px" data-rm="${esc(a.account)}">Remove</button>` : ""}</div></div>`).join("")}
+     <div class="acct"><div style="flex:1;font-weight:650">Total cash</div><div style="font-weight:750;font-size:17px">${money(tb)}</div></div>
+     ${(full.bonusHeld || []).length ? `<div class="acct"><div style="flex:1;font-weight:650">Bonus bets (not cash)</div><div style="font-weight:750;font-size:17px;color:var(--lean)">${money(full.bonusHeld.reduce((x, c) => x + Number(c.amount), 0))}</div></div>` : ""}
+     <div class="muted" style="margin-top:8px">Cash moves by itself as bets are placed and settled. Update it when it doesn't match the bookmaker's app, cash only. Bonus bets are kept separately: add each one with Bonus bets.</div>
      <button class="ghost small" style="margin-top:12px" id="addacct">Add an account</button></div>`;
   const order = ["GOOD_VALUE", "LEAN", "PICK", "WATCH", "NO_BET"];
   const sc = [...data.score].sort((a, b) => order.indexOf(a.tier) - order.indexOf(b.tier));
@@ -895,8 +899,16 @@ function settleSheet(betId) {
   $("#cogo").onclick = () => { const v = parseFloat($("#coa").value); if (v >= 0) save("cashed_out", v); };
 }
 
+// Bonus bets held at one account, shown under its cash balance.
+function bonusLine(acct) {
+  const cs = (full.bonusHeld || []).filter(c => c.account === acct);
+  if (!cs.length) return "";
+  const exp = cs.map(c => c.expires_on).filter(Boolean).sort()[0];
+  return `<div class="game" style="color:var(--lean)">Bonus: ${money(cs.reduce((x, c) => x + Number(c.amount), 0))} (${cs.length})${exp ? " · " + esc(expiryTxt(exp)) : ""}</div>`;
+}
+
 function balanceSheet(acct = "sportsbet") {
-  openSheet(`<div class="sel">Update ${esc(bookName(acct))} balance</div><div class="muted">Type the balance your ${esc(bookName(acct))} app shows now.</div>
+  openSheet(`<div class="sel">Update ${esc(bookName(acct))} balance</div><div class="muted">Type the cash balance your ${esc(bookName(acct))} app shows now. Leave out any bonus bets: add those with Bonus bets.</div>
     <label>Balance ($)</label><input id="ba" inputmode="decimal">
     <button class="primary" id="bgo">Save</button><button class="ghost" style="width:100%;margin-top:8px" id="bno">Cancel</button><div class="err" id="berr"></div>`);
   $("#bno").onclick = closeSheet;
@@ -1007,7 +1019,7 @@ function settingsSheet() {
 }
 
 // Bonus bets he holds: add (bookmaker, amount, expiry, note) and remove. Using one on a bet ticks it off automatically.
-function bonusSheet(addOpen) {
+function bonusSheet(addOpen, acct) {
   const held = full.bonusHeld || [];
   const accts = full.accts || [];
   openSheet(`<div class="row"><div class="sel">Your bonus bets</div><button class="ghost small" style="width:auto;margin:0" id="bclose">Done</button></div>
@@ -1017,7 +1029,7 @@ function bonusSheet(addOpen) {
     <div class="muted" style="margin-top:8px">When you log a bet with Bonus bet ticked, the bonus is ticked off here.</div>
     <div id="badd"${addOpen || !held.length ? "" : " hidden"}>
       <div class="sh">Add a bonus bet</div>
-      <label>Bookmaker</label><select id="bacct">${accts.map(a => `<option value="${a.account}">${esc(a.name)}</option>`).join("")}</select>
+      <label>Bookmaker</label><select id="bacct">${accts.map(a => `<option value="${a.account}"${a.account === acct ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>
       <label>Amount ($)</label><input id="bamt" inputmode="decimal" placeholder="e.g. 25">
       <label>Expires on (check the bookie's app)</label><input id="bexp" type="date" min="${sydToday()}">
       <label>Note (optional)</label><input id="bnote" placeholder="e.g. bet return on a multi">

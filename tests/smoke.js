@@ -15,7 +15,7 @@ const types = { '.js':'application/javascript', '.html':'text/html', '.png':'ima
 const expect = {
   Today: ['Sydney Kings', 'Power Ball', 'Fun bet', 'Price checked 3 hours ago', 'Your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days', 'Keeps', 'I placed the Power Ball as a bonus bet'],
   'My bets': ['Melbourne United'],
-  Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%'],
+  Results: ['Bonus: $25.00', 'Bonus bets (not cash)', 'Update cash', 'Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%'],
   Admin: ['Whole system', 'Odds credits left', 'Last engine run', 'Our own models', 'Ready to go live', 'Beating the sharp closing price', 'Median CLV', 'Testing phase'],
 };
 let failed = 0;
