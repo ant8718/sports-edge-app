@@ -293,6 +293,7 @@ function render() {
   app.querySelectorAll("[data-bonus]").forEach(b => b.onclick = () => placeSheet(b.dataset.bonus, { bonus: true, book: b.dataset.book }));
   app.querySelectorAll("[data-settle]").forEach(b => b.onclick = () => settleSheet(b.dataset.settle));
   const pbBtn = $("#placepb"); if (pbBtn) pbBtn.onclick = () => placeSheet("pb");
+  app.querySelectorAll("[data-fun]").forEach(b => b.onclick = () => placeSheet(b.dataset.fun, { stake: 3 }));
   app.querySelectorAll("[data-bonuspb]").forEach(b => b.onclick = () => placeSheet("pb", { bonus: true }));
   const an = app.querySelector("details.an"); if (an) an.ontoggle = () => { anOpen = an.open; };
   const anm = $("#anmore"); if (anm) anm.onclick = () => { anShown += 10; anOpen = true; render(); };
@@ -524,6 +525,15 @@ function renderAnalysis(placed) {
 }
 let anOpen = false;
 
+// Fun pick of the day: the closest-to-fair bet priced 1.50 to 3.50 in the next 30 hours (same rule as the engine's alert).
+function funPick(placed) {
+  const until = Date.now() + 30 * 36e5;
+  const xs = data.today.filter(r => (r.tier === "LEAN" || r.tier === "PICK") && new Date(r.start_time).getTime() < until
+    && r.sportsbet_price >= 1.5 && r.sportsbet_price <= 3.5 && r.probability > 0);
+  if (xs.some(placed)) return null;
+  return xs.sort((a, b) => (b.ev - a.ev) || (b.probability - a.probability))[0] || null;
+}
+
 function renderToday() {
   const placed = r => data.betOf[r.rec_id];
   const good = data.today.filter(r => r.tier === "GOOD_VALUE" && !placed(r));
@@ -541,8 +551,15 @@ function renderToday() {
   h += renderBonus(placed);
   h += `<details><summary>Paper picks: ${lean.length} close call, ${pick.length} below fair (tracked, no money)</summary>
     <div class="muted" style="margin:8px 0">Close call: about fair, roughly break-even. Below fair: the bookie has the edge, loses slowly over time. Neither gets a stake.</div>${[...lean, ...pick].map(r => recCard(r, true)).join("")}</details>`;
-  // Power Ball: its own "fun bet" section at the end, kept apart from the value picks and the edge record.
+  // Fun bets: their own section at the end, kept apart from the value picks and the edge record.
   let fun = "";
+  const fp = funPick(placed);
+  if (fp) { const [fb, fpr] = recPrices(fp)[0] || [recBook(fp), fp.sportsbet_price];
+    fun += `<div class="card pb"><div class="row"><div style="min-width:0"><div class="sel">${ico(fp.competition)}${esc(fp.selection)}${esc(lineTxt(fp))}</div>
+      <div class="game">${esc(fp.competition)} · ${esc(fp.home_team)} v ${esc(fp.away_team)} · ${esc(when(fp.start_time))}</div></div><span class="tag POWERBALL">FUN PICK</span></div>
+      <div class="nums"><div><span>${esc(bookName(fb))}</span> <b>${odds(fpr)}</b></div><div><span>Win chance</span> <b>${Math.round(fp.probability * 100)}%</b></div><div><span>Suggested</span> <b>$3 or less</b></div></div>
+      <div class="muted" style="margin-top:6px">The closest-to-fair bet today at a price of 1.50 to 3.50. ${fp.ev >= 0 ? "About break-even." : `It loses about ${Math.round(-fp.ev * 100)}c per $1 on average.`}</div>
+      <button class="ghost" style="width:100%;margin-top:12px" data-fun="${fp.rec_id}">I placed the fun pick</button></div>`; }
   if (data.pb.length && data.pb.some(placed)) {
     fun += `<div class="card muted">Placed. Today's Power Ball is under My bets.</div>`;
   } else if (data.pb.length) {
@@ -555,7 +572,7 @@ function renderToday() {
       <div class="muted">Place it at ${esc(bookName(data.pb[0].book))}, all legs in one multi. It may price the multi a little differently: use the price it shows.</div>
       <button class="primary" id="placepb">I placed the Power Ball</button></div>`;
   }
-  if (fun) h += `<h2>Fun bet</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Just for fun: a long-shot multi that loses on average. It isn't a value pick and isn't counted in the system's record.</div>` + fun;
+  if (fun) h += `<h2>Fun bets</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Just for fun, about 20% of your betting: small stakes, and they lose a little on average. They aren't value picks.</div>` + fun;
   h += `<button class="ghost" style="width:100%;margin-top:14px" id="other">Log another bet</button>`;
   if (!(data.bonusHeld || []).length) h += `<button class="ghost" style="width:100%;margin-top:8px" id="addbonus">Got a bonus bet? Add it</button>`;
   return h;
@@ -927,7 +944,7 @@ function placeSheet(id, opt = {}) {
       <div id="legbox" style="max-height:260px;overflow:auto;margin-top:8px"></div><div class="muted" id="multinfo" style="margin-top:6px"></div></div>` : ""}
     ${data.accts.length > 1 ? `<label>Account</label><select id="pa">${data.accts.map(a => `<option value="${a.account}"${a.account === acct ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>` : ""}
     <label>Odds you got</label><input id="pp" inputmode="decimal" value="${esc(price)}">
-    <label>Stake ($)</label><input id="ps" inputmode="decimal" value="${esc(opt.bonus ? "" : stake)}"><div class="muted" id="pnudge" style="margin-top:6px"></div>
+    <label>Stake ($)</label><input id="ps" inputmode="decimal" value="${esc(opt.bonus ? "" : opt.stake ? Number(opt.stake).toFixed(2) : stake)}"><div class="muted" id="pnudge" style="margin-top:6px"></div>
     <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="pbonus" style="width:auto;margin:0"${opt.bonus ? " checked" : ""}> Bonus bet (bookie credit, not your cash)</label>
     <div id="pbwrap"></div>
     <button class="primary" id="pgo">Save bet</button><button class="ghost" style="width:100%;margin-top:8px" id="pno">Cancel</button><div class="err" id="perr"></div>`);
@@ -1126,7 +1143,7 @@ function settingsSheet() {
     <div class="muted">${perm === "granted" ? "Alerts are on for this phone." : perm === "denied" ? "Alerts are blocked. Turn them on in iPhone Settings › Notifications › Sports Edge." : "Alerts aren't on for this phone yet."}</div>
     <button class="ghost small" style="margin:8px 0 4px" id="alerts">${perm === "granted" ? "Set up this phone again" : alertLabel()}</button>
     ${sw("alert_good_value", "Good value picks", "As soon as one is found")}
-    ${sw("alert_powerball", "Daily Power Ball")}
+    ${sw("alert_powerball", "Fun bets", "Daily Power Ball and fun pick")}
     ${sw("alert_settled", "Bet results", "When a bet wins or loses")}
     ${isAdmin ? sw("alert_health", "Failed updates (admin)", "If a daily update doesn't finish") : ""}
     <div class="sh">Stake size</div>
@@ -1243,7 +1260,7 @@ const INTRO_ART = [
     <text x="150" y="112" text-anchor="middle" fill="#8fa1bd" font-size="12">a small slice of your balance</text></svg>`];
 const INTRO = [
   ["Bet only when the price is wrong", "Bookmakers build a margin into every price. Sports Edge works out what each bet is really worth from the sharpest markets, then flags the rare times your bookie pays more than that. Most days that's only a few bets, and some days none."],
-  ["True chance, not hunches", "Every pick shows its true chance of winning (the ring) and the fair price. Good value means your bookie pays at least 4% more than fair, judged against the sharpest bookmakers only. That's a small edge. It only shows over hundreds of bets, and plenty of good bets still lose."],
+  ["True chance, not hunches", "Every pick shows its true chance of winning (the ring) and the fair price. Good value means your bookie pays at least 3% more than fair, judged against the sharpest bookmakers only. That's a small edge. It only shows over hundreds of bets, and plenty of good bets still lose."],
   ["Small stakes, firm limits", "Stakes are a small slice of your balance: on the Standard setting, never more than 10% on one bet. Set a monthly loss limit and a break if you need one, in Settings. Only bet what you can afford to lose. Gambling Help Online: 1800 858 858."],
 ];
 function introSheet(i) {
@@ -1263,7 +1280,7 @@ function aboutSheet() {
     <div class="muted" style="line-height:1.55;margin-top:8px">
     <p><b>The goal:</b> grow your balance slowly by only betting when your bookie pays more than a bet is really worth.</p>
     <p><b>Fair price:</b> several times a day the engine compares your bookies' prices with sharp bookmakers like Pinnacle and Betfair, removes their margin, and works out each bet's real chance of winning.</p>
-    <p><b>Good Value:</b> your bookie pays at least 4% more than fair, and the sharp bookmakers agree on the fair price. These are the only bets with a suggested stake, sized to your balance and capped so one loss never hurts much.</p>
+    <p><b>Good Value:</b> your bookie pays at least 3% more than fair, and the sharp bookmakers agree on the fair price. These are the only bets with a suggested stake, sized to your balance and capped so one loss never hurts much.</p>
     <p><b>Close call / Below fair:</b> paper picks. They're tracked at $1 so the model learns, but no money is suggested.</p>
     <p><b>Power Ball:</b> one fun 5 to 6 leg multi a day for a small stake. It loses on average and wins about 1 in 25.</p>
     <p><b>Player points:</b> an NBA model built from minutes played and scoring rates, checked at 10 AM after the injury news.</p>
