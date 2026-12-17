@@ -236,6 +236,7 @@ function render() {
     requestAnimationFrame(step); }
   requestAnimationFrame(() => app.querySelectorAll(".ring circle.fg").forEach(c => c.style.strokeDashoffset = c.dataset.off));
   app.querySelectorAll("[data-sport]").forEach(b => b.onclick = () => { sport = b.dataset.sport; render(); });
+  const mb = $("#minibal"); if (mb) mb.textContent = big && big.dataset.count !== "" ? money(Number(big.dataset.count)) : "";
   onScroll();
   app.querySelectorAll("[data-place]").forEach(b => b.onclick = () => placeSheet(b.dataset.place));
   app.querySelectorAll("[data-bonus]").forEach(b => b.onclick = () => placeSheet(b.dataset.bonus, { bonus: true, book: b.dataset.book }));
@@ -841,7 +842,18 @@ function celebrate(results) {
   setTimeout(() => toast(`${fresh.length > 1 ? fresh.length + " bets" : betTitle(fresh[0])} won: +${money(fresh.reduce((a, r) => a + Number(r.profit), 0))}`), 400);
 }
 // Header shrinks once you scroll.
-function onScroll() { const t = $("#top"); if (t) t.classList.toggle("compact", window.scrollY > 40); }
+// The header stays in the page; a slim fixed bar slides in once it has scrolled away.
+// Nothing changes size while scrolling, which is what made the page flicker on iPhone.
+let miniOn = false, ticking = false;
+function onScroll() {
+  if (ticking) return; ticking = true;
+  requestAnimationFrame(() => { ticking = false;
+    const t = $("#top"), m = $("#mini"); if (!t || !m) return;
+    const edge = t.offsetHeight - 20, y = window.scrollY;
+    const want = miniOn ? y > edge - 30 : y > edge;   // a little slack so it doesn't toggle back and forth
+    if (want !== miniOn) { miniOn = want; m.classList.toggle("show", want); m.setAttribute("aria-hidden", String(!want)); }
+  });
+}
 window.addEventListener("scroll", onScroll, { passive: true });
 // Pull down from the top to refresh.
 (() => { let y0 = null, pulled = 0; const ptr = $("#ptr");
