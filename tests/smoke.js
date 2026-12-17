@@ -13,10 +13,10 @@ const espnSum = {boxscore:{players:[{statistics:[{keys:["minutes","points"],athl
 const types = { '.js':'application/javascript', '.html':'text/html', '.png':'image/png', '.webmanifest':'application/manifest+json' };
 // What each tab must show with the fake data
 const expect = {
-  Today: ['Sydney Kings', 'Power Ball'],
+  Today: ['Sydney Kings', 'Power Ball', 'Price checked 3 hours ago'],
   'My bets': ['Melbourne United'],
-  Record: ['Our own models', 'Ready to go live', 'Testing phase'],
   Results: ['Profit over time', 'Winnings and losses'],
+  Admin: ['Whole system', 'Our own models', 'Ready to go live', 'Beating the sharp closing price', 'Testing phase'],
 };
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL ' + m); };
@@ -27,10 +27,10 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     p.on('pageerror', e => errs.push(e.message));
     p.on('console', m => m.type() === 'error' && errs.push(m.text()));
     await p.addInitScript(() => { localStorage.setItem('seenWins', '["zzz"]'); if (!sessionStorage.getItem('introTest')) { sessionStorage.setItem('introTest', '1'); localStorage.removeItem('introSeen'); } });
-    await p.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: stub }));
-    await p.route('https://site.api.espn.com/**', r => r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
+    await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: stub }));
+    await c.route('https://site.api.espn.com/**', r => r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
       body: JSON.stringify(r.request().url().includes('summary') ? espnSum : espnSB) }));
-    await p.route('http://app.test/**', r => {
+    await c.route('http://app.test/**', r => {
       const rel = new URL(r.request().url()).pathname.replace(/^\/$/, '/index.html');
       const f = path.join(root, rel);
       if (!f.startsWith(root) || !fs.existsSync(f)) return r.fulfill({ status: 404 });
@@ -52,6 +52,13 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
         if (!(await p.locator('.why').first().innerText()).toLowerCase().includes('fair price')) fail(`${name} why this pick: no reasons`); }
       await p.screenshot({ path: path.join(out, `${name}_${tab.replace(' ', '')}.png`), fullPage: true });
     }
+    // A signed-in user who isn't the owner: no Admin tab.
+    { const p2 = await c.newPage();
+      await p2.addInitScript(() => { globalThis.__OWNER = false; localStorage.setItem('introSeen', '1'); });
+      await p2.goto('http://app.test/'); await p2.waitForTimeout(1500);
+      if (await p2.locator('nav >> text=Admin').isVisible()) fail(`${name} non-owner: Admin tab shown`);
+      if (!(await p2.locator('nav >> text=Results').isVisible())) fail(`${name} non-owner: nav missing`);
+      await p2.close(); }
     // Settings: open, flip a switch, change stake style, hide a sport, start a break.
     await p.click('#settings'); await p.waitForTimeout(400);
     let st = (await p.locator('#sheet').innerText()).toLowerCase();
