@@ -126,16 +126,17 @@ async function load() {
     sb.from("v_scoreboard_comp").select("*"),
     sb.from("v_rec_record").select("*").order("start_time", { ascending: false }).limit(1500),
     sb.from("v_open_legs").select("*").order("start_time"),
+    sb.from("v_shadow").select("*").limit(3000),
   ]);
   const err = q.find(r => r.error);
   if (err) { app.innerHTML = `<div class="empty">Couldn't load: ${esc(err.error.message)}</div>`; return; }
-  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow] = q.map(r => r.data);
   const acctOf = {}, bonusOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; bonusOf[a.bet_id] = !!a.bonus; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
   legs.forEach(l => { betOf[l.rec_id] = l.bet_id; });
   const latestPb = pb.length ? pb.filter(r => r.run_id === (run && run.run_id)) : [];
-  full = { bank, run, today, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [] };
+  full = { bank, run, today, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [] };
   celebrate(results);
   refreshLive();
   render();
@@ -282,6 +283,7 @@ function recCard(r, withButton) {
       <span class="badge ${r.ev >= 0 ? "up" : "down"}" style="margin-left:auto">${pct(r.ev)}</span></div>
     <div class="row" style="margin-top:10px;align-items:center"><div class="books" style="margin-top:0">${(prices.length ? prices : [[bb, bp]]).map(([b, p], i) =>
       `<span class="book${i === 0 && prices.length > 1 ? " best" : ""}"><i style="background:${bookCol(b)}"></i>${esc(bookName(b))} <b>${odds(p)}</b></span>`).join("")}</div>${tipIn(r.start_time)}</div>
+    ${r.inputs && r.inputs.p_model != null ? `<div class="muted" style="margin-top:8px;font-size:13px">Our ${esc(r.competition)} model (testing) gives it ${Math.round(r.inputs.p_model * 100)}%, against the market's ${Math.round(r.probability * 100)}%.</div>` : ""}
     ${r.tier === "GOOD_VALUE" ? stakeAdvice(r) : ""}
     ${r.tier === "WATCH" ? `<div class="muted" style="margin-top:8px">${esc(bookName(recBook(r)))} looks far above every other bookmaker. Usually a data error: check the price in its app first.</div>` : ""}
     ${withButton ? `<button class="${r.tier === "GOOD_VALUE" ? "primary" : "ghost"}" style="width:100%;margin-top:12px" data-place="${r.rec_id}">I placed this bet</button>` : ""}</div>`;
@@ -387,6 +389,17 @@ function inPeriod(t, per = period) {
 }
 
 let rtier = "all";
+// NBL and EPL models run in the background: compare their chances with the market's on settled games.
+function shadowCard() {
+  const xs = data.shadow.filter(r => inPeriod(r.start_time) && (sport === "all" || r.competition === sport));
+  const rows = ["NBL", "EPL"].map(c => { const x = xs.filter(r => r.competition === c);
+    const br = k => x.length ? x.reduce((a, r) => a + Math.pow(Number(r[k]) - (r.result === "won" ? 1 : 0), 2), 0) / x.length : null;
+    return { c, n: x.length, m: br("probability"), o: br("p_model") }; });
+  return `<table><tr><th>Model</th><th>Games</th><th>Market error</th><th>Ours</th><th></th></tr>${rows.map(r =>
+    `<tr><td>${ICON[r.c]} ${r.c === "NBL" ? "NBL team ratings" : "EPL goals"}</td><td>${r.n}</td><td>${r.m == null ? "-" : r.m.toFixed(3)}</td><td>${r.o == null ? "-" : r.o.toFixed(3)}</td>
+     <td class="muted">${r.n < 50 ? "Testing" : r.o < r.m - 0.002 ? '<span class="won">Beating market</span>' : r.o > r.m + 0.002 ? '<span class="lost">Behind</span>' : "Level"}</td></tr>`).join("")}</table>
+    <div class="muted" style="margin-top:8px;font-size:13px">These models make their own forecasts but don't affect picks yet. Lower error is better. Once one has 50+ games and beats the market's error, it can start counting, small at first.</div>`;
+}
 // Picks grouped by the chance we gave them: what we said vs what happened.
 function calibration(xs) {
   if (xs.length < 10) return `<div class="empty">Needs 10 settled picks (has ${xs.length}). It shows whether picks we rate at 60% really win about 60% of the time.</div>`;
@@ -416,6 +429,7 @@ function renderRecord() {
       <div><span>Settled</span> <b>${rs.length}</b></div><div><span>Won</span> <b>${won}</b></div><div><span>Expected</span> <b>${exp.toFixed(1)}</b></div>
       <div><span>$1 on each</span> <b class="${pl >= 0 ? "won" : "lost"}">${pl >= 0 ? "+" : ""}${money(pl)}</b></div><div><span>ROI</span> <b>${rs.length ? pct(pl / rs.length) : "-"}</b></div></div>
       <div class="muted" style="margin-top:8px">Whether you bet them or not. "Expected" is how many our chances said should win. Winning more than expected means the model is underrating; fewer means it's too confident.</div></div>`;
+  h += `<h2>Our own models (testing)</h2><div class="card">${shadowCard()}</div>`;
   h += `<h2>Is the model honest?</h2><div class="card">${calibration(decided)}</div>`;
   // What's working: by label and market.
   const groups = {};
