@@ -508,6 +508,14 @@ function seg(attr, list, cur, top) {
   return `<div class="segc" style="margin-top:${top}px">${list.map(([v, t]) =>
     `<button class="${v === cur ? "on" : ""}" ${attr}="${esc(v)}">${esc(t)}</button>`).join("")}</div>`;
 }
+// Admin: odds credits and the engine's last run.
+function systemCard() {
+  const c = full.credits, H = full.health || {}, lr = H.last_run, d = new Date();
+  const days = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate() + 1;
+  return `<div class="card"><div class="row"><b>System</b><span class="muted" style="font-size:13px">Free odds plan</span></div>
+    <div class="setrow"><div><div>Odds credits left this month</div><div class="game">500 a month, resets on the 1st. ${c ? `About ${Math.max(0, Math.floor((c.remaining - 30) / days))} a day available for the rest of the month.` : "The count shows after the next scan that checks prices."}</div></div><b>${c ? c.remaining : "-"}</b></div>
+    <div class="setrow"><div><div>Last engine run</div><div class="game">${lr ? `${esc(lr.job)} · ${esc(when(lr.finished_at))}` : "No runs recorded yet"}</div></div><b class="${!lr ? "" : lr.status === "success" ? "won" : "lost"}">${!lr ? "-" : lr.status === "success" ? "OK" : "Failed"}</b></div></div>`;
+}
 // Go-live gate: the tests the record must pass before the live record starts (the owner decides the day).
 // The main test is closing-line value against Pinnacle's no-margin closing price, with 95% confidence.
 function goLive() {
@@ -548,7 +556,7 @@ function renderRecord() {
   const won = decided.filter(r => r.result === "won").length;
   const exp = decided.reduce((a, r) => a + Number(r.probability || 0), 0);
   const pl = rs.reduce((a, r) => a + Number(r.flat_pl || 0), 0);
-  let h = `<div class="admintitle"><span class="tag ADMIN">ADMIN</span> Whole system, only you can see this</div>` + goLive() + `
+  let h = `<div class="admintitle"><span class="tag ADMIN">ADMIN</span> Whole system, only you can see this</div>` + goLive() + systemCard() + `
     ${seg("data-period", opts, period, 16)}
     ${seg("data-rtier", [["all", "All"], ["GOOD_VALUE", "Good value"], ["LEAN", "Close call"], ["PICK", "Below fair"]], rtier, 8)}
     <h2>Every pick's result</h2><div class="card"><div class="nums" style="margin-top:0">
@@ -888,7 +896,7 @@ function settingsSheet() {
     ${sw("alert_good_value", "Good value picks", "As soon as one is found")}
     ${sw("alert_powerball", "Daily Power Ball")}
     ${sw("alert_settled", "Bet results", "When a bet wins or loses")}
-    ${sw("alert_health", "Failed updates", "If a daily update doesn't finish")}
+    ${isAdmin ? sw("alert_health", "Failed updates (admin)", "If a daily update doesn't finish") : ""}
     <div class="sh">Stake size</div>
     <div class="seg">${[["aggressive", "Aggressive"], ["standard", "Standard"], ["cautious", "Cautious"]].map(([v, t]) => `<button class="${(P.stake_style in STYLES ? P.stake_style : "standard") === v ? "primary" : "ghost"} small" data-style="${v}">${t}</button>`).join("")}</div>
     <div class="muted" style="margin-top:6px">${{ aggressive: "Full quarter-Kelly stake, up to 20% of your balance on one bet. Only once the record shows a real edge.",
@@ -897,9 +905,7 @@ function settingsSheet() {
     <div class="sh">Sports shown</div>
     <div class="seg wrap">${sports.map(x => `<button class="${hid.includes(x) ? "ghost" : "primary"} small" data-hide="${esc(x)}">${ICON[x] || "🎯"} ${esc(x)}</button>`).join("")}</div>
     <div class="muted" style="margin-top:6px">Hidden sports drop out of picks, the Power Ball and alerts. Your past bets stay.</div>
-    ${full.credits ? (() => { const c = full.credits, d = new Date(), days = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate() + 1;
-      return `<div class="sh">Market scanning</div><div class="setrow"><div><div>Odds credits left this month</div><div class="game">Free plan: 500 a month, resets on the 1st. About ${Math.max(0, Math.floor((c.remaining - 30) / days))} a day available for the rest of the month.</div></div><b>${c.remaining}</b></div>`; })()
-      : `<div class="sh">Market scanning</div><div class="setrow"><div><div>Odds credits left this month</div><div class="game">Free plan: 500 a month, resets on the 1st. The count shows after the next scan that checks prices.</div></div><b>-</b></div>`}
+
     <div class="sh">Safer betting</div>
     <div class="setrow"><div><div>This month</div><div class="game">${monthRs.length} bet${monthRs.length === 1 ? "" : "s"} settled</div></div><b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></div>
     <div class="setrow"><div><div>Monthly loss limit</div><div class="game">${data.limit && data.limit.limit_amount != null ? money(data.limit.limit_amount) : "Not set"}</div></div><button class="ghost small" style="width:auto;margin:0" id="slimit">Change</button></div>

@@ -16,7 +16,7 @@ const expect = {
   Today: ['Sydney Kings', 'Power Ball', 'Price checked 3 hours ago'],
   'My bets': ['Melbourne United'],
   Results: ['Profit over time', 'Winnings and losses'],
-  Admin: ['Whole system', 'Our own models', 'Ready to go live', 'Beating the sharp closing price', 'Testing phase'],
+  Admin: ['Whole system', 'Odds credits left', 'Last engine run', 'Our own models', 'Ready to go live', 'Beating the sharp closing price', 'Testing phase'],
 };
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL ' + m); };
@@ -74,7 +74,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     // Settings: open, flip a switch, change stake style, hide a sport, start a break.
     await p.click('#settings'); await p.waitForTimeout(400);
     let st = (await p.locator('#sheet').innerText()).toLowerCase();
-    for (const want of ['phone alerts', 'stake size', 'sports shown', 'odds credits left', 'safer betting', 'betstop', '1800 858 858'])
+    for (const want of ['phone alerts', 'stake size', 'sports shown', 'safer betting', 'betstop', '1800 858 858'])
       if (!st.includes(want)) fail(`${name} settings: "${want}" not shown`);
     await p.screenshot({ path: path.join(out, `${name}_Settings.png`) });
     await p.click('#sheet [data-pref="alert_powerball"]'); await p.waitForTimeout(300);
