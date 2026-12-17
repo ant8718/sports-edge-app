@@ -473,7 +473,7 @@ function renderRecord() {
   const won = decided.filter(r => r.result === "won").length;
   const exp = decided.reduce((a, r) => a + Number(r.probability || 0), 0);
   const pl = rs.reduce((a, r) => a + Number(r.flat_pl || 0), 0);
-  let h = `<div class="card pubcard"><div><b>Public track record</b><div class="game">Every pick, published before the game, results included. Anyone can check it, no login.</div></div>
+  let h = `<div class="card pubcard"><div><b>Public track record</b><div class="game">Every pick, published before the game, results included. Members only for now: anyone you share it with must be signed in.</div></div>
     <div class="seg" style="margin-top:10px"><a class="ghost small btnlink" href="record.html" target="_blank">Open</a><button class="primary small" id="sharerec">Share link</button></div></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:16px">${opts.map(o => chip("data-period", o[0], period, o[1])).join("")}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${[["all", "All picks"], ["GOOD_VALUE", "Good value"], ["LEAN", "Close call"], ["PICK", "Below fair"]].map(o => chip("data-rtier", o[0], rtier, o[1])).join("")}</div>
@@ -902,7 +902,7 @@ function aboutSheet() {
     <p><b>Your limits:</b> the monthly loss limit stops suggestions once it's reached. Quiet days with no bet are normal. That's the system working.</p>
     <p>${HELP}</p></div>
     <button class="ghost" style="width:100%;margin-top:8px" id="abintro">Show the 3-step intro</button>
-    <a class="ghost" style="display:block;text-align:center;width:100%;margin-top:8px;padding:12px;border-radius:12px;text-decoration:none" href="record.html" target="_blank">Public track record ›</a>
+    <a class="ghost" style="display:block;text-align:center;width:100%;margin-top:8px;padding:12px;border-radius:12px;text-decoration:none" href="record.html" target="_blank">Track record ›</a>
     <button class="ghost" style="width:100%;margin-top:8px" id="abno">Close</button>`);
   $("#abno").onclick = closeSheet;
   $("#abintro").onclick = () => introSheet(0);

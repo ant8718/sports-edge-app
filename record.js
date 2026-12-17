@@ -2,7 +2,8 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 
-const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } });
+// Uses the app's sign-in, so only signed-in users can see the record (the views refuse anonymous visitors).
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 const TZ = "Australia/Sydney";
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -107,7 +108,7 @@ function render() {
     sb.from("v_public_record").select("*").order("start_time", { ascending: false }).limit(5000),
     sb.from("v_public_powerball").select("*").order("published_at", { ascending: false }).limit(500),
   ]);
-  if (r.error) { $("#m").innerHTML = `<h1>Sports Edge track record</h1><div class="empty">The record couldn't load. Try again shortly.</div>`; return; }
+  if (r.error) { $("#m").innerHTML = `<h1>Sports Edge track record</h1><div class="empty">The track record is for members. Sign in to the app first, then open this page again.</div><a class="btn" href="./">Open the app</a>`; return; }
   rows = r.data || []; pbs = (p.data || []);
   render();
 })();
