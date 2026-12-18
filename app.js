@@ -610,6 +610,9 @@ function render() {
   app.querySelectorAll("[data-bonusmulti]").forEach(b => { const ids = b.dataset.bonusmulti.split(",");
     b.onclick = () => placeSheet(ids[0], { bonus: true, book: b.dataset.book, legs: ids.slice(1) }); });
   const sbt = $("#seebets"); if (sbt) sbt.onclick = () => goTab("bets");
+  const sl = $("#slides"); if (sl) { const dots = [...app.querySelectorAll("#sdots i")];
+    sl.onscroll = () => { const i = Math.round(sl.scrollLeft / sl.clientWidth); dots.forEach((d, j) => d.classList.toggle("on", j === i)); };
+    dots.forEach((d, j) => d.onclick = () => sl.scrollTo({ left: j * sl.clientWidth, behavior: "smooth" })); }
   const other = $("#other"); if (other) other.onclick = () => pickSheet();
   ["mkmulti", "mkmulti2"].forEach(id => { const b = $("#" + id); if (b) b.onclick = () => pickSheet({ multi: true }); });
   app.querySelectorAll("[data-bal]").forEach(b => b.onclick = () => balanceSheet(b.dataset.bal));
@@ -1987,10 +1990,28 @@ const untilTxt = t => { const ms = new Date(t) - Date.now(); if (ms <= 0) return
 function doneCard(placed) {
   const xs = data.today.filter(r => r.tier === "GOOD_VALUE" && placed(r)).sort((a, b) => new Date(a.start_time) - new Date(b.start_time));
   const seen = new Set(), rows = xs.filter(r => { const k = sideKey(r); if (seen.has(k)) return false; seen.add(k); return true; });
-  return `<div class="card done"><div class="row" style="align-items:center;gap:12px"><div class="okc"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7"/></svg></div>
+  // Slide 1: today's placed picks. Slide 2: this week. Slide 3: what's riding. Slide 4: the month and loss limit.
+  const s1 = `<div class="row" style="align-items:center;gap:12px"><div class="okc"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7"/></svg></div>
     <div style="flex:1;min-width:0"><div class="sel">All good value bets placed</div><div class="game">${rows.length} today · they're in My bets</div></div></div>
     ${rows.map(r => `<div class="setrow"><div style="min-width:0"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.home_team)} v ${esc(r.away_team)}</div></div><span class="wpill${new Date(r.start_time) <= new Date() ? " live" : ""}">${esc(untilTxt(r.start_time))}</span></div>`).join("")}
-    <div class="game" style="margin-top:10px">Next price scan about ${esc(nextScan())}. Any new good value shows here and on your phone.</div>
+    <div class="game" style="margin-top:10px">Next price scan about ${esc(nextScan())}. Any new good value shows here and on your phone.</div>`;
+  const wk = (data.results || []).filter(b => Date.now() - new Date(b.settled_at) < 7 * 864e5);
+  const won = wk.filter(b => b.result === "won").length, lost = wk.filter(b => b.result === "lost").length, wpl = wk.reduce((t, b) => t + Number(b.profit || 0), 0);
+  const s2 = `<div class="sel">Last 7 days</div><div class="big2 ${wpl >= 0 ? "won" : "lost"}">${wpl >= 0 ? "+" : ""}${money(wpl)}</div>
+    <div class="game">${wk.length ? `${won} won · ${lost} lost${wk.length - won - lost ? ` · ${wk.length - won - lost} other` : ""} from ${wk.length} settled bet${wk.length === 1 ? "" : "s"}` : "No bets settled in the last 7 days."}</div>
+    <div class="game" style="margin-top:8px">A few days says little: value shows over 100+ bets.</div>`;
+  const op = data.open || [], cash = op.filter(b => !data.bonusOf[b.bet_id]);
+  const stakeIn = cash.reduce((t, b) => t + Number(b.stake || 0), 0);
+  const back = op.reduce((t, b) => t + (data.bonusOf[b.bet_id] ? Number(b.stake) * (Number(b.price) - 1) : Number(b.stake) * Number(b.price)), 0);
+  const s3 = `<div class="sel">Riding now</div><div class="big2">${money(stakeIn)}</div>
+    <div class="game">${op.length} open bet${op.length === 1 ? "" : "s"}${op.length - cash.length ? ` (${op.length - cash.length} on bonus)` : ""}. If every one wins: ${money(back)} back.</div>
+    <div class="game" style="margin-top:8px">Live scores show on each bet in My bets.</div>`;
+  const L = data.limit, lim = L && L.limit_amount != null ? Number(L.limit_amount) : null, used = L ? Number(L.used || 0) : 0, mpl = L ? Number(L.month_pl || 0) : 0;
+  const s4 = `<div class="sel">This month</div><div class="big2 ${mpl >= 0 ? "won" : "lost"}">${mpl >= 0 ? "+" : ""}${money(mpl)}</div>
+    ${lim != null ? `<div class="lbar"><i style="width:${Math.min(100, used / lim * 100)}%"></i></div><div class="game">Loss limit: ${money(Math.max(0, lim - used))} of ${money(lim)} left. Stakes never go over what's left.</div>` : `<div class="game">No loss limit set. You can set one in My account.</div>`}`;
+  const slides = [s1, s2, s3, s4];
+  return `<div class="card done"><div class="slides" id="slides">${slides.map(x => `<div class="slide">${x}</div>`).join("")}</div>
+    <div class="dots" id="sdots">${slides.map((_, i) => `<i${i ? "" : ' class="on"'}></i>`).join("")}</div>
     <button class="ghost" style="width:100%;margin-top:10px" id="seebets">See my bets</button></div>`;
 }
 const RADAR = `<svg viewBox="0 0 120 120" class="radar" aria-hidden="true"><defs><linearGradient id="rsw" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#34d399" stop-opacity="0"/><stop offset="1" stop-color="#34d399" stop-opacity=".45"/></linearGradient></defs>

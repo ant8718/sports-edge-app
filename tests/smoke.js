@@ -161,7 +161,11 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (await p.locator('main .card.pc.hot[data-rec="' + gvId + '"]').count()) fail(`${name} save: placed card still on Today`);
       if (await p.locator('#sheetbg').isVisible()) fail(`${name} save: sheet still open`);
       if (!(await p.locator('main .card.pc.hot').count())) { if (!(await p.locator('main .card.done').count())) fail(`${name} save: no done card`);
-        else { await p.locator('main .card.done').evaluate(e => e.scrollIntoView({ block: 'start' })); await p.evaluate(() => document.getElementById('app').scrollBy(0, -60)); await p.waitForTimeout(300); await p.screenshot({ path: path.join(out, `${name}_Done.png`) }); } }
+        else { await p.locator('main .card.done').evaluate(e => e.scrollIntoView({ block: 'start' })); await p.evaluate(() => document.getElementById('app').scrollBy(0, -60)); await p.waitForTimeout(300); await p.screenshot({ path: path.join(out, `${name}_Done.png`) });
+          if ((await p.locator('#sdots i').count()) !== 4) fail(`${name} done card: not 4 slides`);
+          await p.locator('#sdots i').nth(2).click(); await p.waitForTimeout(700);
+          if (!(await p.locator('#sdots i').nth(2).getAttribute('class') || '').includes('on')) fail(`${name} done card: dot didn't move`);
+          await p.screenshot({ path: path.join(out, `${name}_Done3.png`) }); } }
       await p.evaluate(() => localStorage.removeItem('justPlaced')); await p.reload(); await p.waitForTimeout(1500); await p.click('details.funsec > summary'); await p.waitForTimeout(200); }
     // Challenge: "I placed it" opens the log sheet with the whole pot as the stake.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
