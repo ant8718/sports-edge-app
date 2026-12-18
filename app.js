@@ -187,6 +187,7 @@ if ("serviceWorker" in navigator) {
 }
 
 // Stake styles: [multiplier on the engine's quarter-Kelly stake, cap as a share of balance]. Same as the engine's config.
+let pendingAlert = location.hash.startsWith("#alert=") ? location.hash : null;   // a phone alert opened the app
 const MIN_STAKE = 0.5;   // the bookies' smallest bet
 const STYLES = { aggressive: [1, .20], standard: [.5, .10], cautious: [.25, .05] };
 const TABS = ["today", "bets", "results", "account", "record"];
@@ -278,22 +279,63 @@ const newAlerts = () => { const seen = localStorage.getItem("alertsSeen") || "";
 function alertsSheet() {
   const xs = (full && full.alerts) || [];
   if (xs.length) localStorage.setItem("alertsSeen", xs[0].sent_at);
-  // An alert's ref is the pick key (game|market|side|line), or a rec_id for older alerts.
-  const keyOf = r => `${r.event_id}|${r.market}|${r.selection}|${r.line == null ? "" : String(Number(r.line))}`;
-  const recFor = a => a.kind === "good_value" ? (data.today || []).find(r => String(r.rec_id) === String(a.ref) || keyOf(r) === a.ref) : null;
-  const inToday = a => !!recFor(a);
   openSheet(`<div class="row"><div class="sel">Alerts</div><button class="ghost small" style="width:auto;margin:0" id="alno">Done</button></div>
     <div class="muted" style="margin:4px 0 10px;font-size:13px">Every alert sent to your phone in the last 14 days.</div>
     ${xs.length ? xs.map(a => `<div class="setrow"><div style="min-width:0"><div>${esc(a.title)}</div><div class="game">${esc(a.body)}</div><div class="game">${esc(when(a.sent_at))}</div></div>
-      ${inToday(a) ? `<button class="ghost small" style="width:auto;margin:0" data-alrec="${esc(recFor(a).rec_id)}">Show</button>` : ""}</div>`).join("")
+      ${alertLive(a) ? `<button class="ghost small" style="width:auto;margin:0" data-alk="${esc(a.kind)}" data-alr="${esc(a.ref)}">Show</button>` : ""}</div>`).join("")
       : `<div class="empty">No alerts yet.</div>`}`);
   $("#alno").onclick = () => { closeSheet(); render(); };
-  $("#sheet").querySelectorAll("[data-alrec]").forEach(b => b.onclick = () => {
-    closeSheet(); sport = "all"; if (tab !== "today") $("#nav [data-tab=today]").click(); else render();
-    setTimeout(() => { const c = app.querySelector(`.card[data-rec="${b.dataset.alrec}"]`);
-      if (c) { c.classList.add("open"); c.scrollIntoView({ behavior: "smooth", block: "center" }); } }, 100);
-  });
+  $("#sheet").querySelectorAll("[data-alk]").forEach(b => b.onclick = () => { closeSheet(); goAlert({ kind: b.dataset.alk, ref: b.dataset.alr }); });
 }
+// Where an alert points, while it's still current. An alert's ref is the pick key (game|market|side|line), or a rec_id for older ones.
+const pickKeyOf = r => `${r.event_id}|${r.market}|${r.selection}|${r.line == null ? "" : String(Number(r.line))}`;
+const sideOf = k => String(k).split("|").slice(0, 3).join("|");
+function alertRec(a) {
+  const xs = data.today || [];
+  return xs.find(r => String(r.rec_id) === String(a.ref) || pickKeyOf(r) === a.ref)
+    || (String(a.ref).includes("|") ? xs.find(r => sideOf(pickKeyOf(r)) === sideOf(a.ref)) : null);
+}
+function alertLive(a) {
+  const k = a.kind;
+  if (k === "good_value") { const r = alertRec(a); return !!r && !data.betOf[r.rec_id]; }
+  if (k === "powerball") return data.pb.length > 0 && Date.now() - new Date(a.sent_at || 0).getTime() < 36 * 36e5;
+  if (k === "funpick") return !!funPick(r => data.betOf[r.rec_id]);
+  return k === "settled" || k === "quiet" || (k === "health" && isAdmin);
+}
+function goTab(t) { const b = $(`#nav [data-tab=${t}]`); sport = "all"; if (tab !== t && b) b.click(); else render(); }
+function goAlert(a) {
+  const k = a.kind;
+  const scrollTo = (sel, open) => setTimeout(() => { const c = typeof sel === "string" ? app.querySelector(sel) : sel();
+    if (c) { if (open) c.classList.add("open"); c.scrollIntoView({ behavior: "smooth", block: "center" }); } }, 120);
+  if (k === "good_value") {
+    const r = alertRec(a);
+    if (!r) return toast("That pick has gone: the price moved or the game started.");
+    if (data.betOf[r.rec_id]) { goTab("bets"); return toast("You've already placed this one. It's in My bets."); }
+    goTab("today");
+    return scrollTo(`.card[data-rec="${r.rec_id}"]`, true);
+  }
+  if (k === "powerball" || k === "funpick") {
+    funOpen = true; goTab("today");
+    return scrollTo(k === "powerball" ? () => { const b = $("#placepb"); return b && b.closest(".card"); }
+      : () => { const f = funPick(r => data.betOf[r.rec_id]); return f && app.querySelector(`details.funsec .card[data-rec="${f.rec_id}"]`); });
+  }
+  if (k === "settled") return goTab("results");
+  if (k === "health" && isAdmin) return goTab("record");
+  goTab("today");
+}
+// Tapping a phone alert opens the app at #alert=kind:ref (or sends it to the open app).
+function alertFromUrl(url) {
+  const m = String(url || "").match(/#alert=([^&]+)/); if (!m) return false;
+  const v = decodeURIComponent(m[1]), i = v.indexOf(":");
+  if (i < 0) return false;
+  history.replaceState(null, "", location.pathname + location.search);
+  goAlert({ kind: v.slice(0, i), ref: v.slice(i + 1) });
+  return true;
+}
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", async e => {
+  if (e.data && e.data.type === "alert") { if (full) { await load(); alertFromUrl(e.data.url); } else pendingAlert = e.data.url; }
+});
+
 // Coming back to the app (from a phone alert, or after a while): fetch fresh data, so picks from alerts are there.
 let lastLoad = 0;
 document.addEventListener("visibilitychange", () => {
@@ -372,6 +414,7 @@ async function load() {
   refreshLive();
   render();
   if (firstRun) introSheet(0);
+  else if (pendingAlert) { const u = pendingAlert; pendingAlert = null; alertFromUrl(u); }
 }
 
 function header() {

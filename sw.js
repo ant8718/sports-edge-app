@@ -1,5 +1,5 @@
 // Keeps the app shell available offline; data always comes fresh from the database.
-const CACHE = "edge-v75";
+const CACHE = "edge-v76";
 const SHELL = ["./", "index.html", "app.js", "config.js", "manifest.webmanifest", "icon-192.png", "record.html", "record.js"];
 self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); });
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks =>
@@ -19,7 +19,8 @@ self.addEventListener("push", e => {
 self.addEventListener("notificationclick", e => {
   e.notification.close();
   e.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then(ws => {
-    for (const w of ws) { if ("focus" in w) return w.focus(); }
-    return clients.openWindow(e.notification.data.url || "./");
+    const url = (e.notification.data && e.notification.data.url) || "./";
+    for (const w of ws) { if ("focus" in w) { w.postMessage({ type: "alert", url }); return w.focus(); } }
+    return clients.openWindow(url);
   }));
 });

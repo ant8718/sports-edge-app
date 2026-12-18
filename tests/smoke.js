@@ -191,7 +191,12 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       const al = await p.locator('#sheet').innerText();
       for (const w of ['Alerts', 'Good value bet', 'Bet settled: Won']) if (!al.includes(w)) fail(`${name} bell: "${w}" missing`);
       await p.click('#alno'); await p.waitForTimeout(300);
-      if (await p.locator('#bell i').count()) fail(`${name} bell: badge still there after opening`); }
+      if (await p.locator('#bell i').count()) fail(`${name} bell: badge still there after opening`);
+      await p.click('#bell'); await p.waitForTimeout(300);
+      const shows = await p.locator('#sheet [data-alk]').count();
+      if (shows < 2) fail(`${name} bell: only ${shows} Show buttons`);
+      await p.click('#sheet [data-alk="powerball"]'); await p.waitForTimeout(500);
+      if (!(await p.locator('details.funsec[open]').count())) fail(`${name} bell: Power Ball Show didn't open Fun and challenge`); }
     // Settings: open, flip a switch, change stake style, hide a sport, start a break.
     await p.click('#settings'); await p.waitForTimeout(400);
     let st = (await p.locator('#sheet').innerText()).toLowerCase();
