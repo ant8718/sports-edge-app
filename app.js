@@ -1028,11 +1028,11 @@ function placeSheet(id, opt = {}) {
   if (r) {
     const rank = { GOOD_VALUE: 0, LEAN: 1, PICK: 2, NO_BET: 3 };
     const want = new Set((opt.legs || []).map(String));
-    const others = (data.allLines || data.today).filter(x => x.rec_id !== r.rec_id && !data.betOf[x.rec_id] && x.tier !== "WATCH")
+    const others = (data.allLines || data.today).filter(x => x.rec_id !== r.rec_id && x.tier !== "WATCH")
       .sort((a, b) => (want.has(String(b.rec_id)) - want.has(String(a.rec_id))) || ((rank[a.tier] ?? 4) - (rank[b.tier] ?? 4)) || (b.ev - a.ev));
     $("#legbox").innerHTML = others.length ? others.map(x => `<label class="leg" data-q="${esc((x.selection + " " + x.home_team + " " + x.away_team + " " + x.competition).toLowerCase())}" style="display:flex;gap:10px;align-items:center;margin:0">
         <input type="checkbox" value="${x.rec_id}" style="width:auto;margin:0"><div style="flex:1">${esc(x.selection)}${esc(lineTxt(x))}
-        <div class="game">${esc(TIER[x.tier] || x.tier)} · ${esc(x.competition)} · ${esc(x.home_team)} v ${esc(x.away_team)}</div></div><b>${odds(priceAt(x, book()) || x.sportsbet_price)}</b></label>`).join("")
+        <div class="game">${data.betOf[x.rec_id] ? "In another bet · " : ""}${esc(TIER[x.tier] || x.tier)} · ${esc(x.competition)} · ${esc(x.home_team)} v ${esc(x.away_team)}</div></div><b>${odds(priceAt(x, book()) || x.sportsbet_price)}</b></label>`).join("")
       : `<div class="muted">No other picks today to add.</div>`;
     $("#legbox").onchange = refill;
     $("#legq").oninput = () => { const t = $("#legq").value.trim().toLowerCase();
