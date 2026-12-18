@@ -236,6 +236,11 @@
   /* compact pick cards: tap to open */
   .pc .more { display: none; } .pc.open .more { display: block; animation: fadeUp .2s ease both; }
   .pcfoot { margin-top: 10px; align-items: center; }
+  .pcfoot .age { font-size: 12px; color: var(--muted); margin-left: auto; margin-right: 12px; }
+  details.funsec { margin-top: 22px; } details.funsec > summary { list-style: none; display: flex; align-items: baseline; gap: 10px; padding: 0; }
+  details.funsec > summary::-webkit-details-marker { display: none; } details.funsec > summary h2 { margin: 0 0 8px; }
+  details.funsec > summary h2::after { content: " ▾"; } details.funsec[open] > summary h2::after { content: " ▴"; }
+  details.funsec > summary .muted { font-size: 12.5px; }
   .more-t { font-size: 13px; color: var(--muted); } .more-t::after { content: " ▾"; } .pc.open .more-t::after { content: " ▴"; }
   .pc { cursor: pointer; } .pc:active { transform: scale(.99); }
   /* iPhone-style translucency and hairlines */

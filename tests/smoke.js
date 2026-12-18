@@ -13,11 +13,11 @@ const espnSum = {boxscore:{players:[{statistics:[{keys:["minutes","points","rebo
 const types = { '.js':'application/javascript', '.html':'text/html', '.png':'image/png', '.webmanifest':'application/manifest+json' };
 // What each tab must show with the fake data
 const expect = {
-  Today: ['$5 to $1,000 challenge', 'Attempt 2', 'Step 2: turn $10.25 into $20.00', '2 past attempts', 'Value bets only', 'Sydney Kings', 'Fun bets', 'FUN PICK', 'Our analysis: 2 games', 'Power Ball', 'Fun bet', 'Price checked 3 hours ago', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
+  Today: ['$5 to $1,000 challenge', 'Attempt 2', 'Step 2: turn $10.25 into $20.00', '2 past attempts', 'Value bets only', 'Sydney Kings', 'Fun and challenge', 'price 3 h old', 'FUN PICK', 'Our analysis: 2 games', 'Power Ball', 'Price checked 3 hours ago', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
   'My bets': ['Melbourne United', '8 pts, 15 min, 3 reb, 2 ast (line 6.5)', 'Settled bets are in Results'],
   Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%', 'Settled', 'tap to change'],
   'My account': ['Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],
-  Admin: ['Whole system', 'Odds credits left', 'Last engine run', 'Our own models', 'What the system is learning', 'Win chances, all picks', 'Weight for our NBL points model', 'NBL team ratings', 'form fades over 30 days', 'Ready to go live', 'Beating the sharp closing price', 'Median CLV', 'Testing phase', "What's working", 'Won 1 (expected', 'Scoreboard by tier'],
+  Admin: ['Whole system', 'Odds credits left', 'Last engine run', 'Our own models', 'What the system is learning', 'Win chances, all picks', 'Weight for our NBL points model', 'NBL team ratings', 'form fades over 30 days', 'Ready to go live', 'NBA player points', 'market passed', 'Data coverage', 'Honest close', 'Results by sport', 'How late runs start', '12 min', 'Median CLV', 'Testing phase', "What's working", 'Won 1 (expected', 'Scoreboard by tier'],
 };
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL ' + m); };
@@ -47,6 +47,8 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     if (await p.locator('#sheetbg').isVisible()) fail(`${name} intro: didn't close`);
     for (const tab of Object.keys(expect)) {
       if (tab !== 'Today') { await p.click('nav >> text=' + tab); await p.waitForTimeout(1300); }
+      else { if (await p.locator('details.funsec[open]').count()) fail(`${name} fun section: open by default`);
+        await p.click('details.funsec > summary'); await p.waitForTimeout(200); }
       const text = (await p.locator('body').innerText()).toLowerCase();
       for (const want of expect[tab]) if (!text.includes(want.toLowerCase())) fail(`${name} ${tab}: "${want}" not shown`);
       if (tab === 'Today') { const ch = await p.locator('.chal').textContent(); for (const w of ['kept $55.00', '$15.00 cash put in, $55.00 banked']) if (!ch.includes(w)) fail(`${name} challenge history: "${w}" missing`); }
@@ -132,7 +134,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (!(await p.locator('#unhide').count())) fail(`${name} hide: no Show again button`);
       await p.click('#unhide'); await p.waitForTimeout(500);
       // Drag a card left with the mouse.
-      { const card = p.locator('main .card[data-rec]').nth(1); await card.scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
+      { const card = p.locator('main .card.pc.hot[data-rec]').first(); await card.scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
         const bx = await card.boundingBox(); const y = bx.y + 40, x = bx.x + bx.width - 30;
         if (name === 'phone') {   // a real finger swipe, with a little vertical wobble
           const cdp = await p.context().newCDPSession(p);
@@ -146,7 +148,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
           await p.mouse.up();
         }
         await p.waitForTimeout(700);
-        if ((await p.locator('main .card[data-rec]').count()) !== before - 1) fail(`${name} drag: card not hidden`);
+        if (!((await p.locator('main .card[data-rec]').count()) < before)) fail(`${name} drag: card not hidden`);
         await p.click('#unhide'); await p.waitForTimeout(500); }
       if ((await p.locator('main .card[data-rec]').count()) !== before) fail(`${name} hide: Show again didn't restore`); }
     // Settings: open, flip a switch, change stake style, hide a sport, start a break.

@@ -293,10 +293,11 @@ async function load() {
     Promise.resolve(sb.from("v_bonus_open").select("*")).then(r => r.error ? { data: [] } : r),
     Promise.resolve(sb.from("v_challenge").select("*")).then(r => r.error ? { data: null } : r),
     Promise.resolve(sb.from("v_learner").select("*")).then(r => r.error ? { data: [] } : r),
+    Promise.resolve(sb.from("v_coverage").select("*")).then(r => r.error ? { data: [] } : r),
   ]);
   const err = q.find(r => r.error);
   if (err) { app.innerHTML = `<div class="empty">Couldn't load: ${esc(err.error.message)}</div>`; return; }
-  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal, learner] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal, learner, coverage] = q.map(r => r.data);
   const acctOf = {}, bonusOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; bonusOf[a.bet_id] = !!a.bonus; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
@@ -325,7 +326,7 @@ async function load() {
   isAdmin = owner === true;
   $("#nav [data-tab=record]").hidden = !isAdmin;
   if (!isAdmin && tab === "record") tab = "today";
-  full = { learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [] };
+  full = { coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [] };
   const firstRun = !localStorage.getItem("introSeen");
   if (!firstRun) celebrate(results);   // no confetti over the intro
   refreshLive();
@@ -476,6 +477,7 @@ function render() {
   app.querySelectorAll("[data-fun]").forEach(b => b.onclick = () => placeSheet(b.dataset.fun, { stake: 3 }));
   app.querySelectorAll("[data-bonuspb]").forEach(b => b.onclick = () => placeSheet("pb", { bonus: true }));
   const an = app.querySelector("details.an"); if (an) an.ontoggle = () => { anOpen = an.open; };
+  const fs = app.querySelector("details.funsec"); if (fs) fs.ontoggle = () => { funOpen = fs.open; };
   const anm = $("#anmore"); if (anm) anm.onclick = () => { anShown += 10; anOpen = true; render(); };
   app.querySelectorAll("[data-bday]").forEach(b => b.onclick = () => { bday = b.dataset.bday; render(); });
   app.querySelectorAll("details.bonusd").forEach(d => d.ontoggle = () => { bopen[d.dataset.bk] = d.open;
@@ -553,6 +555,20 @@ function whyThis(r) {
   return `<details class="why"><summary>Why this pick</summary><ul>${out.map(x => `<li>${x}</li>`).join("")}</ul></details>`;
 }
 
+// How old a pick's price is, for the card footer.
+function ageTxt(t) {
+  const m = (Date.now() - new Date(t).getTime()) / 6e4;
+  if (!(m >= 0)) return "";
+  return m < 60 ? `price ${Math.max(1, Math.round(m))} min old` : m < 1440 ? `price ${Math.floor(m / 60)} h old` : `price from ${esc(day(t))}`;
+}
+// Warning above Good value when recent value picks haven't beaten the sharp closing price (honest closes only:
+// captured within 45 minutes of the start). Needs 30 of the last 50 such picks before it says anything.
+function clvWarn() {
+  const xs = (full.record || []).filter(r => r.tier === "GOOD_VALUE" && r.close_prob > 0 && r.close_gap_min != null && Number(r.close_gap_min) <= 45).slice(0, 50);
+  if (xs.length < 30) return "";
+  const m = xs.reduce((a, r) => a + (r.price * r.close_prob - 1), 0) / xs.length;
+  return m > 0 ? "" : `<div class="card warnb"><b>Recent value picks aren't beating the closing price</b> (last ${xs.length}: ${pct(m)}). The edge may not be real right now. Consider smaller stakes or skipping.</div>`;
+}
 // Prices move. Once a pick's price is over 2 hours old, say so and give the lowest price still worth taking.
 function staleNote(r) {
   const age = (Date.now() - new Date(r.created_at).getTime()) / 36e5;
@@ -571,7 +587,7 @@ function recCard(r, withButton) {
       ${gv ? `<div class="kv">Fair<b>${odds(r.fair_price)}</b></div>` : ""}
       <span class="badge ${r.ev >= 0 ? "up" : "down"}" style="margin-left:auto">${pct(r.ev)}</span></div>
     ${gv ? staleNote(r) : ""}
-    <div class="row pcfoot">${tipIn(r.start_time)}<span class="more-t">Details</span></div>
+    <div class="row pcfoot">${tipIn(r.start_time)}<span class="age">${r.created_at ? ageTxt(r.created_at) : ""}</span><span class="more-t">Details</span></div>
     <div class="more">
       <div class="books">${(prices.length ? prices : [[bb, bp]]).map(([b, p], i) =>
         `<span class="book${i === 0 && prices.length > 1 ? " best" : ""}"><i style="background:${bookCol(b)}"></i>${esc(bookName(b))} <b>${odds(p)}</b></span>`).join("")}</div>
@@ -627,7 +643,7 @@ function bonusPicks(placed, book) {
     out.push({ pb: true, book, p: Number(x.combined_price), prob: Number(x.true_prob), keep: x.true_prob * (x.combined_price - 1) });
   return out.sort((a, b) => b.keep - a.keep);
 }
-let bday = "week";
+let bday = "week", funOpen = false;
 const bopen = {};
 const sydToday = () => new Date().toLocaleDateString("en-CA", { timeZone: TZ });
 function expiryTxt(d) {
@@ -859,18 +875,17 @@ function renderTodayInner() {
   const placed = r => data.betOf[r.rec_id];
   const good = data.today.filter(r => r.tier === "GOOD_VALUE" && !placed(r));
   const placedGood = data.today.filter(r => r.tier === "GOOD_VALUE" && placed(r)).length;
-  const watch = data.today.filter(r => r.tier === "WATCH" && !placed(r));
   const lean = data.today.filter(r => r.tier === "LEAN" && !placed(r));
   const pick = data.today.filter(r => r.tier === "PICK" && r.market !== "player_points" && !placed(r)).slice(0, 15);
   if (onBreak()) return healthBanner() + `<div class="card brk"><div class="sel">You're taking a break</div>
     <div class="muted" style="margin-top:6px">Picks and pick alerts are off until ${esc(whenD(P.break_until))}. Your bets, record and results still work.</div>
     <div class="muted" style="margin-top:10px">Need to talk? <a href="tel:1800858858" style="color:var(--lean)">Gambling Help Online 1800 858 858</a> (free, 24/7).</div></div>`;
-  let h = healthBanner() + `<h2>Good value</h2>` + (good.length ? good.map(r => recCard(r, true)).join("")
+  let h = healthBanner() + `<h2>Good value</h2>` + clvWarn() + (good.length ? good.map(r => recCard(r, true)).join("")
     : `<div class="card empty">${placedGood ? "" : RADAR}${placedGood ? "You've placed today's good value bets. They're under My bets." : "Nothing good enough right now. Your bookmakers are at or below the fair price on everything checked. No bet is the right call."}</div>`);
-  if (watch.length) h += `<h2>Check price</h2>` + watch.map(r => recCard(r, true)).join("");
-  h += renderBonus(placed);
   const lower = renderAnalysis(placed) + `<details><summary>Paper picks: ${lean.length} close call, ${pick.length} below fair (tracked, no money)</summary>
     <div class="muted" style="margin:8px 0">Close call: about fair, roughly break-even. Below fair: the bookie has the edge, loses slowly over time. Neither gets a stake.</div>${[...lean, ...pick].map(r => recCard(r, true)).join("")}</details>`;
+  h += renderBonus(placed);
+  h += `<h2>Research</h2>` + lower;
   // Fun bets: their own section at the end, kept apart from the value picks and the edge record.
   let fun = "";
   const fp = funPick(placed);
@@ -892,9 +907,10 @@ function renderTodayInner() {
       <div class="muted">Place it at ${esc(bookName(data.pb[0].book))}, all legs in one multi. It may price the multi a little differently: use the price it shows.</div>
       <button class="ghost" style="width:100%;margin-top:12px" id="placepb">I placed the Power Ball</button></div>`;
   }
-  if (fun) h += `<h2>Fun bets</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">For entertainment only: small stakes, and they typically lose a little on average. They aren't value picks.</div>` + fun;
-  h += renderChallenge(placed);
-  h += `<h2>Research</h2>` + lower;
+  // Fun pick, Power Ball and the challenge: one section, closed by default, below the value picks and research.
+  const chal = renderChallenge(placed).replace(/^<h2>([^<]*)<\/h2>/, `<div class="sh">$1</div>`);
+  if (fun || chal) h += `<details class="funsec"${funOpen ? " open" : ""}><summary><h2>Fun and challenge</h2><span class="muted">${[fp ? "fun pick" : "", data.pb.length ? "Power Ball" : "", chal ? "$5 to $1,000" : ""].filter(Boolean).join(" · ")}</span></summary>
+    <div class="muted" style="margin:2px 0 8px;font-size:13px">For entertainment only: small stakes, and they typically lose a little on average. They aren't value picks.</div>${fun}${chal}</details>`;
   h += `<button class="ghost" style="width:100%;margin-top:14px" id="other">Log a bet: search player or team</button>`;
   if (!(data.bonusHeld || []).length) h += `<button class="ghost" style="width:100%;margin-top:8px" id="addbonus">Got a bonus bet? Add it</button>`;
   return h;
@@ -1005,51 +1021,81 @@ function learnerCard() {
   const setting = l => l.component.startsWith("team:") ? (l.params && l.params.hl ? `form fades over ${Math.round(l.params.hl)} days${l.params.sd_margin ? `, margin spread ${l.params.sd_margin}` : ""}` : "-") : l.params && l.params.w != null ? `${Math.round(l.params.w * 100)}% model` : l.params ? (Math.abs(l.params.a) < 0.01 && Math.abs(l.params.b - 1) < 0.01 ? "no change" : `${l.params.b < 1 ? "less" : "more"} confident${Math.abs(l.params.a) >= 0.01 ? (l.params.a > 0 ? ", nudged up" : ", nudged down") : ""}`) : "-";
   const n = l => Number(l.n_train) + Number(l.n_test);
   return `<h2>What the system is learning</h2><div class="card">${ls.map(l => `<div class="setrow"><div><div>${name(l.component)}</div><div class="game">${n(l)} results · ${esc(setting(l))} · ${esc(l.note || "")}</div></div><b class="${l.passed ? "won" : ""}">${l.passed ? "Proven" : "Learning"}</b></div>`).join("")}
-    <div class="muted" style="margin-top:8px;font-size:13px">Runs every morning after results come in. It trains on older games and tests on the newest ones, and a change counts as proven only when it clearly beats what's in use now. Proven team ratings settings go straight into our NBL and EPL models; nothing here changes fair prices or stakes. Last run ${esc(when(ls[0].run_at))}.</div></div>`;
+    <div class="muted" style="margin-top:8px;font-size:13px">Updates every morning after results come in. Decisions are made on Mondays: a change counts as proven only when it clearly beats what's in use on 60+ games played at least 30 days after it was first proposed. Proven team ratings settings go straight into our NBL and EPL models; nothing here changes fair prices or stakes. Last run ${esc(when(ls[0].run_at))}.</div></div>`;
 }
 function systemCard() {
   const c = full.credits, H = full.health || {}, lr = H.last_run, d = new Date();
   const days = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate() + 1;
   return `<div class="card"><div class="row"><b>System</b><span class="muted" style="font-size:13px">Free odds plan</span></div>
     <div class="setrow"><div><div>Odds credits left this month</div><div class="game">500 a month, resets on the 1st. ${c ? `About ${Math.max(0, Math.floor((c.remaining - 30) / days))} a day available for the rest of the month.` : "The count shows after the next scan that checks prices."}</div></div><b>${c ? c.remaining : "-"}</b></div>
-    <div class="setrow"><div><div>Last engine run</div><div class="game">${lr ? `${esc(lr.job)} · ${esc(when(lr.finished_at))}` : "No runs recorded yet"}</div></div><b class="${!lr ? "" : lr.status === "success" ? "won" : "lost"}">${!lr ? "-" : lr.status === "success" ? "OK" : "Failed"}</b></div></div>`;
+    <div class="setrow"><div><div>Last engine run</div><div class="game">${lr ? `${esc(lr.job)} · ${esc(when(lr.finished_at))}` : "No runs recorded yet"}</div></div><b class="${!lr ? "" : lr.status === "success" ? "won" : "lost"}">${!lr ? "-" : lr.status === "success" ? "OK" : "Failed"}</b></div>
+    ${H.avg_lag_7d != null ? `<div class="setrow"><div><div>How late runs start</div><div class="game">GitHub's free scheduler starts runs late. Average over 7 days; worst was ${Math.round(H.max_lag_7d)} min.</div></div><b class="${H.avg_lag_7d > 45 ? "lost" : ""}" style="white-space:nowrap">${Math.round(H.avg_lag_7d)} min</b></div>` : ""}</div>`;
 }
-// Go-live gate: the tests the record must pass before the live record starts (the owner decides the day).
-// The main test is closing-line value against Pinnacle's no-margin closing price, with 95% confidence.
-function goLive() {
-  const all = full.record, gv = all.filter(r => r.tier === "GOOD_VALUE");
-  const dec = all.filter(r => r.result === "won" || r.result === "lost");
-  const won = dec.filter(r => r.result === "won").length, exp = dec.reduce((a, r) => a + Number(r.probability || 0), 0);
-  // CLV against Pinnacle's no-margin close. Picks from the same game move together, so the
-  // confidence range is clustered by game (a game's picks count as one independent trial).
-  const xs = gv.filter(r => r.close_prob > 0).map(r => ({ g: `${r.home_team}|${r.away_team}|${r.start_time}`, v: r.price * r.close_prob - 1 }));
+// Go-live gate, per market: each market (NBA games, NBA player points, NBL, EPL...) goes live on its own once it passes.
+// The test is closing-line value against the sharp no-margin close (Pinnacle/Betfair), honest closes only (captured within
+// 45 minutes of the start), 80+ value picks, clustered by game, with the confidence level corrected for testing several
+// markets at once (Bonferroni: 95% shared across the markets).
+const mktGroup = r => r.market === "player_points" ? `${r.competition} player points` : ["h2h", "spreads", "totals"].includes(r.market) ? `${r.competition} games` : `${r.competition} ${mkt(r.market)}`;
+const Z1 = [1.645, 1.645, 1.960, 2.128, 2.241, 2.326, 2.394, 2.450, 2.498];   // one-sided z for 95% split over k tests
+function clvStats(xs) {
   const n = xs.length, clv = n ? xs.reduce((a, x) => a + x.v, 0) / n : null;
   const games = {}; xs.forEach(x => { games[x.g] = (games[x.g] || 0) + (x.v - clv); });
   const ng = Object.keys(games).length;
   const se = ng > 1 ? Math.sqrt(Object.values(games).reduce((a, e) => a + e * e, 0) * ng / (ng - 1)) / n : null;
-  const low = se != null ? clv - 1.645 * se : null;
-  const sorted = xs.map(x => x.v).sort((a, b) => a - b), med = n ? sorted[Math.floor((n - 1) / 2)] : null;
-  const beat = n ? xs.filter(x => x.v > 0).length / n : null;
+  return { n, clv, ng, se };
+}
+function goLive() {
+  const all = full.record, gv = all.filter(r => r.tier === "GOOD_VALUE");
+  const dec = all.filter(r => r.result === "won" || r.result === "lost");
+  const won = dec.filter(r => r.result === "won").length, exp = dec.reduce((a, r) => a + Number(r.probability || 0), 0);
+  const honest = gv.filter(r => r.close_prob > 0 && r.close_gap_min != null && Number(r.close_gap_min) <= 45)
+    .map(r => ({ m: mktGroup(r), g: `${r.home_team}|${r.away_team}|${r.start_time}`, v: r.price * r.close_prob - 1 }));
+  const byM = {}; gv.forEach(r => { byM[mktGroup(r)] = byM[mktGroup(r)] || []; }); honest.forEach(x => byM[x.m].push(x));
+  const names = Object.keys(byM).sort((x, y) => byM[y].length - byM[x].length);
+  const z = Z1[Math.min(Z1.length - 1, Math.max(1, names.length))];
+  const NEED = 80;
+  const T = names.map(m => { const st = clvStats(byM[m]), low = st.se != null ? st.clv - z * st.se : null;
+    const ok = st.n >= NEED && low > 0, wait = st.n < NEED;
+    return { k: m, v: wait ? `${st.n} / ${NEED} checked` : `${pct(st.clv)} (at worst ${pct(low)})`, p: wait ? st.n / NEED : ok ? 1 : .5, ok, wait,
+      why: wait ? `${st.ng} game${st.ng === 1 ? "" : "s"} so far${st.n ? `, ${pct(st.clv)} vs the close` : ""}.` : ok ? "Beats the sharp close with confidence. Ready when you are." : "Not clearly beating the sharp close yet." }; });
+  const all2 = clvStats(honest), med = (() => { const v = honest.map(x => x.v).sort((a, b) => a - b); return v.length ? v[Math.floor((v.length - 1) / 2)] : null; })();
+  const beat = honest.length ? honest.filter(x => x.v > 0).length / honest.length : null;
   const roi = gv.length ? gv.reduce((a, r) => a + Number(r.flat_pl || 0), 0) / gv.length : null;
-  const gap = dec.length ? (won - exp) / dec.length : null;
-  const T = [
-    { k: "Beating the sharp closing price", main: true, v: n < 200 ? `${n} / 200 checked` : `${pct(clv)} (at worst ${pct(low)})`,
-      p: n < 200 ? n / 200 : low > 0 ? 1 : .5, ok: n >= 200 && low > 0, wait: n < 200,
-      why: `Our price against Pinnacle's final price with its margin removed. It has to stay above zero even at the low end of the range. Picks from the same game count once (${ng} game${ng === 1 ? "" : "s"} so far).` },
-    { k: "Value picks settled", v: `${gv.length} / 300`, p: gv.length / 300, ok: gv.length >= 300, wait: gv.length < 300,
-      why: "Enough picks that luck mostly evens out." }];
   const passed = T.filter(t => t.ok).length;
   const state = t => t.ok ? ["✓", "ok"] : t.wait ? ["…", "wait"] : ["✕", "no"];
-  const info = [["Median CLV", med == null ? "-" : pct(med)], ["Beat the close", beat == null ? "-" : Math.round(beat * 100) + "%"],
-    ["Value return per $1", roi == null ? "-" : pct(roi)], ["Wins vs expected", dec.length ? `${won} / ${exp.toFixed(1)}` : "-"]];
+  const info = [["All markets vs close", all2.n ? pct(all2.clv) : "-"], ["Median CLV", med == null ? "-" : pct(med)], ["Beat the close", beat == null ? "-" : Math.round(beat * 100) + "%"],
+    ["Value picks settled", String(gv.length)], ["Value return per $1", roi == null ? "-" : pct(roi)], ["Wins vs expected", dec.length ? `${won} / ${exp.toFixed(1)}` : "-"]];
   return `<div class="card golive"><div class="row"><b>Ready to go live?</b><span class="tag TESTING">TESTING PHASE</span></div>
-    <div class="glhead"><div class="glcount"><b>${passed}</b><span>of ${T.length} tests passed</span></div>
-      <div class="game">Everything so far counts as testing. When both pass, you decide the day the live record starts.</div></div>
-    ${T.map(t => { const [ic, cl] = state(t); return `<div class="gl ${cl}"><i>${ic}</i><div class="glbody"><div class="row"><span>${t.k}${t.main ? ' <em class="key">KEY</em>' : ""}</span><b>${esc(t.v)}</b></div>
-      <div class="glbar"><span style="width:${Math.round(Math.max(.03, Math.min(1, t.p || 0)) * 100)}%"></span></div><div class="game">${t.why}</div></div></div>`; }).join("")}
+    <div class="glhead"><div class="glcount"><b>${passed}</b><span>of ${T.length || 0} market${T.length === 1 ? "" : "s"} passed</span></div>
+      <div class="game">Each market goes live on its own. It needs ${NEED}+ value picks with a sharp closing price taken within 45 minutes of the start, and has to beat that close even at the low end of the range. The range is wider because several markets are tested at once.</div></div>
+    ${T.length ? T.map(t => { const [ic, cl] = state(t); return `<div class="gl ${cl}"><i>${ic}</i><div class="glbody"><div class="row"><span>${esc(t.k)}</span><b>${esc(t.v)}</b></div>
+      <div class="glbar"><span style="width:${Math.round(Math.max(.03, Math.min(1, t.p || 0)) * 100)}%"></span></div><div class="game">${t.why}</div></div></div>`; }).join("") : `<div class="muted" style="margin-top:8px">No value picks settled yet.</div>`}
     <div class="glinfo">${info.map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join("")}</div>
-    <div class="muted" style="margin-top:8px;font-size:13px">These four are for information only. Return and wins swing too much by luck at this sample size to decide anything. Sharp closing prices are recorded from 18 Dec.</div>
+    <div class="muted" style="margin-top:8px;font-size:13px">These are for information only. Return and wins swing too much by luck at this sample size to decide anything. Only closing prices taken within 45 minutes of the start count.</div>
     <a class="ghost small btnlink" style="margin-top:10px" href="record.html" target="_blank">Open the full record</a></div>`;
+}
+// Data coverage, last 14 days per sport: what was priced, what had a sharp price, and how many value picks got an honest close.
+function coverageCard() {
+  const cs = full.coverage || []; if (!cs.length) return "";
+  const pc = (a, b) => b ? Math.round(a / b * 100) + "%" : "-";
+  return `<h2>Data coverage (last 14 days)</h2><div class="card"><table><tr><th>Sport</th><th>Games</th><th>Sharp price</th><th>Value</th><th>Honest close</th></tr>${cs.map(c =>
+    `<tr><td>${esc(c.competition)}</td><td>${c.games}</td><td class="${c.games && c.games_sharp / c.games < .8 ? "lost" : ""}">${pc(c.games_sharp, c.games)}</td><td>${c.gv}</td><td class="${c.gv && c.gv_real_close / c.gv < .7 ? "lost" : ""}">${c.gv ? `${c.gv_real_close} / ${c.gv}` : "-"}</td></tr>`).join("")}</table>
+    <div class="muted" style="margin-top:8px;font-size:13px">Sharp price: games where Pinnacle or Betfair had a price (no sharp price means no value pick). Honest close: value picks with a closing price taken within 45 minutes of the start. Red means coverage is thin.</div></div>`;
+}
+// Results per sport, $1 on every pick in the period.
+function sportCard(rs) {
+  const g = {}; rs.forEach(r => { const x = g[r.competition] || (g[r.competition] = { n: 0, w: 0, e: 0, pl: 0, gv: 0, gvpl: 0 });
+    x.n++; x.pl += Number(r.flat_pl || 0); if (r.result === "won") x.w++; if (r.result === "won" || r.result === "lost") x.e += Number(r.probability || 0);
+    if (r.tier === "GOOD_VALUE") { x.gv++; x.gvpl += Number(r.flat_pl || 0); } });
+  const ks = Object.keys(g).sort((a, b) => g[b].n - g[a].n); if (!ks.length) return "";
+  const sg = v => `${v >= 0 ? "+" : "-"}${money(Math.abs(v))}`;
+  return `<h2>Results by sport</h2><div class="card"><table><tr><th>Sport</th><th>Picks</th><th>Won (exp)</th><th>$1 P/L</th><th>Value $1 P/L</th></tr>${ks.map(k => { const x = g[k];
+    return `<tr><td>${esc(k)}</td><td>${x.n}</td><td>${x.w} (${x.e.toFixed(1)})</td><td class="${x.pl >= 0 ? "won" : "lost"}">${sg(x.pl)}</td><td class="${x.gvpl >= 0 ? "won" : "lost"}">${x.gv ? sg(x.gvpl) + ` <span class="muted">(${x.gv})</span>` : "-"}</td></tr>`; }).join("")}</table></div>`;
+}
+// Check price: one bookmaker far above every other one. Usually a data error, so it lives here, not on Today.
+function watchCard() {
+  const ws = data.today.filter(r => r.tier === "WATCH" && !data.betOf[r.rec_id]); if (!ws.length) return "";
+  return `<h2>Check price (${ws.length})</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">One bookmaker is far above the rest. Usually a data error. Not shown to users.</div>` + ws.map(r => recCard(r, true)).join("");
 }
 // Every recommendation's result, bet or not, so we can see what's working.
 // Every scanned selection by tier, $1 flat, all time: the whole system's scoreboard (admin only).
@@ -1070,13 +1116,14 @@ function renderRecord() {
   const won = decided.filter(r => r.result === "won").length;
   const exp = decided.reduce((a, r) => a + Number(r.probability || 0), 0);
   const pl = rs.reduce((a, r) => a + Number(r.flat_pl || 0), 0);
-  let h = `<div class="admintitle"><span class="tag ADMIN">ADMIN</span> Whole system, only you can see this</div>` + goLive() + systemCard() + `
+  let h = `<div class="admintitle"><span class="tag ADMIN">ADMIN</span> Whole system, only you can see this</div>` + goLive() + systemCard() + coverageCard() + watchCard() + `
     ${seg("data-period", opts, period, 16)}
     ${seg("data-rtier", [["all", "All"], ["GOOD_VALUE", "Good value"], ["LEAN", "Close call"], ["PICK", "Below fair"]], rtier, 8)}
     <h2>Every pick's result</h2><div class="card"><div class="nums" style="margin-top:0">
       <div><span>Settled</span> <b>${rs.length}</b></div><div><span>Won</span> <b>${won}</b></div><div><span>Expected</span> <b>${exp.toFixed(1)}</b></div>
       <div><span>$1 on each</span> <b class="${pl >= 0 ? "won" : "lost"}">${pl >= 0 ? "+" : ""}${money(pl)}</b></div><div><span>ROI</span> <b>${rs.length ? pct(pl / rs.length) : "-"}</b></div></div>
       <div class="muted" style="margin-top:8px">Whether you bet them or not. "Expected" is how many our chances said should win. Winning more than expected means the model is underrating; fewer means it's too confident.</div></div>`;
+  h += sportCard(rs);
   h += scoreboardCard();
   h += `<h2>Our own models</h2><div class="card">${shadowCard()}</div>`;
   h += learnerCard();
