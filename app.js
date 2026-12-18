@@ -318,7 +318,7 @@ function alertLive(a) {
   const k = a.kind;
   if (k === "good_value") { const r = alertRec(a); return !!r && !data.soloOf[r.rec_id]; }
   if (k === "powerball") return data.pb.length > 0 && !data.pb.some(r => data.betOf[r.rec_id]) && Date.now() - new Date(a.sent_at || 0).getTime() < 36 * 36e5;
-  if (k === "funpick") return funList().some(r => !data.soloOf[r.rec_id]);
+  if (k === "funpick") return funList().some(r => !data.betOf[r.rec_id]);
   return k === "settled" || k === "quiet" || (k === "health" && isAdmin);
 }
 function goTab(t) { const b = $(`#nav [data-tab=${t}]`); sport = "all"; if (tab !== t && b) b.click(); else render(); }
@@ -597,7 +597,7 @@ function render() {
   const anm = $("#anmore"); if (anm) anm.onclick = () => { anShown += 10; anOpen = true; render(); };
   app.querySelectorAll("[data-bday]").forEach(b => b.onclick = () => { bday = b.dataset.bday; render(); });
   app.querySelectorAll("details.bonusd").forEach(d => d.ontoggle = () => { bopen[d.dataset.bk] = d.open;
-    const s = d.querySelector("summary .muted"); if (s) s.textContent = d.open ? "Hide ▴" : "Show ▾"; });
+  });
   const fld = app.querySelector("details.funlist"); if (fld) fld.ontoggle = () => { funListOpen = fld.open; };
   const fm = $("#funmulti");
   if (fm) { const ticked = () => [...app.querySelectorAll(".funtick:checked")].map(c => c.value);
@@ -828,7 +828,7 @@ function renderBonus(placed) {
         ${nums(x.p, Math.round(x.r.probability * 100) + "%")}<button class="ghost" style="width:100%;margin-top:12px" data-bonus="${x.r.rec_id}" data-book="${esc(b)}">I placed this as a bonus bet</button></div>`;
     };
     h += `<details class="bonusd" data-bk="${esc(b)}"${bopen[b] ? " open" : ""}><summary class="card" style="list-style:none;cursor:pointer"><div class="row"><div><div class="sel">${esc(bookName(b))}: ${cs.length} bonus bet${cs.length === 1 ? "" : "s"}, ${money(tot)}</div>
-      <div class="game${soon ? " lost" : ""}">${esc(expiryTxt(exp))}</div></div><span class="muted" style="white-space:nowrap">${bopen[b] ? "Hide ▴" : "Show " + picks.length + " ▾"}</span></div></summary>
+      <div class="game${soon ? " lost" : ""}">${esc(expiryTxt(exp))}</div></div><span class="muted" style="white-space:nowrap">${picks.length} pick${picks.length === 1 ? "" : "s"}</span></div></summary>
       <div class="segc" style="margin:8px 0">${[["today", "Today"], ["tomorrow", "Tomorrow"], ["week", "Next 7 days"]].map(([v, t]) => `<button class="${bday === v ? "on" : ""}" data-bday="${v}">${t}</button>`).join("")}</div>
       ${picks.length ? picks.map(card).join("") : `<div class="card muted">Nothing at ${esc(bookName(b))} for ${bday === "week" ? "the next 7 days" : bday} yet. Try another day, or check after the next update.</div>`}</details>`;
   }
@@ -1096,15 +1096,17 @@ function renderTodayInner() {
   let fun = "";
   const fl = funList();
   if (fl.length) {
-    const nPlaced = fl.filter(r => data.soloOf[r.rec_id]).length;
+    // A fun pick counts as used once it's in any bet of his: a single or a multi made from this list.
+    const used = r => data.betOf[r.rec_id];
+    const nPlaced = fl.filter(used).length;
     fun += `<details class="funlist card pb"${funListOpen ? " open" : ""}><summary><div class="row" style="width:100%"><div class="sel">Fun picks: ${fl.length} today${nPlaced ? ` · ${nPlaced} placed` : ""}</div><span class="tag POWERBALL">FUN</span></div>
       <div class="game" style="margin-top:2px">The closest-to-fair bets at 1.50 to 3.50, picked once each morning. $3 or less each.</div></summary>
-      ${fl.map(r => { const [fb, fpr] = recPrices(r)[0] || [recBook(r), r.sportsbet_price]; const done = data.soloOf[r.rec_id];
+      ${fl.map(r => { const [fb, fpr] = recPrices(r)[0] || [recBook(r), r.sportsbet_price]; const done = used(r), inMulti = done && !data.soloOf[r.rec_id];
         return `<div class="setrow" data-rec="${r.rec_id}"><label style="display:flex;gap:10px;align-items:center;margin:0;min-width:0;flex:1">${done ? "" : `<input type="checkbox" class="funtick" value="${r.rec_id}" style="width:auto;margin:0">`}<div style="min-width:0">
           <div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div>
           <div class="game">${esc(bookName(fb))} ${odds(fpr)} · wins ${Math.round(r.probability * 100)}% · ${r.ev >= 0 ? "about break-even" : `loses about ${Math.round(-r.ev * 100)}c per $1`}</div></div></label>
-          ${done ? `<span class="won" style="white-space:nowrap">✓ Placed</span>` : `<button class="ghost small" style="width:auto;margin:0" data-fun="${r.rec_id}">I placed it</button>`}</div>`; }).join("")}
-      ${fl.filter(r => !data.soloOf[r.rec_id]).length >= 2 ? `<button class="ghost" style="width:100%;margin-top:10px" id="funmulti" disabled>Tick 2 or more to make a multi</button>
+          ${done ? `<span class="won" style="white-space:nowrap">✓ ${inMulti ? "In a multi" : "Placed"}</span>` : `<button class="ghost small" style="width:auto;margin:0" data-fun="${r.rec_id}">I placed it</button>`}</div>`; }).join("")}
+      ${fl.filter(r => !used(r)).length >= 2 ? `<button class="ghost" style="width:100%;margin-top:10px" id="funmulti" disabled>Tick 2 or more to make a multi</button>
       <div class="muted" style="margin-top:6px;font-size:13px">A multi of fun picks loses a bit more on average than the singles, because each leg's bookie margin multiplies. Keep it small.</div>` : ""}</details>`;
   }
   if (data.pb.length && data.pb.some(r => data.betOf[r.rec_id])) {

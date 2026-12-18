@@ -54,6 +54,13 @@
   .muted { color:var(--muted); font-size:14px; }
   .empty { color:var(--muted); text-align:center; padding:18px 8px; }
   details summary { color:var(--muted); cursor:pointer; padding:6px 0; }
+  /* Every drop-down shows the same clear arrow button on the right; it flips when open. */
+  details > summary { list-style:none; position:relative; padding-right:44px !important; }
+  details > summary::-webkit-details-marker { display:none; }
+  details > summary::after { content:""; position:absolute; right:2px; top:50%; width:30px; height:30px; margin-top:-15px; border-radius:50%;
+    background:rgba(255,255,255,.10) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f1f5f9' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") center/18px no-repeat;
+    border:1px solid rgba(255,255,255,.18); transition:transform .2s; }
+  details[open] > summary::after { transform:rotate(180deg); }
   .leg { display:flex; justify-content:space-between; padding:6px 0; border-top:1px solid var(--line); font-size:14px; }
   .leg:first-of-type { border-top:0; }
   nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:#0e1626; border-top:1px solid var(--line);
@@ -182,7 +189,7 @@
     display:flex; align-items:center; justify-content:flex-end; padding-right:22px; }
   .anr { margin:8px 0 0; padding-left:18px; color:var(--muted); font-size:13px; line-height:1.5; }
   details.bonusd > summary::-webkit-details-marker { display:none; }
-  details.bonusd > summary::before { content:none; }
+  details.bonusd > summary::before { content:none; } details.bonusd > summary { padding-right:58px !important; } details.bonusd > summary::after { right:14px; }
   details.bonusd > summary.card { margin-bottom:0; }
   .segc button { flex:1 0 auto; background:transparent; color:var(--muted); padding:8px 10px; font-size:14px; border-radius:9px; white-space:nowrap; transition: background .2s, color .2s; }
   .segc button.on { background:var(--card); color:var(--text); box-shadow: 0 1px 0 rgba(255,255,255,.06) inset, 0 2px 8px rgba(0,0,0,.35); }
@@ -247,7 +254,7 @@
   .pcfoot .age { font-size: 12px; color: var(--muted); margin-left: auto; margin-right: 12px; }
   details.funsec { margin-top: 22px; } details.funsec > summary { list-style: none; display: flex; align-items: baseline; gap: 10px; padding: 0; }
   details.funsec > summary::-webkit-details-marker { display: none; } details.funsec > summary h2 { margin: 0 0 8px; }
-  details.funsec > summary h2::after { content: " ▾"; } details.funsec[open] > summary h2::after { content: " ▴"; }
+
   details.funsec > summary .muted { font-size: 12.5px; }
   .more-t { font-size: 13px; color: var(--muted); } .more-t::after { content: " ▾"; } .pc.open .more-t::after { content: " ▴"; }
   .pc { cursor: pointer; } .pc:active { transform: scale(.99); }
