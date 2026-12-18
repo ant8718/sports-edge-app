@@ -1472,10 +1472,14 @@ async function refreshLive() {
     for (const l of due.filter(l => l.market === "player_points" && live[l.event_id] && live[l.event_id].state !== "pre")) {
       const g = live[l.event_id]; if (g.boxAt && Date.now() - g.boxAt < 50000) continue;
       const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${ESPN[l.competition_id]}/summary?event=${g.id}`).then(x => x.json());
-      const pts = {};
-      (r.boxscore && r.boxscore.players || []).forEach(t => (t.statistics || []).forEach(st => { const i = st.keys ? st.keys.indexOf("points") : -1;
-        (st.athletes || []).forEach(a => { if (i >= 0 && a.stats && a.stats[i] != null) pts[normT(a.athlete.displayName)] = Number(a.stats[i]); }); }));
-      g.box = pts; g.boxAt = Date.now();
+      // Each player's live line: points, minutes, rebounds, assists, fouls (ESPN is free: no odds credits used).
+      const pts = {}, line = {};
+      (r.boxscore && r.boxscore.players || []).forEach(t => (t.statistics || []).forEach(st => {
+        const k = st.keys || [], at = n => k.indexOf(n);
+        (st.athletes || []).forEach(a => { const v = a.stats || [], get = n => at(n) >= 0 ? v[at(n)] : null, nm = normT(a.athlete.displayName);
+          if (get("points") != null && get("points") !== "") pts[nm] = Number(get("points"));
+          line[nm] = { min: get("minutes"), reb: get("rebounds"), ast: get("assists"), pf: get("fouls"), dnp: !!a.didNotPlay }; }); }));
+      g.box = pts; g.line = line; g.boxAt = Date.now();
     }
   } catch (e) { /* offline or blocked: leave the last known state */ }
   if (tab === "bets") render();
@@ -1497,7 +1501,11 @@ function legState(l) {
   else if (l.market === "player_points") {
     const name = normT(sel.replace(/ (Over|Under)$/, "")), p = g.box ? g.box[name] : undefined;
     if (p === undefined) return { st: done ? "pending" : "live", txt: done ? "Checking box score" : (g.detail || "In play") };
-    ok = sel.endsWith("Over") ? p > line : p < line; txt = `${p} pts (${line})` + (g.detail && !done ? " · " + g.detail : "");
+    ok = sel.endsWith("Over") ? p > line : p < line;
+    const x = (g.line || {})[name] || {}, need = sel.endsWith("Over") ? Math.floor(line) + 1 - p : Math.ceil(line) - 1 - p;
+    const bits = [`${p} pts`, x.min != null && x.min !== "" ? `${x.min} min` : "", x.reb != null ? `${x.reb} reb` : "", x.ast != null ? `${x.ast} ast` : "", Number(x.pf) >= 4 ? `${x.pf} fouls` : ""].filter(Boolean);
+    const gap = done ? "" : sel.endsWith("Over") ? (need > 0 ? ` · needs ${need} more` : "") : (need >= 0 ? ` · can score ${need} more` : "");
+    txt = bits.join(", ") + ` (line ${line})` + gap + (g.detail && !done ? ` · ${fin.as}-${fin.hs} ${g.detail}` : "");
   }
   if (ok === null) return { st: done ? "pending" : "live", txt };
   return done ? { st: ok ? "won" : "lost", txt } : { st: "live", txt: (ok ? "Winning · " : "Behind · ") + txt };
