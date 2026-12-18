@@ -529,8 +529,7 @@ let anOpen = false;
 function funPick(placed) {
   const until = Date.now() + 30 * 36e5;
   const xs = data.today.filter(r => (r.tier === "LEAN" || r.tier === "PICK") && new Date(r.start_time).getTime() < until
-    && r.sportsbet_price >= 1.5 && r.sportsbet_price <= 3.5 && r.probability > 0);
-  if (xs.some(placed)) return null;
+    && r.sportsbet_price >= 1.5 && r.sportsbet_price <= 3.5 && r.probability > 0 && !placed(r) && !hiddenSports().includes(r.competition));
   return xs.sort((a, b) => (b.ev - a.ev) || (b.probability - a.probability))[0] || null;
 }
 
