@@ -2120,7 +2120,9 @@ async function refreshLive() {
 function legState(l) {
   const g = live[l.event_id] || {};
   // Postponed or cancelled: the leg is void. A multi pays without it (its price comes off); a single is refunded.
-  if (l.void_reason || (g.off && l.home_score == null)) return { st: "void", txt: `Game ${esc(l.void_reason || (/cancel/i.test(g.detail || "") ? "cancelled" : "postponed"))} · leg void` };
+  // ESPN sometimes never marks a postponed game: still "pre" 12+ hours after the start means it didn't happen.
+  const stale = l.home_score == null && g.state === "pre" && Date.now() - new Date(l.start_time) > 12 * 36e5;
+  if (l.void_reason || ((g.off || stale) && l.home_score == null)) return { st: "void", txt: `Game ${esc(l.void_reason || (/cancel/i.test(g.detail || "") ? "cancelled" : "postponed"))} · leg void` };
   const fin = l.home_score != null ? { hs: Number(l.home_score), as: Number(l.away_score), state: "post" } : g;
   if (!fin.state || fin.state === "pre") return { st: "pending", txt: tipIn(l.start_time) };
   const done = fin.state === "post";
