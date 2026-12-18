@@ -16,7 +16,7 @@ const odds = v => (v == null ? "-" : Number(v).toFixed(2));
 const when = t => new Date(t).toLocaleString("en-AU", { timeZone: TZ, weekday: "short", hour: "numeric", minute: "2-digit" });
 const whenD = t => new Date(t).toLocaleString("en-AU", { timeZone: TZ, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const day = t => new Date(t).toLocaleDateString("en-AU", { timeZone: TZ, day: "numeric", month: "short" });
-const TIER = { GOOD_VALUE: "GOOD VALUE", LEAN: "CLOSE CALL", PICK: "BELOW FAIR", WATCH: "CHECK PRICE" };
+const TIER = { GOOD_VALUE: "GOOD VALUE", LEAN: "CLOSE CALL", PICK: "BELOW FAIR", WATCH: "CHECK PRICE", NO_BET: "NO EDGE" };
 const lineTxt = r => r.line == null ? "" : (r.market === "spreads" && r.line > 0 ? " +" : " ") + r.line + (r.market === "player_points" ? " pts" : "");
 const ICON = { NBA: "🏀", NBL: "🏀", EPL: "⚽", NFL: "🏈", NRL: "🏉", AFL: "🏉", Racing: "🏇", Mixed: "🎯", Other: "🎯" };
 const ico = c => `<span class="ico">${ICON[c] || "🎯"}</span>`;
@@ -303,7 +303,7 @@ function render() {
   app.querySelectorAll("[data-bonusmulti]").forEach(b => { const ids = b.dataset.bonusmulti.split(",");
     b.onclick = () => placeSheet(ids[0], { bonus: true, book: b.dataset.book, legs: ids.slice(1) }); });
   const addB = $("#addbonus"); if (addB) addB.onclick = () => bonusSheet(true);
-  const other = $("#other"); if (other) other.onclick = () => placeSheet(null);
+  const other = $("#other"); if (other) other.onclick = () => pickSheet();
   app.querySelectorAll("[data-bal]").forEach(b => b.onclick = () => balanceSheet(b.dataset.bal));
   const addA = $("#addacct"); if (addA) addA.onclick = addAccountSheet;
   const on = (id, fn) => { const el = $("#" + id); if (el) el.onclick = fn; };
@@ -573,7 +573,7 @@ function renderToday() {
       <button class="primary" id="placepb">I placed the Power Ball</button></div>`;
   }
   if (fun) h += `<h2>Fun bets</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Just for fun, about 20% of your betting: small stakes, and they lose a little on average. They aren't value picks.</div>` + fun;
-  h += `<button class="ghost" style="width:100%;margin-top:14px" id="other">Log another bet</button>`;
+  h += `<button class="ghost" style="width:100%;margin-top:14px" id="other">Log a bet: search player or team</button>`;
   if (!(data.bonusHeld || []).length) h += `<button class="ghost" style="width:100%;margin-top:8px" id="addbonus">Got a bonus bet? Add it</button>`;
   return h;
 }
@@ -918,6 +918,57 @@ async function enableAlerts() {
 function openSheet(html) { $("#sheet").innerHTML = html; $("#sheetbg").style.display = "flex"; }
 function closeSheet() { $("#sheetbg").style.display = "none"; }
 
+// Every line the engine priced for games from 4 hours ago onward (incl. ones it rated "no bet"),
+// so any bet can be found and logged against the real selection and settle by itself.
+async function loadAllLines() {
+  if (data.allLines && Date.now() - data.allLinesAt < 5 * 60e3) return data.allLines;
+  const since = new Date(Date.now() - 4 * 3600e3).toISOString();
+  const { data: rows, error } = await sb.from("v_today").select("*").gt("start_time", since).order("start_time").limit(2000);
+  if (error) throw error;
+  data.allLines = rows || []; data.allLinesAt = Date.now();
+  return data.allLines;
+}
+const findRec = id => data.today.find(x => String(x.rec_id) === String(id)) || (data.allLines || []).find(x => String(x.rec_id) === String(id));
+
+// Log a bet: search a player, team or game, tick one leg for a single or several for a multi.
+async function pickSheet() {
+  openSheet(`<div class="sel">Log a bet</div><div class="muted" style="margin-top:4px">Loading today's games…</div>`);
+  let rows;
+  try { rows = await loadAllLines(); } catch (e) { rows = []; }
+  const picked = new Set();
+  const started = r => new Date(r.start_time) <= new Date();
+  const line = r => `<label class="leg" style="display:flex;gap:10px;align-items:center;margin:0">
+      <input type="checkbox" value="${r.rec_id}" style="width:auto;margin:0"${picked.has(String(r.rec_id)) ? " checked" : ""}><div style="flex:1">${esc(r.selection)}${esc(lineTxt(r))}
+      <div class="game">${esc(mkt(r.market))} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${started(r) ? "started" : esc(when(r.start_time))}</div></div><b>${odds(r.sportsbet_price)}</b></label>`;
+  openSheet(`<div class="sel">Log a bet</div>
+    <div class="muted" style="margin-top:4px">Search a player, team or game. Tick one leg for a single, or more for a multi.</div>
+    <input id="lq" placeholder="e.g. Kispert, Thunder, Nuggets" autocomplete="off" style="margin-top:10px">
+    <div id="lsel" class="muted" style="margin-top:8px"></div>
+    <div id="lbox" style="max-height:320px;overflow:auto;margin-top:8px"></div>
+    <button class="primary" id="lnext" disabled>Next</button>
+    <button class="ghost" style="width:100%;margin-top:8px" id="lfree">Can't find it? Type it in</button>
+    <button class="ghost" style="width:100%;margin-top:8px" id="lno">Cancel</button>`);
+  const show = () => {
+    const t = $("#lq").value.trim().toLowerCase();
+    const words = t.split(/\s+/).filter(Boolean);
+    const hay = r => (r.selection + " " + r.home_team + " " + r.away_team + " " + r.competition + " " + mkt(r.market)).toLowerCase();
+    const hits = words.length ? rows.filter(r => !picked.has(String(r.rec_id)) && words.every(w => hay(r).includes(w))).slice(0, 40) : [];
+    const mine = rows.filter(r => picked.has(String(r.rec_id)));
+    $("#lbox").innerHTML = mine.map(line).join("") + (hits.length ? hits.map(line).join("")
+      : words.length ? `<div class="muted">Nothing found for "${esc(t)}". Try a surname or team name.</div>`
+      : mine.length ? "" : `<div class="muted">${rows.length ? "Start typing to find a selection." : "No games loaded. Use Type it in."}</div>`);
+    const n = picked.size;
+    $("#lsel").textContent = n ? `${n} leg${n > 1 ? "s" : ""} ticked${n > 1 ? " (multi)" : " (single)"}` : "";
+    $("#lnext").disabled = !n;
+  };
+  $("#lq").oninput = show;
+  $("#lbox").onchange = e => { const v = e.target.value; e.target.checked ? picked.add(v) : picked.delete(v); show(); };
+  $("#lno").onclick = closeSheet;
+  $("#lfree").onclick = () => placeSheet(null);
+  $("#lnext").onclick = () => { const ids = [...picked]; placeSheet(ids[0], { legs: ids.slice(1) }); };
+  show(); $("#lq").focus();
+}
+
 function placeSheet(id, opt = {}) {
   let r = null, legs = null, title = "Log a bet", price = "", stake = "", desc = "";
   if (id === "pb") {
@@ -925,7 +976,7 @@ function placeSheet(id, opt = {}) {
     title = "Power Ball"; price = odds(p.combined_price); stake = Number(p.suggested_stake).toFixed(2);
     desc = "POWERBALL: " + legs.map(l => `${l.selection} ${odds(l.sportsbet_price)}`).join(" + ");
   } else if (id) {
-    r = data.today.find(x => String(x.rec_id) === id);
+    r = findRec(id);
     title = r.selection + lineTxt(r); price = odds(r.sportsbet_price);
     stake = r.suggested_stake > 0 ? Number(r.suggested_stake).toFixed(2) : "";
     desc = `${r.home_team} v ${r.away_team} | ${mkt(r.market)} | ${r.selection}${lineTxt(r)}`;
@@ -934,7 +985,7 @@ function placeSheet(id, opt = {}) {
   if (r && opt.book && priceAt(r, acct)) price = odds(priceAt(r, acct));
   const where = r ? `<div class="muted" style="margin-top:4px">Best price: ${esc(bookName(acct))} ${odds(r.sportsbet_price)}</div>`
     : id === "pb" ? `<div class="muted" style="margin-top:4px">At ${esc(bookName(acct))}</div>` : "";
-  const warn = r && r.tier !== "GOOD_VALUE" && !opt.bonus ? `<div class="muted" style="margin-top:6px">${r.tier === "WATCH" ? "Check this price in " + bookName(acct) + " first. It looks like a data error." : (r.tier === "PICK" ? "Below fair: the bookie has the edge here" : "Close call: about fair, roughly break-even") + " (value " + pct(r.ev) + "). No stake suggested. Logging it keeps your record complete."}</div>` : "";
+  const warn = r && r.tier !== "GOOD_VALUE" && !opt.bonus ? `<div class="muted" style="margin-top:6px">${r.tier === "WATCH" ? "Check this price in " + bookName(acct) + " first. It looks like a data error." : (r.ev < 0 ? "Below fair: the bookie has the edge here" : "Close call: about fair, roughly break-even") + " (value " + pct(r.ev) + "). No stake suggested. Logging it keeps your record complete."}</div>` : "";
   openSheet(`<div class="sel">${esc(title)}</div>${where}${warn}
     ${id ? "" : `<label>What did you bet on?</label><input id="pd" placeholder="e.g. Kings to win, or a 3-leg multi">
       <label>Sport</label><select id="pc"><option>NBA</option><option>NBL</option><option>EPL</option><option>NFL</option><option>NRL</option><option>AFL</option><option>Racing</option><option>Other</option></select>
@@ -952,7 +1003,7 @@ function placeSheet(id, opt = {}) {
   // Multi: tick other picks as legs; the price fills in as the product at the chosen account.
   let multi = false;
   const book = () => ($("#pa") ? $("#pa").value : acct);
-  const extraLegs = () => [...document.querySelectorAll("#legbox input:checked")].map(c => data.today.find(x => String(x.rec_id) === c.value));
+  const extraLegs = () => [...document.querySelectorAll("#legbox input:checked")].map(c => findRec(c.value));
   const refill = () => {
     if (!r) return;
     let p = priceAt(r, book());
@@ -975,9 +1026,10 @@ function placeSheet(id, opt = {}) {
     $("#multinfo").textContent = msg;
   };
   if (r) {
-    const rank = { GOOD_VALUE: 0, LEAN: 1, PICK: 2 };
-    const others = data.today.filter(x => x.rec_id !== r.rec_id && !data.betOf[x.rec_id] && x.tier !== "WATCH")
-      .sort((a, b) => (rank[a.tier] - rank[b.tier]) || (b.ev - a.ev));
+    const rank = { GOOD_VALUE: 0, LEAN: 1, PICK: 2, NO_BET: 3 };
+    const want = new Set((opt.legs || []).map(String));
+    const others = (data.allLines || data.today).filter(x => x.rec_id !== r.rec_id && !data.betOf[x.rec_id] && x.tier !== "WATCH")
+      .sort((a, b) => (want.has(String(b.rec_id)) - want.has(String(a.rec_id))) || ((rank[a.tier] ?? 4) - (rank[b.tier] ?? 4)) || (b.ev - a.ev));
     $("#legbox").innerHTML = others.length ? others.map(x => `<label class="leg" data-q="${esc((x.selection + " " + x.home_team + " " + x.away_team + " " + x.competition).toLowerCase())}" style="display:flex;gap:10px;align-items:center;margin:0">
         <input type="checkbox" value="${x.rec_id}" style="width:auto;margin:0"><div style="flex:1">${esc(x.selection)}${esc(lineTxt(x))}
         <div class="game">${esc(TIER[x.tier] || x.tier)} · ${esc(x.competition)} · ${esc(x.home_team)} v ${esc(x.away_team)}</div></div><b>${odds(priceAt(x, book()) || x.sportsbet_price)}</b></label>`).join("")

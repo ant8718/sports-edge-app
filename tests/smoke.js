@@ -79,6 +79,23 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       await p3.screenshot({ path: path.join(out, `${name}_SignIn.png`) });
       if (e3.length) fail(`${name} sign-in: ${e3.join('; ')}`);
       await p3.close(); }
+    // Log a bet: search, tick two legs, Next opens the log sheet as a multi with the price filled.
+    { await p.click('nav >> text=Today'); await p.waitForTimeout(1000);
+      await p.click('#other'); await p.waitForTimeout(500);
+      await p.fill('#lq', 'celtics'); await p.waitForTimeout(200);
+      const n = await p.locator('#lbox input').count();
+      if (n < 2) fail(`${name} log search: expected 2+ Celtics lines, got ${n}`);
+      await p.locator('#lbox input').nth(0).check(); await p.waitForTimeout(150);
+      await p.fill('#lq', 'kings'); await p.waitForTimeout(200);
+      await p.locator('#lbox input').nth(1).check(); await p.waitForTimeout(150);
+      if (!(await p.locator('#lsel').innerText()).includes('2 legs')) fail(`${name} log search: legs not counted`);
+      await p.screenshot({ path: path.join(out, `${name}_LogSearch.png`) });
+      await p.click('#lnext'); await p.waitForTimeout(400);
+      if (!(await p.locator('#tmulti').getAttribute('class')).includes('primary')) fail(`${name} log search: not set to multi`);
+      if (!(await p.locator('#multinfo').innerText()).includes('2 legs')) fail(`${name} log search: multi info missing`);
+      if (!(parseFloat(await p.locator('#pp').inputValue()) > 2)) fail(`${name} log search: multi price not filled`);
+      await p.screenshot({ path: path.join(out, `${name}_LogMulti.png`) });
+      await p.click('#pno'); await p.waitForTimeout(200); }
     // Settings: open, flip a switch, change stake style, hide a sport, start a break.
     await p.click('#settings'); await p.waitForTimeout(400);
     let st = (await p.locator('#sheet').innerText()).toLowerCase();
