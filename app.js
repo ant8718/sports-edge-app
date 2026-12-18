@@ -1001,11 +1001,11 @@ function seg(attr, list, cur, top) {
 function learnerCard() {
   const ls = (full.learner || []).slice().sort((a, b) => a.component.localeCompare(b.component));
   if (!ls.length) return "";
-  const name = c => { const [k, v] = c.split(":"); return k === "weight" ? `Weight for our ${esc(v.split(" ")[0].replace(/^(nba|nbl|epl|nfl)/, x => x.toUpperCase()).replace(/_/g, " "))} model` : v === "all" ? "Win chances, all picks" : `Win chances, ${esc(mkt(v))}`; };
-  const setting = l => l.params && l.params.w != null ? `${Math.round(l.params.w * 100)}% model` : l.params ? (Math.abs(l.params.a) < 0.01 && Math.abs(l.params.b - 1) < 0.01 ? "no change" : `${l.params.b < 1 ? "less" : "more"} confident${Math.abs(l.params.a) >= 0.01 ? (l.params.a > 0 ? ", nudged up" : ", nudged down") : ""}`) : "-";
+  const name = c => { const [k, v] = c.split(":"); if (k === "team") return v === "basketball_nbl" ? "NBL team ratings" : v === "soccer_epl" ? "EPL team ratings" : esc(v); return k === "weight" ? `Weight for our ${esc(v.split(" ")[0].replace(/^(nba|nbl|epl|nfl)/, x => x.toUpperCase()).replace(/_/g, " "))} model` : v === "all" ? "Win chances, all picks" : `Win chances, ${esc(mkt(v))}`; };
+  const setting = l => l.component.startsWith("team:") ? (l.params && l.params.hl ? `form fades over ${Math.round(l.params.hl)} days${l.params.sd_margin ? `, margin spread ${l.params.sd_margin}` : ""}` : "-") : l.params && l.params.w != null ? `${Math.round(l.params.w * 100)}% model` : l.params ? (Math.abs(l.params.a) < 0.01 && Math.abs(l.params.b - 1) < 0.01 ? "no change" : `${l.params.b < 1 ? "less" : "more"} confident${Math.abs(l.params.a) >= 0.01 ? (l.params.a > 0 ? ", nudged up" : ", nudged down") : ""}`) : "-";
   const n = l => Number(l.n_train) + Number(l.n_test);
   return `<h2>What the system is learning</h2><div class="card">${ls.map(l => `<div class="setrow"><div><div>${name(l.component)}</div><div class="game">${n(l)} results · ${esc(setting(l))} · ${esc(l.note || "")}</div></div><b class="${l.passed ? "won" : ""}">${l.passed ? "Proven" : "Learning"}</b></div>`).join("")}
-    <div class="muted" style="margin-top:8px;font-size:13px">Runs every morning after results come in. It trains on older games and tests on the newest ones, and a change counts as proven only when it clearly beats no change. Picks don't use it yet. Last run ${esc(when(ls[0].run_at))}.</div></div>`;
+    <div class="muted" style="margin-top:8px;font-size:13px">Runs every morning after results come in. It trains on older games and tests on the newest ones, and a change counts as proven only when it clearly beats what's in use now. Proven team ratings settings go straight into our NBL and EPL models; nothing here changes fair prices or stakes. Last run ${esc(when(ls[0].run_at))}.</div></div>`;
 }
 function systemCard() {
   const c = full.credits, H = full.health || {}, lr = H.last_run, d = new Date();
