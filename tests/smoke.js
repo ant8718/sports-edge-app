@@ -136,7 +136,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
         const mi = await p.locator('#multinfo').innerText();
         if (!mi.includes('2 legs')) fail(`${name} build multi: ${mi}`);
         await p.click('#pno'); await p.waitForTimeout(200); } }
-    // Saving a bet goes straight to My bets.
+    // Saving a bet stays on the same tab; the bet moves to My bets.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
       const gv = p.locator('main .card.pc.hot').first();
       if (!(await gv.getAttribute('class')).includes('open')) { await gv.locator('.more-t').click(); await p.waitForTimeout(250); }
@@ -147,7 +147,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       await p.click('#paycash'); await p.waitForTimeout(150);
       if (await p.locator('#pbonus').isChecked()) fail(`${name} pay with: Cash didn't select`);
       await p.fill('#ps', '2'); await p.click('#pgo'); await p.waitForTimeout(1500);
-      if (!(await p.locator('nav button.on').innerText()).includes('My bets')) fail(`${name} save: didn't go to My bets`);
+      if (!(await p.locator('nav button.on').innerText()).includes('Today')) fail(`${name} save: left the Today tab`);
       if (await p.locator('#sheetbg').isVisible()) fail(`${name} save: sheet still open`); }
     // Challenge: "I placed it" opens the log sheet with the whole pot as the stake.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);

@@ -187,15 +187,14 @@ if ("serviceWorker" in navigator) {
 }
 
 // Stake styles: [multiplier on the engine's quarter-Kelly stake, cap as a share of balance]. Same as the engine's config.
+const MIN_STAKE = 0.5;   // the bookies' smallest bet
 const STYLES = { aggressive: [1, .20], standard: [.5, .10], cautious: [.25, .05] };
 const TABS = ["today", "bets", "results", "account", "record"];
 let isAdmin = false;   // the owner sees the Admin tab: the whole system's record and the go-live tests
 let slideDir = "", counted = false;
-// After logging a bet: close the sheet, fetch fresh data, and go straight to My bets with the new bet at the top.
+// After logging a bet: close the sheet and fetch fresh data. Stay on the same tab; the bet moves to My bets.
 async function savedGo(bid) {
   closeSheet(); await load();
-  const nb = document.querySelector("#nav [data-tab=bets]");
-  if (nb && tab !== "bets") nb.click(); else render();
   toast(`Saved as ${bid}. It's in My bets.`);
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
@@ -351,13 +350,17 @@ async function load() {
     const hit = typed.find(b => b.t.includes(" " + name + " ") && (!side || !/ (over|under) /.test(b.t) || b.t.includes(" " + side + " ")));
     if (hit) betOf[r.rec_id] = hit.id;
   }
+  // A later scan gives the same pick a new id: treat it as placed if an open bet already has that game, market and side.
+  const sideKey = x => `${x.event_id}|${x.market}|${x.selection}`;
+  const openSide = {}; (openLegs || []).forEach(l => { openSide[sideKey(l)] = l.bet_id; });
+  for (const r of today) if (!betOf[r.rec_id] && openSide[sideKey(r)]) betOf[r.rec_id] = openSide[sideKey(r)];
   P = Object.assign({ alert_good_value: "on", alert_powerball: "on", alert_settled: "on", alert_health: "on", stake_style: "standard", sports_hidden: "", break_until: null }, prefs || {});
   const hidden = hiddenSports();
   // Stake style scales every suggested stake and caps it at a share of the balance. Hidden sports drop out of picks and the Power Ball.
   const [mult, cap] = STYLES[P.stake_style] || STYLES.standard;
   const capAmt = (bank ? Number(bank.balance) : 0) * cap;
   const todayP = today.filter(r => !hidden.includes(r.competition)).map(r => r.suggested_stake > 0
-    ? { ...r, suggested_stake: Math.round(Math.min(r.suggested_stake * mult, capAmt) * 100) / 100 } : r);
+    ? { ...r, suggested_stake: Math.max(MIN_STAKE, Math.round(Math.min(r.suggested_stake * mult, capAmt) * 100) / 100) } : r);
   const pbRun = pb.length ? pb.filter(r => r.run_id === (run && run.run_id)) : [];
   const latestPb = pbRun.some(l => hidden.includes(l.competition)) ? [] : pbRun;
   isAdmin = owner === true;
