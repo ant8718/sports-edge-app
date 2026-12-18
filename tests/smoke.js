@@ -118,8 +118,10 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     // Challenge: "I placed it" opens the log sheet with the whole pot as the stake.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
       await p.locator('main [data-chal]').first().click(); await p.waitForTimeout(400);
-      if ((await p.locator('#ps').inputValue()) !== '10.25') fail(`${name} challenge: stake not the pot`);
-      await p.click('#pno'); await p.waitForTimeout(200); }
+      if ((await p.locator('#cs').inputValue()) !== '10.25') fail(`${name} challenge: stake not the pot`);
+      if (!(parseFloat(await p.locator('#cp').inputValue()) > 1)) fail(`${name} challenge: odds not filled`);
+      if (await p.locator('#sheet #pbonus, #sheet #legbox').count()) fail(`${name} challenge: sheet not the short one`);
+      await p.click('#cno'); await p.waitForTimeout(200); }
     // Hide a card on Today, then show it again.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
       const before = await p.locator('main .card[data-rec]').count();

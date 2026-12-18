@@ -430,7 +430,7 @@ function render() {
   onScroll();
   app.querySelectorAll("[data-place]").forEach(b => b.onclick = () => placeSheet(b.dataset.place));
   app.querySelectorAll("[data-chal]").forEach(b => b.onclick = () => { const ids = b.dataset.chal.split(",");
-    placeSheet(ids[0], { legs: ids.slice(1), book: b.dataset.book, stake: Number(b.dataset.stake), bonus: !!b.dataset.bonuschal, challenge: { run: Number(b.dataset.run), step: Number(b.dataset.step) } }); });
+    chalSheet(ids, b.dataset.book, Number(b.dataset.stake), !!b.dataset.bonuschal, Number(b.dataset.run), Number(b.dataset.step)); });
   app.querySelectorAll(".card.pc").forEach(c => c.addEventListener("click", e => {
     if (e.target.closest("button,a,summary,input,select,label,details")) return;
     if (Math.abs(parseFloat((c.style.transform || "").replace(/[^-\d.]/g, "")) || 0) > 4) return;   // was a swipe
@@ -904,7 +904,7 @@ function renderBets() {
   const tot = data.results.reduce((s, b) => s + Number(b.profit || 0), 0);
   let h = `<h2>Open</h2>` + (data.open.length ? data.open.map(b => `<div class="card${b.bet_type === "powerball" ? " pb" : ""}"><div class="row"><div class="sel">${ico(data.compOf[b.bet_id])}${esc(betTitle(b))}</div><span class="muted" style="white-space:nowrap">${esc(day(b.placed_at))}${data.accts.length > 1 ? "<br>" + esc(bookName(data.acctOf[b.bet_id])) : ""}</span></div>${liveLegs(b) || legList(b)}
      <div class="nums"><div><span>${data.bonusOf[b.bet_id] ? "Bonus bet" : "Stake"}</span> <b>${money(b.stake)}</b></div><div><span>Odds</span> <b>${odds(b.price)}</b></div><div><span>${data.bonusOf[b.bet_id] ? "Pays if it wins" : "Returns"}</span> <b>${money(data.bonusOf[b.bet_id] ? b.stake * (b.price - 1) : b.stake * b.price)}</b></div></div>
-     ${data.openLegs.some(l => l.bet_id === b.bet_id) ? `<div class="muted" style="margin-top:8px;font-size:12px">Marks itself won or lost when the games finish.</div>` : `<button class="ghost small" style="margin-top:10px" data-settle="${esc(b.bet_id)}">Mark result</button>`}</div>`).join("")
+     ${data.openLegs.some(l => l.bet_id === b.bet_id) ? "" : `<button class="ghost small" style="margin-top:10px" data-settle="${esc(b.bet_id)}">Mark result</button>`}</div>`).join("")
     : `<div class="card empty">No open bets.</div>`);
   h += `<div class="muted" style="text-align:center;margin-top:14px;font-size:13px">Settled bets are in Results.</div>`;
   return h;
@@ -1309,6 +1309,34 @@ async function pickSheet() {
   show(); $("#lq").focus();
 }
 
+// One-tap logging for a challenge step: the suggested legs, bookmaker and stake are filled in; confirm the odds and stake, then save.
+function chalSheet(ids, book, stake, bonus, run, step) {
+  const legs = ids.map(findRec).filter(Boolean);
+  if (!legs.length) return toast("That pick has gone. Pull down to refresh.");
+  const price = legs.reduce((p, l) => p && priceAt(l, book) ? p * priceAt(l, book) : null, 1);
+  openSheet(`<div class="sel">Challenge step ${step}${bonus ? " (bonus bet)" : ""}</div><div class="muted" style="margin-top:4px">At ${esc(bookName(book))}</div>
+    <div style="margin-top:8px">${legs.map(l => `<div class="leg"><div>${pico(l)}${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.home_team)} v ${esc(l.away_team)} · ${esc(when(l.start_time))}</div></div><b>${odds(priceAt(l, book) || l.sportsbet_price)}</b></div>`).join("")}</div>
+    <label>Odds you got</label><input id="cp" inputmode="decimal" value="${price ? odds(price) : ""}">
+    <label>${bonus ? "Bonus bet ($)" : "Stake ($)"}</label><input id="cs" inputmode="decimal" value="${Number(stake).toFixed(2)}">
+    <button class="primary" id="cgo">Save bet</button><button class="ghost" style="width:100%;margin-top:8px" id="cno">Cancel</button><div class="err" id="cerr"></div>`);
+  $("#cno").onclick = closeSheet;
+  $("#cgo").onclick = async () => {
+    const p = parseFloat($("#cp").value), s = parseFloat($("#cs").value);
+    if (!(p > 1) || !(s > 0)) return ($("#cerr").textContent = "Enter the odds (above 1.00) and your stake.");
+    const multi = legs.length > 1, sameGame = new Set(legs.map(x => x.event_id)).size < legs.length;
+    const l = legs[0];
+    const args = { p_stake: s, p_price: p, p_bet_type: multi ? (sameGame ? "same_game_multi" : "multi") : "single", p_rec_ids: legs.map(x => x.rec_id),
+      p_description: multi ? legs.map(x => `${x.selection}${lineTxt(x)}`).join(" + ") : `${l.home_team} v ${l.away_team} | ${mkt(l.market)} | ${l.selection}${lineTxt(l)}`,
+      p_competition: null, p_account: book, p_bonus: bonus };
+    $("#cgo").disabled = true;
+    const { data: bid, error } = await sb.rpc("log_bet", args);
+    if (error) { $("#cgo").disabled = false; return ($("#cerr").textContent = error.message); }
+    if (bonus) { const c = (full.bonusHeld || []).filter(x => x.account === book).sort((a, b) => Math.abs(a.amount - s) - Math.abs(b.amount - s))[0];
+      if (c) await sb.rpc("close_bonus", { p_bonus_id: Number(c.bonus_id), p_kind: "used", p_bet_id: bid }); }
+    await sb.rpc("add_challenge_bet", { p_bet_id: bid, p_run: run, p_step: step });
+    closeSheet(); await load(); toast(`Saved as ${bid}`);
+  };
+}
 function placeSheet(id, opt = {}) {
   let r = null, legs = null, title = "Log a bet", price = "", stake = "", desc = "";
   if (id === "pb") {
