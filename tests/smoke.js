@@ -13,7 +13,7 @@ const espnSum = {boxscore:{players:[{statistics:[{keys:["minutes","points","rebo
 const types = { '.js':'application/javascript', '.html':'text/html', '.png':'image/png', '.webmanifest':'application/manifest+json' };
 // What each tab must show with the fake data
 const expect = {
-  Today: ['$5 to $1,000 challenge', 'Attempt 2', 'Step 2: turn $10.25 into $20.00', '2 past attempts', 'Value bets only', 'Sydney Kings', 'Only these get a bet', 'if the price is still', 'Fun and challenge', 'price 3 h old', 'FUN PICK', 'Our analysis: 2 games', 'Power Ball', 'Price checked 3 hours ago', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
+  Today: ['$5 to $1,000 challenge', 'Attempt 2', 'Step 2: turn $10.25 into $20.00', '2 past attempts', 'Value bets only', 'Sydney Kings', 'Only these get a bet', 'if the price is still', 'Fun and challenge', 'price 3 h old', 'FUN', 'Our analysis: 2 games', 'Power Ball', 'Price checked 3 hours ago', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
   'My bets': ['Game postponed · leg void', 'Melbourne United', '8 pts, 15 min, 3 reb, 2 ast (line 6.5)', 'Settled bets are in Results'],
   Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%', 'Settled', 'tap to change'],
   'My account': ['Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],
@@ -123,6 +123,15 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (!mi.includes('3 legs')) fail(`${name} card multi: ${mi}`);
       await p.screenshot({ path: path.join(out, `${name}_CardMulti.png`) });
       await p.click('#pno'); await p.waitForTimeout(200); }
+    // Fun picks: one list, ticks make a multi.
+    { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
+      if (!(await p.locator('details.funsec[open]').count())) await p.click('details.funsec > summary');
+      await p.click('details.funlist > summary'); await p.waitForTimeout(200);
+      const n = await p.locator('details.funlist .funtick').count();
+      if (n < 1) fail(`${name} fun list: no picks`);
+      if (n >= 2) { await p.locator('.funtick').nth(0).check(); await p.locator('.funtick').nth(1).check(); await p.waitForTimeout(100);
+        if (await p.locator('#funmulti').isDisabled()) fail(`${name} fun list: multi button still off`); }
+      await p.screenshot({ path: path.join(out, `${name}_FunList.png`) }); }
     // Build a multi: recommended picks listed to tick, Next opens the log sheet as a multi.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
       if (!(await p.locator('#mkmulti').count())) fail(`${name} build multi: no button`);
@@ -140,6 +149,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
       const gv = p.locator('main .card.pc.hot').first();
       if (!(await gv.getAttribute('class')).includes('open')) { await gv.locator('.more-t').click(); await p.waitForTimeout(250); }
+      const gvId = await gv.getAttribute('data-rec');
       await gv.locator('[data-place]').click(); await p.waitForTimeout(400);
       if (await p.locator('#pbid').count()) fail(`${name} pay with: bonus list shown for a cash bet`);
       await p.click('#paybonus'); await p.waitForTimeout(150);
@@ -148,7 +158,9 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (await p.locator('#pbonus').isChecked()) fail(`${name} pay with: Cash didn't select`);
       await p.fill('#ps', '2'); await p.click('#pgo'); await p.waitForTimeout(1500);
       if (!(await p.locator('nav button.on').innerText()).includes('Today')) fail(`${name} save: left the Today tab`);
-      if (await p.locator('#sheetbg').isVisible()) fail(`${name} save: sheet still open`); }
+      if (await p.locator('main .card.pc.hot[data-rec="' + gvId + '"]').count()) fail(`${name} save: placed card still on Today`);
+      if (await p.locator('#sheetbg').isVisible()) fail(`${name} save: sheet still open`);
+      await p.evaluate(() => localStorage.removeItem('justPlaced')); await p.reload(); await p.waitForTimeout(1500); await p.click('details.funsec > summary'); await p.waitForTimeout(200); }
     // Challenge: "I placed it" opens the log sheet with the whole pot as the stake.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
       await p.locator('main [data-chal]').first().click(); await p.waitForTimeout(400);

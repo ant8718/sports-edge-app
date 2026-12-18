@@ -193,10 +193,26 @@ const STYLES = { aggressive: [1, .20], standard: [.5, .10], cautious: [.25, .05]
 const TABS = ["today", "bets", "results", "account", "record"];
 let isAdmin = false;   // the owner sees the Admin tab: the whole system's record and the go-live tests
 let slideDir = "", counted = false;
-// After logging a bet: close the sheet and fetch fresh data. Stay on the same tab; the bet moves to My bets.
-async function savedGo(bid) {
-  closeSheet(); await load();
+// The sides of bets saved on this phone, kept until the game starts, so a saved pick leaves Today at once
+// (even before the database answers) and a later scan's copy of it doesn't come back.
+const sideKey = x => `${x.event_id}|${x.market}|${x.selection}`;
+function justPlaced() {
+  let h = {}; try { h = JSON.parse(localStorage.getItem("justPlaced") || "{}"); } catch (e) {}
+  const now = Date.now(), out = {};
+  for (const [k, v] of Object.entries(h)) if (new Date(v.until).getTime() > now) out[k] = v;
+  return out;
+}
+// After logging a bet: mark it placed straight away, close the sheet, then fetch fresh data. Stay on the same tab.
+async function savedGo(bid, recs = [], type = "single") {
+  recs = recs.filter(Boolean);
+  if (full && recs.length) {
+    if (type === "single") { const h = justPlaced(); recs.forEach(r => { h[sideKey(r)] = { bet: bid, until: r.start_time }; });
+      localStorage.setItem("justPlaced", JSON.stringify(h)); }
+    recs.forEach(r => { full.betOf[r.rec_id] = bid; if (type === "single") full.soloOf[r.rec_id] = bid; });
+  }
+  closeSheet(); render();
   toast(`Saved as ${bid}. It's in My bets.`);
+  await load();
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   if (b.dataset.tab === tab) { app.scrollTo({ top: 0, behavior: "smooth" }); return; }
@@ -297,9 +313,9 @@ function alertRec(a) {
 }
 function alertLive(a) {
   const k = a.kind;
-  if (k === "good_value") { const r = alertRec(a); return !!r && !data.betOf[r.rec_id]; }
-  if (k === "powerball") return data.pb.length > 0 && Date.now() - new Date(a.sent_at || 0).getTime() < 36 * 36e5;
-  if (k === "funpick") return !!funPick(r => data.betOf[r.rec_id]);
+  if (k === "good_value") { const r = alertRec(a); return !!r && !data.soloOf[r.rec_id]; }
+  if (k === "powerball") return data.pb.length > 0 && !data.pb.some(r => data.betOf[r.rec_id]) && Date.now() - new Date(a.sent_at || 0).getTime() < 36 * 36e5;
+  if (k === "funpick") return funList().some(r => !data.soloOf[r.rec_id]);
   return k === "settled" || k === "quiet" || (k === "health" && isAdmin);
 }
 function goTab(t) { const b = $(`#nav [data-tab=${t}]`); sport = "all"; if (tab !== t && b) b.click(); else render(); }
@@ -310,14 +326,15 @@ function goAlert(a) {
   if (k === "good_value") {
     const r = alertRec(a);
     if (!r) return toast("That pick has gone: the price moved or the game started.");
-    if (data.betOf[r.rec_id]) { goTab("bets"); return toast("You've already placed this one. It's in My bets."); }
+    if (data.soloOf[r.rec_id]) { goTab("bets"); return toast("You've already placed this one. It's in My bets."); }
     goTab("today");
     return scrollTo(`.card[data-rec="${r.rec_id}"]`, true);
   }
   if (k === "powerball" || k === "funpick") {
-    funOpen = true; goTab("today");
+    if (k === "powerball" && data.pb.some(r => data.betOf[r.rec_id])) { goTab("bets"); return toast("You've placed today's Power Ball. It's in My bets."); }
+    funOpen = true; if (k === "funpick") funListOpen = true; goTab("today");
     return scrollTo(k === "powerball" ? () => { const b = $("#placepb"); return b && b.closest(".card"); }
-      : () => { const f = funPick(r => data.betOf[r.rec_id]); return f && app.querySelector(`details.funsec .card[data-rec="${f.rec_id}"]`); });
+      : () => app.querySelector("details.funlist"));
   }
   if (k === "settled") return goTab("results");
   if (k === "health" && isAdmin) return goTab("record");
@@ -393,9 +410,18 @@ async function load() {
     if (hit) betOf[r.rec_id] = hit.id;
   }
   // A later scan gives the same pick a new id: treat it as placed if an open bet already has that game, market and side.
-  const sideKey = x => `${x.event_id}|${x.market}|${x.selection}`;
   const openSide = {}; (openLegs || []).forEach(l => { openSide[sideKey(l)] = l.bet_id; });
   for (const r of today) if (!betOf[r.rec_id] && openSide[sideKey(r)]) betOf[r.rec_id] = openSide[sideKey(r)];
+  // Singles he has bet: those picks stop showing as singles (GV cards, fun pick, bonus singles). Multis can still use the leg.
+  const typeOf = {}; [...open, ...results].forEach(b => { typeOf[b.bet_id] = b.bet_type; });
+  const soloSide = {}; (openLegs || []).forEach(l => { if (typeOf[l.bet_id] === "single") soloSide[sideKey(l)] = l.bet_id; });
+  const jp = justPlaced();
+  const soloOf = {};
+  for (const r of today) {
+    const b = betOf[r.rec_id];
+    if ((b && (typeOf[b] === "single" || !typeOf[b])) || soloSide[sideKey(r)] || jp[sideKey(r)]) soloOf[r.rec_id] = b || soloSide[sideKey(r)] || "just placed";
+    if (!betOf[r.rec_id] && jp[sideKey(r)]) betOf[r.rec_id] = "just placed";
+  }
   P = Object.assign({ alert_good_value: "on", alert_powerball: "on", alert_settled: "on", alert_health: "on", stake_style: "standard", sports_hidden: "", break_until: null }, prefs || {});
   const hidden = hiddenSports();
   // Stake style scales every suggested stake and caps it at a share of the balance. Hidden sports drop out of picks and the Power Ball.
@@ -408,7 +434,7 @@ async function load() {
   isAdmin = owner === true;
   $("#nav [data-tab=record]").hidden = !isAdmin;
   if (!isAdmin && tab === "record") tab = "today";
-  full = { alerts: alerts || [], evening: evening || [], coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [] };
+  full = { alerts: alerts || [], evening: evening || [], coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [], soloOf };
   const firstRun = !localStorage.getItem("introSeen");
   if (!firstRun) celebrate(results);   // no confetti over the intro
   refreshLive();
@@ -566,6 +592,13 @@ function render() {
   app.querySelectorAll("[data-bday]").forEach(b => b.onclick = () => { bday = b.dataset.bday; render(); });
   app.querySelectorAll("details.bonusd").forEach(d => d.ontoggle = () => { bopen[d.dataset.bk] = d.open;
     const s = d.querySelector("summary .muted"); if (s) s.textContent = d.open ? "Hide ▴" : "Show ▾"; });
+  const fld = app.querySelector("details.funlist"); if (fld) fld.ontoggle = () => { funListOpen = fld.open; };
+  const fm = $("#funmulti");
+  if (fm) { const ticked = () => [...app.querySelectorAll(".funtick:checked")].map(c => c.value);
+    app.querySelectorAll(".funtick").forEach(c => c.onchange = () => { const n = ticked().length; fm.disabled = n < 2; fm.textContent = n < 2 ? "Tick 2 or more to make a multi" : `Make a ${n}-leg multi`; });
+    fm.onclick = () => { const ids = ticked(); if (ids.length >= 2) placeSheet(ids[0], { legs: ids.slice(1), stake: 3 }); }; }
+  app.querySelectorAll("[data-vmulti]").forEach(b => { const ids = b.dataset.vmulti.split(",");
+    b.onclick = () => placeSheet(ids[0], { book: b.dataset.book, legs: ids.slice(1), stake: Number(b.dataset.stake) }); });
   app.querySelectorAll("[data-bonusmulti]").forEach(b => { const ids = b.dataset.bonusmulti.split(",");
     b.onclick = () => placeSheet(ids[0], { bonus: true, book: b.dataset.book, legs: ids.slice(1) }); });
   const other = $("#other"); if (other) other.onclick = () => pickSheet();
@@ -716,7 +749,9 @@ function bonusPicks(placed, book) {
   }
   singles.sort((x, y) => y.keep - x.keep).splice(3);
   // Multi: legs whose price is closest to fair (highest win chance x price), one per game.
-  const legs = data.today.filter(ok).map(r => ({ r, p: priceAt(r, book) })).filter(x => x.p >= 1.25 && x.p <= 4)
+  // Multi legs can reuse a pick he has already bet as a single.
+  const okLeg = r => r.tier !== "WATCH" && r.probability > 0 && bonusWindow(r.start_time);
+  const legs = data.today.filter(okLeg).map(r => ({ r, p: priceAt(r, book) })).filter(x => x.p >= 1.25 && x.p <= 4)
     .sort((a, b) => b.r.probability * b.p - a.r.probability * a.p).slice(0, 18);
   let best = null;
   const tryM = ls => {
@@ -733,11 +768,28 @@ function bonusPicks(placed, book) {
   const out = [...singles];
   if (best) out.push(best);
   const x = data.pb[0];
-  if (x && (x.book || "sportsbet") === book && !data.pb.some(placed) && x.true_prob > 0 && bonusWindow(x.start_time))
+  if (x && (x.book || "sportsbet") === book && !data.pb.some(r => data.betOf[r.rec_id]) && x.true_prob > 0 && bonusWindow(x.start_time))
     out.push({ pb: true, book, p: Number(x.combined_price), prob: Number(x.true_prob), keep: x.true_prob * (x.combined_price - 1) });
   return out.sort((a, b) => b.keep - a.keep);
 }
-let bday = "week", funOpen = false;
+let bday = "week", funOpen = false, funListOpen = false;
+// Today's fun picks: chosen once per day (Sydney) and kept, so placing one doesn't bring up a new one.
+// Up to 5 of the closest-to-fair bets priced 1.50 to 3.50 in the next 30 hours. Matched to the latest scan by game, market and side.
+function funList() {
+  const day = sydToday(), src = (full && full.today) || [], now = Date.now(), until = now + 30 * 36e5;
+  let st = {}; try { st = JSON.parse(localStorage.getItem("funList") || "{}"); } catch (e) {}
+  if (st.day !== day || !(st.keys || []).length) {
+    const xs = src.filter(r => (r.tier === "LEAN" || r.tier === "PICK") && r.sportsbet_price >= 1.5 && r.sportsbet_price <= 3.5 && r.probability > 0
+        && new Date(r.start_time).getTime() > now && new Date(r.start_time).getTime() < until && !full.soloOf[r.rec_id] && !hiddenSports().includes(r.competition))
+      .sort((a, b) => (b.ev - a.ev) || (b.probability - a.probability));
+    const keys = [], games = new Set();
+    for (const r of xs) { if (keys.length >= 5) break; if (games.has(r.event_id + r.market)) continue; games.add(r.event_id + r.market); keys.push(sideKey(r)); }
+    st = { day, keys };
+    if (keys.length) localStorage.setItem("funList", JSON.stringify(st));
+  }
+  const ids = new Set((data.today || []).map(r => r.rec_id));
+  return st.keys.map(k => src.filter(r => sideKey(r) === k && new Date(r.start_time).getTime() > now && ids.has(r.rec_id)).sort((a, b) => b.rec_id - a.rec_id)[0]).filter(Boolean);
+}
 const bopen = {};
 const sydToday = () => new Date().toLocaleDateString("en-CA", { timeZone: TZ });
 function expiryTxt(d) {
@@ -951,6 +1003,46 @@ function renderChallenge(placed) {
     <div class="muted" style="margin-top:10px;font-size:13px">Value bets only. At $100 and $500 half is banked, so a later loss doesn't take it all. Stop at $1,000 and withdraw it. Chance of reaching $1,000 from here: about 1 in ${Math.round(1 / chance).toLocaleString("en-AU")}. Each $5 start counts towards your loss limit.</div>
     ${histHtml}</div>`;
 }
+// Value multi of the day: 2-3 legs from different games at one bookmaker, every leg at or above its fair price,
+// together worth at least +3% with a 15%+ win chance. Legs he has already bet as singles can be reused.
+function valueMulti() {
+  const now = Date.now(), until = now + 36 * 36e5;
+  let best = null;
+  for (const a of data.accts || []) {
+    const book = a.account;
+    const legs = data.today.filter(r => r.tier !== "WATCH" && r.probability > 0 && !hiddenSports().includes(r.competition)
+        && new Date(r.start_time).getTime() > now && new Date(r.start_time).getTime() < until)
+      .map(r => ({ r, p: Number(priceAt(r, book)) })).filter(x => x.p >= 1.3 && x.p <= 3.5 && x.r.probability * x.p >= 1)
+      .sort((x, y) => y.r.probability * y.p - x.r.probability * x.p).slice(0, 15);
+    const tryM = ls => {
+      if (new Set(ls.map(x => x.r.event_id)).size < ls.length) return;
+      const p = ls.reduce((m, x) => m * x.p, 1), prob = ls.reduce((m, x) => m * x.r.probability, 1), ev = prob * p - 1;
+      if (ev < 0.03 || prob < 0.15) return;
+      if (!best || ev > best.ev || (ev === best.ev && prob > best.prob)) best = { legs: ls.map(x => x.r), prices: ls.map(x => x.p), book, p, prob, ev };
+    };
+    for (let i = 0; i < legs.length; i++) for (let j = i + 1; j < legs.length; j++) {
+      tryM([legs[i], legs[j]]);
+      for (let k = j + 1; k < legs.length; k++) tryM([legs[i], legs[j], legs[k]]);
+    }
+  }
+  if (best) {
+    const bal = data.bank ? Number(data.bank.balance) : 0;
+    const [mult] = STYLES[P.stake_style] || STYLES.standard;
+    best.stake = Math.max(MIN_STAKE, Math.round(Math.min(0.5 * mult * best.ev / (best.p - 1), 0.05) * bal * 100) / 100);
+  }
+  return best;
+}
+function valueMultiCard() {
+  const m = valueMulti();
+  if (!m) return `<div class="muted" style="margin:6px 0 4px;font-size:13px">No value multi today: no 2 or 3 picks at one bookmaker are each at or above their fair price.</div>`;
+  const b0 = data.betOf[m.legs[0].rec_id];
+  if (b0 && m.legs.every(r => data.betOf[r.rec_id] === b0) && !data.soloOf[m.legs[0].rec_id]) return `<div class="card muted">Placed. Today's value multi is under My bets.</div>`;
+  return `<div class="card"><div class="row"><div class="sel">Value multi: ${m.legs.length} legs at ${odds(m.p)}</div><span class="tag GOOD_VALUE">MULTI</span></div>
+    ${m.legs.map((r, i) => `<div class="setrow"><div style="min-width:0"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}${data.soloOf[r.rec_id] ? " · you have this single" : ""}</div></div><b>${odds(m.prices[i])}</b></div>`).join("")}
+    <div class="nums"><div><span>${esc(bookName(m.book))}</span> <b>${odds(m.p)}</b></div><div><span>Win chance</span> <b>${(m.prob * 100).toFixed(0)}%</b></div><div><span>Value</span> <b class="won">${pct(m.ev)}</b></div><div><span>Stake</span> <b>${money(m.stake)}</b></div></div>
+    <div class="verdict bet"><b>BET ${money(m.stake)}</b> at ${esc(bookName(m.book))} if the combined price is still ${odds(m.p)} or better. Each leg pays at least its fair price, so together they pay more than the chance is worth. Wins about ${Math.round(m.prob * 100)} in 100, so expect plenty of losses.</div>
+    <div class="acts"><button class="primary" data-vmulti="${m.legs.map(r => r.rec_id).join(",")}" data-book="${esc(m.book)}" data-stake="${m.stake}">I placed this multi</button></div></div>`;
+}
 // Fun pick of the day: the closest-to-fair bet priced 1.50 to 3.50 in the next 30 hours (same rule as the engine's alert).
 function funPick(placed) {
   const until = Date.now() + 30 * 36e5;
@@ -980,7 +1072,7 @@ function renderToday() {
   finally { data.today = all; }
 }
 function renderTodayInner() {
-  const placed = r => data.betOf[r.rec_id];
+  const placed = r => data.soloOf[r.rec_id];   // bet as a single: hide it as a single
   const good = data.today.filter(r => r.tier === "GOOD_VALUE" && !placed(r));
   const placedGood = data.today.filter(r => r.tier === "GOOD_VALUE" && placed(r)).length;
   if (onBreak()) return healthBanner() + `<div class="card brk"><div class="sel">You're taking a break</div>
@@ -988,20 +1080,27 @@ function renderTodayInner() {
     <div class="muted" style="margin-top:10px">Need to talk? <a href="tel:1800858858" style="color:var(--lean)">Gambling Help Online 1800 858 858</a> (free, 24/7).</div></div>`;
   let h = healthBanner() + `<h2>Good value</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Only these get a bet. The ring is the win chance. The green or red % is what each $1 returns over time at that price. A likely winner is only a good bet when the price pays more than its chance is worth.</div>` + clvWarn() + (good.length ? good.map(r => recCard(r, true)).join("")
     : `<div class="card empty">${placedGood ? "" : RADAR}${placedGood ? "You've placed today's good value bets. They're under My bets." : "Nothing good enough right now. Your bookmakers are at or below the fair price on everything checked. No bet is the right call."}</div>`);
+  h += valueMultiCard();
   if (good.length) h += multiBtn("mkmulti");
   const lower = renderAnalysis(placed);
   h += renderBonus(placed);
   h += `<h2>Research</h2>` + lower;
   // Fun bets: their own section at the end, kept apart from the value picks and the edge record.
   let fun = "";
-  const fp = funPick(placed);
-  if (fp) { const [fb, fpr] = recPrices(fp)[0] || [recBook(fp), fp.sportsbet_price];
-    fun += `<div class="card pb" data-rec="${fp.rec_id}"><div class="row"><div style="min-width:0"><div class="sel">${pico(fp)}${esc(fp.selection)}${esc(lineTxt(fp))}</div>
-      <div class="game">${esc(fp.competition)} · ${esc(fp.home_team)} v ${esc(fp.away_team)} · ${esc(when(fp.start_time))}</div></div><span class="tag POWERBALL">FUN PICK</span></div>
-      <div class="nums"><div><span>${esc(bookName(fb))}</span> <b>${odds(fpr)}</b></div><div><span>Win chance</span> <b>${Math.round(fp.probability * 100)}%</b></div><div><span>Suggested</span> <b>$3 or less</b></div></div>
-      <div class="muted" style="margin-top:6px">The closest-to-fair bet today at a price of 1.50 to 3.50. ${fp.ev >= 0 ? "About break-even." : `It loses about ${Math.round(-fp.ev * 100)}c per $1 on average.`}</div>
-      <div class="acts"><button class="ghost" data-fun="${fp.rec_id}">I placed the fun pick</button><button class="ghost" data-dismiss="${fp.rec_id}">Hide</button></div></div>`; }
-  if (data.pb.length && data.pb.some(placed)) {
+  const fl = funList();
+  if (fl.length) {
+    const nPlaced = fl.filter(r => data.soloOf[r.rec_id]).length;
+    fun += `<details class="funlist card pb"${funListOpen ? " open" : ""}><summary><div class="row" style="width:100%"><div class="sel">Fun picks: ${fl.length} today${nPlaced ? ` · ${nPlaced} placed` : ""}</div><span class="tag POWERBALL">FUN</span></div>
+      <div class="game" style="margin-top:2px">The closest-to-fair bets at 1.50 to 3.50, picked once each morning. $3 or less each.</div></summary>
+      ${fl.map(r => { const [fb, fpr] = recPrices(r)[0] || [recBook(r), r.sportsbet_price]; const done = data.soloOf[r.rec_id];
+        return `<div class="setrow" data-rec="${r.rec_id}"><label style="display:flex;gap:10px;align-items:center;margin:0;min-width:0;flex:1">${done ? "" : `<input type="checkbox" class="funtick" value="${r.rec_id}" style="width:auto;margin:0">`}<div style="min-width:0">
+          <div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div>
+          <div class="game">${esc(bookName(fb))} ${odds(fpr)} · wins ${Math.round(r.probability * 100)}% · ${r.ev >= 0 ? "about break-even" : `loses about ${Math.round(-r.ev * 100)}c per $1`}</div></div></label>
+          ${done ? `<span class="won" style="white-space:nowrap">✓ Placed</span>` : `<button class="ghost small" style="width:auto;margin:0" data-fun="${r.rec_id}">I placed it</button>`}</div>`; }).join("")}
+      ${fl.filter(r => !data.soloOf[r.rec_id]).length >= 2 ? `<button class="ghost" style="width:100%;margin-top:10px" id="funmulti" disabled>Tick 2 or more to make a multi</button>
+      <div class="muted" style="margin-top:6px;font-size:13px">A multi of fun picks loses a bit more on average than the singles, because each leg's bookie margin multiplies. Keep it small.</div>` : ""}</details>`;
+  }
+  if (data.pb.length && data.pb.some(r => data.betOf[r.rec_id])) {
     fun += `<div class="card muted">Placed. Today's Power Ball is under My bets.</div>`;
   } else if (data.pb.length) {
     const p = data.pb[0];
@@ -1015,7 +1114,7 @@ function renderTodayInner() {
   }
   // Fun pick, Power Ball and the challenge: one section, closed by default, below the value picks and research.
   const chal = renderChallenge(placed).replace(/^<h2>([^<]*)<\/h2>/, `<div class="sh">$1</div>`);
-  if (fun || chal) h += `<details class="funsec"${funOpen ? " open" : ""}><summary><h2>Fun and challenge</h2><span class="muted">${[fp ? "fun pick" : "", data.pb.length ? "Power Ball" : "", chal ? "$5 to $1,000" : ""].filter(Boolean).join(" · ")}</span></summary>
+  if (fun || chal) h += `<details class="funsec"${funOpen ? " open" : ""}><summary><h2>Fun and challenge</h2><span class="muted">${[fl.length ? "fun picks" : "", data.pb.length ? "Power Ball" : "", chal ? "$5 to $1,000" : ""].filter(Boolean).join(" · ")}</span></summary>
     <div class="muted" style="margin:2px 0 8px;font-size:13px">For entertainment only: small stakes, and they typically lose a little on average. They aren't value picks.</div>${fun}${chal}</details>`;
   h += `<button class="ghost" style="width:100%;margin-top:14px" id="other">Log a bet: search player or team</button>`;
   return h;
@@ -1522,7 +1621,7 @@ function chalSheet(ids, book, stake, bonus, run, step) {
     if (bonus) { const c = (full.bonusHeld || []).filter(x => x.account === book).sort((a, b) => Math.abs(a.amount - s) - Math.abs(b.amount - s))[0];
       if (c) await sb.rpc("close_bonus", { p_bonus_id: Number(c.bonus_id), p_kind: "used", p_bet_id: bid }); }
     await sb.rpc("add_challenge_bet", { p_bet_id: bid, p_run: run, p_step: step });
-    await savedGo(bid);
+    await savedGo(bid, legs, legs.length > 1 ? "multi" : "single");
   };
 }
 function placeSheet(id, opt = {}) {
@@ -1656,7 +1755,7 @@ function placeSheet(id, opt = {}) {
     if (error) { $("#pgo").disabled = false; return ($("#perr").textContent = error.message); }
     if (usedId) await sb.rpc("close_bonus", { p_bonus_id: Number(usedId), p_kind: "used", p_bet_id: bid });
     if (opt.challenge) await sb.rpc("add_challenge_bet", { p_bet_id: bid, p_run: opt.challenge.run, p_step: opt.challenge.step });
-    await savedGo(bid);
+    await savedGo(bid, (args.p_rec_ids || []).map(findRec), args.p_bet_type);
   };
 }
 
