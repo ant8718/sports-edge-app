@@ -306,14 +306,18 @@ function render() {
     hideRec(id); setTimeout(() => { render(); toast("Hidden. Show it again at the bottom of Today."); }, 260); };
   app.querySelectorAll("[data-dismiss]").forEach(b => b.onclick = () => dismiss(b.closest(".card"), b.dataset.dismiss));
   const unhide = $("#unhide"); if (unhide) unhide.onclick = () => { localStorage.removeItem(HKEY); render(); };
-  // Swipe a pick card left to hide it.
+  // Swipe (finger) or drag (mouse) a pick card left to hide it. Pointer events cover both.
   if (tab === "today") app.querySelectorAll(".card[data-rec]").forEach(c => {
-    let x0 = null, y0 = null, dx = 0;
-    c.addEventListener("touchstart", e => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; c.style.transition = ""; }, { passive: true });
-    c.addEventListener("touchmove", e => { if (x0 == null) return; dx = e.touches[0].clientX - x0; const dy = e.touches[0].clientY - y0;
-      if (Math.abs(dy) > Math.abs(dx)) { x0 = null; c.style.transform = ""; return; } if (dx < 0) c.style.transform = `translateX(${dx}px)`; }, { passive: true });
-    c.addEventListener("touchend", () => { if (x0 == null) return; x0 = null;
-      if (dx < -90) dismiss(c, c.dataset.rec); else { c.style.transition = "transform .2s"; c.style.transform = ""; } });
+    let x0 = null, y0 = null, dx = 0, drag = false;
+    c.addEventListener("pointerdown", e => { if (e.button > 0 || e.target.closest("button,a,summary,input,select")) return;
+      x0 = e.clientX; y0 = e.clientY; dx = 0; drag = false; c.style.transition = ""; });
+    c.addEventListener("pointermove", e => { if (x0 == null) return; dx = e.clientX - x0; const dy = e.clientY - y0;
+      if (!drag) { if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { x0 = null; return; }
+        if (Math.abs(dx) > 10) { drag = true; try { c.setPointerCapture(e.pointerId); } catch (_) {} c.style.userSelect = "none"; } }
+      if (drag) c.style.transform = `translateX(${Math.min(0, dx)}px)`; });
+    const end = () => { if (x0 == null) return; x0 = null; c.style.userSelect = "";
+      if (drag && dx < -90) dismiss(c, c.dataset.rec); else if (drag) { c.style.transition = "transform .2s"; c.style.transform = ""; } };
+    c.addEventListener("pointerup", end); c.addEventListener("pointercancel", () => { x0 = null; c.style.transform = ""; c.style.userSelect = ""; });
   });
   app.querySelectorAll("[data-bonus]").forEach(b => b.onclick = () => placeSheet(b.dataset.bonus, { bonus: true, book: b.dataset.book }));
   app.querySelectorAll("[data-settle]").forEach(b => b.onclick = () => settleSheet(b.dataset.settle));

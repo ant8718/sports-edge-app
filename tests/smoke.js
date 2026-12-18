@@ -117,6 +117,23 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (!(after < before)) fail(`${name} hide: card still there (${before} -> ${after})`);
       if (!(await p.locator('#unhide').count())) fail(`${name} hide: no Show again button`);
       await p.click('#unhide'); await p.waitForTimeout(500);
+      // Drag a card left with the mouse.
+      { const card = p.locator('main .card[data-rec]').nth(1); await card.scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
+        const bx = await card.boundingBox(); const y = bx.y + 40, x = bx.x + bx.width - 30;
+        if (name === 'phone') {   // a real finger swipe, with a little vertical wobble
+          const cdp = await p.context().newCDPSession(p);
+          const t = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+          await t('touchStart', [{ x, y }]);
+          for (let k = 1; k <= 8; k++) await t('touchMove', [{ x: x - k * 25, y: y + (k % 2) * 2 }]);
+          await t('touchEnd', []);
+        } else {
+          await p.mouse.move(x, y); await p.mouse.down();
+          for (let k = 1; k <= 8; k++) await p.mouse.move(x - k * 25, y);
+          await p.mouse.up();
+        }
+        await p.waitForTimeout(700);
+        if ((await p.locator('main .card[data-rec]').count()) !== before - 1) fail(`${name} drag: card not hidden`);
+        await p.click('#unhide'); await p.waitForTimeout(500); }
       if ((await p.locator('main .card[data-rec]').count()) !== before) fail(`${name} hide: Show again didn't restore`); }
     // Settings: open, flip a switch, change stake style, hide a sport, start a break.
     await p.click('#settings'); await p.waitForTimeout(400);
