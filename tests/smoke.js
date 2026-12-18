@@ -124,7 +124,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
           const cdp = await p.context().newCDPSession(p);
           const t = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
           await t('touchStart', [{ x, y }]);
-          for (let k = 1; k <= 8; k++) await t('touchMove', [{ x: x - k * 25, y: y + (k % 2) * 2 }]);
+          for (let k = 1; k <= 8; k++) { await t('touchMove', [{ x: x - k * 14, y: y + k * 3 }]); if (k === 5) await p.screenshot({ path: path.join(out, 'phone_Swipe.png') }); }
           await t('touchEnd', []);
         } else {
           await p.mouse.move(x, y); await p.mouse.down();

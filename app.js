@@ -302,22 +302,39 @@ function render() {
   const mb = $("#minibal"); if (mb) mb.textContent = big && big.dataset.count !== "" ? money(Number(big.dataset.count)) : "";
   onScroll();
   app.querySelectorAll("[data-place]").forEach(b => b.onclick = () => placeSheet(b.dataset.place));
-  const dismiss = (card, id) => { card.style.transition = "transform .25s, opacity .25s"; card.style.transform = "translateX(-110%)"; card.style.opacity = "0";
+  const dismiss = (card, id) => { card.style.animation = "none"; card.style.transition = "transform .25s, opacity .25s"; card.style.transform = "translateX(-110%)"; card.style.opacity = "0"; if (card.parentElement.classList.contains("swipe")) card.parentElement.classList.add("on");
     hideRec(id); setTimeout(() => { render(); toast("Hidden. Show it again at the bottom of Today."); }, 260); };
   app.querySelectorAll("[data-dismiss]").forEach(b => b.onclick = () => dismiss(b.closest(".card"), b.dataset.dismiss));
   const unhide = $("#unhide"); if (unhide) unhide.onclick = () => { localStorage.removeItem(HKEY); render(); };
-  // Swipe (finger) or drag (mouse) a pick card left to hide it. Pointer events cover both.
+  // Swipe (finger) or drag (mouse) a pick card left to hide it. The card follows the finger over a red "Hide" strip;
+  // past a quarter of its width, or a quick flick, it goes. Touch uses touch events so a sideways swipe can stop the page scrolling.
   if (tab === "today") app.querySelectorAll(".card[data-rec]").forEach(c => {
-    let x0 = null, y0 = null, dx = 0, drag = false;
-    c.addEventListener("pointerdown", e => { if (e.button > 0 || e.target.closest("button,a,summary,input,select")) return;
-      x0 = e.clientX; y0 = e.clientY; dx = 0; drag = false; c.style.transition = ""; });
-    c.addEventListener("pointermove", e => { if (x0 == null) return; dx = e.clientX - x0; const dy = e.clientY - y0;
-      if (!drag) { if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { x0 = null; return; }
-        if (Math.abs(dx) > 10) { drag = true; try { c.setPointerCapture(e.pointerId); } catch (_) {} c.style.userSelect = "none"; } }
-      if (drag) c.style.transform = `translateX(${Math.min(0, dx)}px)`; });
-    const end = () => { if (x0 == null) return; x0 = null; c.style.userSelect = "";
-      if (drag && dx < -90) dismiss(c, c.dataset.rec); else if (drag) { c.style.transition = "transform .2s"; c.style.transform = ""; } };
-    c.addEventListener("pointerup", end); c.addEventListener("pointercancel", () => { x0 = null; c.style.transform = ""; c.style.userSelect = ""; });
+    const w = document.createElement("div"); w.className = "swipe"; c.before(w); w.appendChild(c);
+    let x0 = null, y0 = null, t0 = 0, dx = 0, lock = null;   // lock: null until decided, then "x" or "y"
+    const start = (x, y) => { x0 = x; y0 = y; t0 = performance.now(); dx = 0; lock = null; c.style.transition = ""; };
+    const move = (x, y) => {
+      if (x0 == null) return false;
+      dx = x - x0; const dy = y - y0;
+      if (!lock && Math.hypot(dx, dy) > 8) lock = Math.abs(dx) > Math.abs(dy) * 0.8 ? "x" : "y";
+      if (lock !== "x") return false;
+      w.classList.add("on"); c.style.animation = "none"; c.style.transform = `translateX(${Math.min(0, dx)}px)`;
+      return true;
+    };
+    const end = () => {
+      if (x0 == null) return; x0 = null;
+      if (lock !== "x") return;
+      const speed = -dx / Math.max(1, performance.now() - t0);   // px per ms, leftward
+      if (dx < -c.offsetWidth * 0.25 || (dx < -40 && speed > 0.5)) dismiss(c, c.dataset.rec);
+      else { c.style.transition = "transform .2s"; c.style.transform = ""; setTimeout(() => w.classList.remove("on"), 200); }
+    };
+    const onBtn = e => e.target.closest("button,a,summary,input,select,label");
+    c.addEventListener("touchstart", e => { if (e.touches.length === 1 && !onBtn(e)) start(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+    c.addEventListener("touchmove", e => { if (move(e.touches[0].clientX, e.touches[0].clientY) && e.cancelable) e.preventDefault(); }, { passive: false });
+    c.addEventListener("touchend", end); c.addEventListener("touchcancel", end);
+    c.addEventListener("pointerdown", e => { if (e.pointerType !== "mouse" || e.button > 0 || onBtn(e)) return; start(e.clientX, e.clientY);
+      const mm = ev => { if (move(ev.clientX, ev.clientY)) { ev.preventDefault(); document.body.style.userSelect = "none"; } };
+      const mu = () => { document.removeEventListener("pointermove", mm); document.removeEventListener("pointerup", mu); document.body.style.userSelect = ""; end(); };
+      document.addEventListener("pointermove", mm); document.addEventListener("pointerup", mu); });
   });
   app.querySelectorAll("[data-bonus]").forEach(b => b.onclick = () => placeSheet(b.dataset.bonus, { bonus: true, book: b.dataset.book }));
   app.querySelectorAll("[data-settle]").forEach(b => b.onclick = () => settleSheet(b.dataset.settle));

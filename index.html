@@ -173,7 +173,10 @@
   .ours { display:flex; gap:14px; flex-wrap:wrap; margin-top:8px; font-size:13px; color:var(--muted); }
   .ours b { color:var(--text); margin-left:3px; }
   .acts { display:flex; gap:8px; margin-top:12px; } .acts button { margin:0; } .acts button:first-child { flex:1; } .acts button:last-child:not(:first-child) { width:auto; padding-left:16px; padding-right:16px; }
-  .card[data-rec] { touch-action:pan-y; }
+  .swipe { position:relative; margin-bottom:10px; border-radius:14px; }
+  .swipe > .card { margin-bottom:0; position:relative; }
+  .swipe.on::before { content:"Hide"; position:absolute; inset:0; border-radius:14px; background:var(--bad); color:#fff; font-weight:700;
+    display:flex; align-items:center; justify-content:flex-end; padding-right:22px; }
   .anr { margin:8px 0 0; padding-left:18px; color:var(--muted); font-size:13px; line-height:1.5; }
   details.bonusd > summary::-webkit-details-marker { display:none; }
   details.bonusd > summary::before { content:none; }
