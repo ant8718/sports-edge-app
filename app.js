@@ -189,6 +189,9 @@ if ("serviceWorker" in navigator) {
 // Stake styles: [multiplier on the engine's quarter-Kelly stake, cap as a share of balance]. Same as the engine's config.
 let pendingAlert = location.hash.startsWith("#alert=") ? location.hash : null;   // a phone alert opened the app
 const MIN_STAKE = 0.5;   // the bookies' smallest bet
+let limitLeft = Infinity; // loss limit left this month if every open cash bet lost
+// Suggested stake: at least the bookie minimum, never more than what's left of the loss limit (0 when under the minimum).
+const capStake = x => { const v = Math.min(Math.max(MIN_STAKE, x), Math.floor(limitLeft * 100) / 100); return v >= MIN_STAKE ? v : 0; };
 const STYLES = { aggressive: [1, .20], standard: [.5, .10], cautious: [.25, .05] };
 const TABS = ["today", "bets", "results", "account", "record"];
 let isAdmin = false;   // the owner sees the Admin tab: the whole system's record and the go-live tests
@@ -427,8 +430,11 @@ async function load() {
   // Stake style scales every suggested stake and caps it at a share of the balance. Hidden sports drop out of picks and the Power Ball.
   const [mult, cap] = STYLES[P.stake_style] || STYLES.standard;
   const capAmt = (bank ? Number(bank.balance) : 0) * cap;
+  // No stake bigger than what's left of the monthly loss limit if every open cash bet lost.
+  limitLeft = limit && limit.limit_amount != null ? Number(limit.limit_amount) - Number(limit.used || 0)
+    - open.filter(b => !bonusOf[b.bet_id]).reduce((t, b) => t + Number(b.stake || 0), 0) : Infinity;
   const todayP = today.filter(r => !hidden.includes(r.competition)).map(r => r.suggested_stake > 0
-    ? { ...r, suggested_stake: Math.max(MIN_STAKE, Math.round(Math.min(r.suggested_stake * mult, capAmt) * 100) / 100) } : r);
+    ? { ...r, suggested_stake: capStake(Math.round(Math.min(r.suggested_stake * mult, capAmt) * 100) / 100) } : r);
   const pbRun = pb.length ? pb.filter(r => r.run_id === (run && run.run_id)) : [];
   const latestPb = pbRun.some(l => hidden.includes(l.competition)) ? [] : pbRun;
   isAdmin = owner === true;
@@ -675,7 +681,7 @@ function whyThis(r) {
 // The call on each card in plain words: bet (how much, where, down to what price) or don't, and why.
 function callOf(r, book) {
   const per = Math.round(Math.abs(r.ev) * 100), wins = Math.round(r.probability * 100);
-  if (r.tier === "GOOD_VALUE") return `<div class="verdict bet"><b>${r.suggested_stake > 0 ? `BET ${money(r.suggested_stake)}` : "VALUE, NO STAKE NOW"}</b> at ${esc(bookName(book))}, if the price is still ${odds(r.worth_it_at)} or better. Wins about ${wins} in 100; the price pays more than that chance is worth (about +${per}c per $1 over time).</div>`;
+  if (r.tier === "GOOD_VALUE") return `<div class="verdict bet"><b>${r.suggested_stake > 0 ? `BET ${money(r.suggested_stake)}` : (limitLeft < MIN_STAKE ? "VALUE, BUT YOUR LOSS LIMIT IS NEARLY USED" : "VALUE, NO STAKE NOW")}</b> at ${esc(bookName(book))}, if the price is still ${odds(r.worth_it_at)} or better. Wins about ${wins} in 100; the price pays more than that chance is worth (about +${per}c per $1 over time).</div>`;
   if (r.tier === "LEAN") return `<div class="verdict"><b>NO BET</b> · close to fair: about break-even over time. Wins about ${wins} in 100, but the price only just pays for that.</div>`;
   if (r.tier === "PICK") return `<div class="verdict no"><b>DON'T BET</b> · below fair: the bookie has the edge (about -${per}c per $1). Wins about ${wins} in 100, but the price is too short for that chance.</div>`;
   if (r.tier === "WATCH") return `<div class="verdict"><b>CHECK FIRST</b> · this price is far above every other bookie. Usually a data error.</div>`;
@@ -1028,13 +1034,14 @@ function valueMulti() {
   if (best) {
     const bal = data.bank ? Number(data.bank.balance) : 0;
     const [mult] = STYLES[P.stake_style] || STYLES.standard;
-    best.stake = Math.max(MIN_STAKE, Math.round(Math.min(0.5 * mult * best.ev / (best.p - 1), 0.05) * bal * 100) / 100);
+    best.stake = capStake(Math.round(Math.min(0.5 * mult * best.ev / (best.p - 1), 0.05) * bal * 100) / 100);
   }
   return best;
 }
 function valueMultiCard() {
   const m = valueMulti();
   if (!m) return `<div class="muted" style="margin:6px 0 4px;font-size:13px">No value multi today: no 2 or 3 picks at one bookmaker are each at or above their fair price.</div>`;
+  if (!(m.stake > 0)) return `<div class="muted" style="margin:6px 0 4px;font-size:13px">There's a value multi today, but your loss limit is nearly used up, so no stake.</div>`;
   const b0 = data.betOf[m.legs[0].rec_id];
   if (b0 && m.legs.every(r => data.betOf[r.rec_id] === b0) && !data.soloOf[m.legs[0].rec_id]) return `<div class="card muted">Placed. Today's value multi is under My bets.</div>`;
   return `<div class="card"><div class="row"><div class="sel">Value multi: ${m.legs.length} legs at ${odds(m.p)}</div><span class="tag GOOD_VALUE">MULTI</span></div>
