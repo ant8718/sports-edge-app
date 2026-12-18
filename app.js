@@ -873,6 +873,13 @@ function renderBets() {
      <div class="nums"><div><span>${data.bonusOf[b.bet_id] ? "Bonus bet" : "Stake"}</span> <b>${money(b.stake)}</b></div><div><span>Odds</span> <b>${odds(b.price)}</b></div><div><span>${data.bonusOf[b.bet_id] ? "Pays if it wins" : "Returns"}</span> <b>${money(data.bonusOf[b.bet_id] ? b.stake * (b.price - 1) : b.stake * b.price)}</b></div></div>
      ${data.openLegs.some(l => l.bet_id === b.bet_id) ? `<div class="muted" style="margin-top:8px;font-size:12px">Marks itself won or lost when the games finish.</div>` : `<button class="ghost small" style="margin-top:10px" data-settle="${esc(b.bet_id)}">Mark result</button>`}</div>`).join("")
     : `<div class="card empty">No open bets.</div>`);
+  h += `<div class="muted" style="text-align:center;margin-top:14px;font-size:13px">Settled bets are in Results.</div>`;
+  return h;
+}
+
+function settledHtml() {
+  const tot = data.results.reduce((s, b) => s + Number(b.profit || 0), 0);
+  let h = "";
   h += `<h2>Settled</h2>` + (data.results.length ? `<div class="card"><table><tr><th>Bet</th><th>Odds</th><th>Stake</th><th>Profit</th></tr>${data.results.slice(0, 40).map(b =>
      `<tr data-settle="${esc(b.bet_id)}" style="cursor:pointer"><td>${esc(betTitle(b))}<div class="game">${esc(day(b.settled_at))} · tap to change</div></td><td>${odds(b.price)}</td><td>${money(b.stake)}${data.bonusOf[b.bet_id] ? '<div class="game">bonus</div>' : ""}</td><td class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}<div class="game">${RES[b.result] || b.result}</div></td></tr>`).join("")}
      <tr><td><b>Total</b></td><td></td><td>${money(data.results.reduce((s, b) => s + cashStake(b), 0))}</td><td class="${tot >= 0 ? "won" : "lost"}"><b>${tot > 0 ? "+" : ""}${money(tot)}</b></td></tr></table></div>`
@@ -1173,6 +1180,7 @@ function renderResults() {
       <table style="margin-top:10px"><tr><th>Bet</th><th>You got</th><th>CLV</th></tr>${bc.slice(0, 10).map(b => `<tr><td>${esc(b.selection)}<div class="game">${esc(day(b.placed_at))}</div></td><td>${odds(b.price)}</td><td class="${b.clv >= 0 ? "won" : "lost"}">${pct(b.clv)}</td></tr>`).join("")}</table>`
     : `<div class="empty">Shows once a bet you logged from a pick has settled with a sharp closing price (from 18 Dec).</div>`}
     <div class="muted" style="margin-top:8px;font-size:13px">CLV compares the price you actually got with Pinnacle's final price, margin removed. Above zero means you beat the market's last word, the best early sign of a real edge, whatever the result.</div></div>`;
+  h += settledHtml();
   return h;
 }
 
