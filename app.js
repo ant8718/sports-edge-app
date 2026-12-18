@@ -279,11 +279,14 @@ const newAlerts = () => { const seen = localStorage.getItem("alertsSeen") || "";
 function alertsSheet() {
   const xs = (full && full.alerts) || [];
   if (xs.length) localStorage.setItem("alertsSeen", xs[0].sent_at);
-  const inToday = a => a.kind === "good_value" && (data.today || []).some(r => String(r.rec_id) === String(a.ref));
+  // An alert's ref is the pick key (game|market|side|line), or a rec_id for older alerts.
+  const keyOf = r => `${r.event_id}|${r.market}|${r.selection}|${r.line == null ? "" : String(Number(r.line))}`;
+  const recFor = a => a.kind === "good_value" ? (data.today || []).find(r => String(r.rec_id) === String(a.ref) || keyOf(r) === a.ref) : null;
+  const inToday = a => !!recFor(a);
   openSheet(`<div class="row"><div class="sel">Alerts</div><button class="ghost small" style="width:auto;margin:0" id="alno">Done</button></div>
     <div class="muted" style="margin:4px 0 10px;font-size:13px">Every alert sent to your phone in the last 14 days.</div>
     ${xs.length ? xs.map(a => `<div class="setrow"><div style="min-width:0"><div>${esc(a.title)}</div><div class="game">${esc(a.body)}</div><div class="game">${esc(when(a.sent_at))}</div></div>
-      ${inToday(a) ? `<button class="ghost small" style="width:auto;margin:0" data-alrec="${esc(a.ref)}">Show</button>` : ""}</div>`).join("")
+      ${inToday(a) ? `<button class="ghost small" style="width:auto;margin:0" data-alrec="${esc(recFor(a).rec_id)}">Show</button>` : ""}</div>`).join("")
       : `<div class="empty">No alerts yet.</div>`}`);
   $("#alno").onclick = () => { closeSheet(); render(); };
   $("#sheet").querySelectorAll("[data-alrec]").forEach(b => b.onclick = () => {
