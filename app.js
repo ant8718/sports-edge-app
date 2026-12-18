@@ -430,7 +430,7 @@ function render() {
   onScroll();
   app.querySelectorAll("[data-place]").forEach(b => b.onclick = () => placeSheet(b.dataset.place));
   app.querySelectorAll("[data-chal]").forEach(b => b.onclick = () => { const ids = b.dataset.chal.split(",");
-    placeSheet(ids[0], { legs: ids.slice(1), book: b.dataset.book, stake: Number(b.dataset.stake), challenge: { run: Number(b.dataset.run), step: Number(b.dataset.step) } }); });
+    placeSheet(ids[0], { legs: ids.slice(1), book: b.dataset.book, stake: Number(b.dataset.stake), bonus: !!b.dataset.bonuschal, challenge: { run: Number(b.dataset.run), step: Number(b.dataset.step) } }); });
   app.querySelectorAll(".card.pc").forEach(c => c.addEventListener("click", e => {
     if (e.target.closest("button,a,summary,input,select,label,details")) return;
     if (Math.abs(parseFloat((c.style.transform || "").replace(/[^-\d.]/g, "")) || 0) > 4) return;   // was a swipe
@@ -715,82 +715,115 @@ let anOpen = false;
 
 
 // ---------- $5 to $1,000 challenge ----------
-// Start with $5, bet it all, and roll every win into the next bet until $1,000. A loss ends the attempt; the next starts again at $5.
-// Milestones roughly double, so each step needs a price of about 2.00 to 2.50.
+// Start with $5 (or a bonus bet) and roll every win into the next bet until the total reaches $1,000. Rules:
+// - value only: every leg must be priced at or above the sharp fair price at that bookmaker; no value, no bet that day;
+// - checkpoints: the first time the total reaches $100 and $500, half of what's in play is banked and kept even if a later bet loses;
+// - a bonus bet can start an attempt: a win puts its winnings in the pot, a loss costs no cash.
 const LADDER = [5, 10, 20, 50, 100, 200, 500, 1000];
+const CHECKPOINTS = [100, 500];
+const GOAL = LADDER[LADDER.length - 1];
 function chalState() {
   const rows = (full.chal || []).slice().sort((a, b) => a.run - b.run || a.step - b.step);
   const runs = {};
   rows.forEach(r => (runs[r.run] = runs[r.run] || []).push(r));
   const ids = Object.keys(runs).map(Number).sort((a, b) => a - b);
+  const isBonus = r => !!(data.bonusOf && data.bonusOf[r.bet_id]);
   const sum = rs => { // where an attempt stands after its bets
-    let bank = LADDER[0], status = "ready", step = 1;
+    let pot = LADDER[0], banked = 0, status = "ready", step = 1, peak = 0, hit = new Set();
+    const cost = rs.length && isBonus(rs[0]) ? 0 : LADDER[0];
     for (const r of rs) {
       step = r.step;
-      if (!r.result) { status = "open"; bank = Number(r.stake); break; }
-      if (r.result === "lost" || r.result === "half_lost") { status = "lost"; bank = 0; break; }
-      bank = Number(r.stake) + Number(r.profit || 0);   // won, void, cashed out: carry the return on
-      status = bank >= LADDER[LADDER.length - 1] ? "done" : "ready";
+      if (!r.result) { status = "open"; pot = Number(r.stake); break; }
+      if (r.result === "lost" || r.result === "half_lost") { status = "lost"; pot = 0; break; }
+      // won, void, cashed out: carry the return on (a bonus bet returns its winnings only)
+      pot = (isBonus(r) ? 0 : Number(r.stake)) + Number(r.profit || 0);
+      if (isBonus(r) && r.result === "void") pot = 0;   // a voided bonus bet usually comes back as a bonus, not cash
+      for (const c of CHECKPOINTS) if (!hit.has(c) && pot + banked >= c && pot + banked < GOAL) { hit.add(c); const k = Math.floor(pot / 2); banked += k; pot -= k; }
+      peak = Math.max(peak, pot + banked);
+      status = pot + banked >= GOAL ? "done" : pot > 0 ? "ready" : "lost";
       step = r.result === "void" ? r.step : r.step + 1;
     }
-    return { bank, status, step, bets: rs };
+    return { pot, banked, total: pot + banked, status, step, peak, cost, bets: rs };
   };
   const hist = ids.map(id => ({ run: id, ...sum(runs[id]) }));
   const cur = hist.length ? hist[hist.length - 1] : null;
-  const live = cur && (cur.status === "open" || cur.status === "ready") ? cur : { run: (cur ? cur.run : 0) + 1, bank: LADDER[0], status: "ready", step: 1, bets: [] };
+  const fresh = { run: (cur ? cur.run : 0) + 1, pot: LADDER[0], banked: 0, total: LADDER[0], status: "ready", step: 1, peak: 0, cost: LADDER[0], bets: [] };
+  const live = cur && (cur.status === "open" || cur.status === "ready") ? cur : fresh;
   return { live, hist };
 }
-// The next milestone above what's in the pot, and the price needed to reach it.
-const chalTarget = bank => LADDER.find(m => m > bank * 1.04) || LADDER[LADDER.length - 1];
-// Best way to hit the price: a single, or a 2-leg multi from different games at one bookmaker, ranked by expected return.
-function chalSuggest(bank, placed) {
-  const need = chalTarget(bank) / bank, lo = need * 0.93, hi = need * 1.35;
+// The next milestone above the total (pot + banked), and the price the pot needs to get there.
+const chalTarget = total => LADDER.find(m => m > total * 1.04) || GOAL;
+const chalNeed = s => (chalTarget(s.total) - s.banked) / s.pot;
+const valAt = (r, b) => { const p = priceAt(r, b); return p ? r.probability * p - 1 : -1; };
+// Best value way to hit the price: a single, or a 2-leg multi from different games at one bookmaker.
+// Every leg must be at or above fair at that bookmaker. Overshooting the price is fine (it gets further up the ladder).
+function chalSuggest(need, placed, opt = {}) {
+  const lo = opt.lo || need * 0.93, hi = opt.hi || need * 1.6;
   const soon = Date.now() + 48 * 36e5, min = Date.now() + 10 * 6e4;
   const pool = data.today.filter(r => r.tier !== "WATCH" && !placed(r) && r.probability > 0 && new Date(r.start_time) > min && new Date(r.start_time) < soon);
+  const books = b => !opt.book || b === opt.book;
   const opts = [];
-  for (const r of pool) for (const [b, p] of recPrices(r)) if (p >= lo && p <= hi) opts.push({ legs: [r], book: b, price: p, prob: r.probability });
-  const top = pool.slice().sort((a, b) => b.ev - a.ev || b.probability - a.probability).slice(0, 40);
+  for (const r of pool) for (const [b, p] of recPrices(r)) if (books(b) && p >= lo && p <= hi && valAt(r, b) >= 0) opts.push({ legs: [r], book: b, price: p, prob: r.probability });
+  const top = pool.filter(r => r.ev >= 0).sort((a, b) => b.ev - a.ev || b.probability - a.probability).slice(0, 40);
   for (let i = 0; i < top.length; i++) for (let j = i + 1; j < top.length; j++) {
     const a = top[i], c = top[j]; if (a.event_id && a.event_id === c.event_id) continue;
-    for (const [b] of recPrices(a)) { const pa = priceAt(a, b), pc = priceAt(c, b); if (!pa || !pc) continue;
+    for (const [b] of recPrices(a)) { if (!books(b)) continue; const pa = priceAt(a, b), pc = priceAt(c, b); if (!pa || !pc || valAt(a, b) < 0 || valAt(c, b) < 0) continue;
       const pr = pa * pc; if (pr >= lo && pr <= hi) opts.push({ legs: [a, c], book: b, price: pr, prob: a.probability * c.probability }); }
   }
-  // Expected return per $1, with a small nudge towards singles (one bookie margin instead of two).
-  opts.forEach(o => { o.score = o.prob * o.price - (o.legs.length - 1) * 0.01; });
+  // Rank by expected return per $1 (a bonus bet by winnings only), with a small nudge towards singles.
+  opts.forEach(o => { o.score = o.prob * (opt.bonus ? o.price - 1 : o.price) - (o.legs.length - 1) * 0.01; });
   return opts.sort((a, b) => b.score - a.score)[0] || null;
+}
+function chalCard(sg, stake, attrs, label, bonus) {
+  const ret = bonus ? stake * (sg.price - 1) : stake * sg.price;
+  return `<div style="margin-top:8px">${sg.legs.map(l => `<div class="leg"><div>${pico(l)}${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.competition)} · ${esc(l.home_team)} v ${esc(l.away_team)} · ${esc(when(l.start_time))}</div></div><b>${odds(priceAt(l, sg.book) || l.sportsbet_price)}</b></div>`).join("")}</div>
+    <div class="nums"><div><span>${esc(bookName(sg.book))}</span> <b>${odds(sg.price)}</b></div><div><span>Win chance</span> <b>${Math.round(sg.prob * 100)}%</b></div><div><span>${bonus ? "Bonus bet" : "Stake"}</span> <b>${money(stake)}</b></div><div><span>${bonus ? "Pays" : "Returns"}</span> <b>${money(ret)}</b></div></div>
+    <button class="ghost" style="width:100%;margin-top:12px" data-chal="${sg.legs.map(l => l.rec_id).join(",")}" data-book="${esc(sg.book)}" ${attrs}>${label}</button>`;
 }
 function renderChallenge(placed) {
   if (full.chal == null) return "";   // database not ready yet
   const { live, hist } = chalState();
-  const target = chalTarget(live.bank);
-  const reached = Math.max(live.bank, LADDER[0]);
-  const ladder = `<div class="ladder">${LADDER.map(m => `<span class="${m <= reached && live.status !== "lost" ? "on" : ""}${m === target ? " next" : ""}">$${m >= 1000 ? "1k" : m}</span>`).join("")}</div>`;
-  // Chance of going all the way from here at fair prices (each step about 1 in its price), before bookie margins.
-  let chance = 1, b = live.bank; while (b < 1000) { const t = chalTarget(b); chance *= (b / t) * 0.95; b = t; }   // 0.95: about a 5% bookie margin per step
+  const target = chalTarget(live.total);
+  const reached = Math.max(live.total, LADDER[0]);
+  const ladder = `<div class="ladder">${LADDER.map(m => `<span class="${m <= reached ? "on" : ""}${m === target ? " next" : ""}${CHECKPOINTS.includes(m) ? " cp" : ""}">$${m >= 1000 ? "1k" : m}</span>`).join("")}</div>`;
+  // Chance of going all the way from here: about pot/needed per step, less roughly 3% for the bookie's margin even on fair-or-better prices.
+  let chance = 1; { let s = { pot: live.pot, banked: live.banked, total: live.total }, n = 0;
+    while (s.total < GOAL && n++ < 12) { const t = chalTarget(s.total), np = t - s.banked; chance *= (s.pot / np) * 0.97; s = { pot: np, banked: s.banked, total: t };
+      for (const c of CHECKPOINTS) if (s.total >= c && live.total < c && s.total < GOAL) { const k = Math.floor(s.pot / 2); s.banked += k; s.pot -= k; } } }
   let body = "";
   const lim = data.limit && Number(data.limit.used) >= Number(data.limit.limit_amount);
+  const stepTxt = `Step ${live.step}: turn ${money(live.pot)} into ${money(target - live.banked)}${live.banked ? ` (${money(target)} with what's banked)` : ""}. Needs about ${odds(chalNeed(live))} or more.`;
   if (lim) body = `<div class="muted" style="margin-top:8px">Paused: you've reached your loss limit for the month.</div>`;
   else if (live.status === "open") {
-    const ob = live.bets[live.bets.length - 1];
-    body = `<div class="muted" style="margin-top:8px">Step ${live.step}: ${money(ob.stake)} at ${odds(ob.price)} is running (${esc(ob.notes || "")}). Win and it returns ${money(ob.stake * ob.price)}.</div>`;
+    const ob = live.bets[live.bets.length - 1], bon = data.bonusOf && data.bonusOf[ob.bet_id];
+    body = `<div class="muted" style="margin-top:8px">Step ${live.step}: ${money(ob.stake)}${bon ? " bonus bet" : ""} at ${odds(ob.price)} is running (${esc(ob.notes || "")}). Win and it ${bon ? "pays" : "returns"} ${money(bon ? ob.stake * (ob.price - 1) : ob.stake * ob.price)}.</div>`;
   } else {
-    const sg = chalSuggest(live.bank, placed);
-    body = sg ? `<div class="muted" style="margin-top:8px">Step ${live.step}: turn ${money(live.bank)} into ${money(target)}. Needs about ${odds(target / live.bank)}.</div>
-      <div style="margin-top:8px">${sg.legs.map(l => `<div class="leg"><div>${pico(l)}${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.competition)} · ${esc(l.home_team)} v ${esc(l.away_team)} · ${esc(when(l.start_time))}</div></div><b>${odds(priceAt(l, sg.book) || l.sportsbet_price)}</b></div>`).join("")}</div>
-      <div class="nums"><div><span>${esc(bookName(sg.book))}</span> <b>${odds(sg.price)}</b></div><div><span>Win chance</span> <b>${Math.round(sg.prob * 100)}%</b></div><div><span>Stake</span> <b>${money(live.bank)}</b></div><div><span>Returns</span> <b>${money(live.bank * sg.price)}</b></div></div>
-      <button class="ghost" style="width:100%;margin-top:12px" data-chal="${sg.legs.map(l => l.rec_id).join(",")}" data-book="${esc(sg.book)}" data-stake="${live.bank}" data-run="${live.run}" data-step="${live.step}">I placed it</button>`
-      : `<div class="muted" style="margin-top:8px">Step ${live.step}: turn ${money(live.bank)} into ${money(target)} (needs about ${odds(target / live.bank)}). Nothing priced right in the next 48 hours yet. Check after the next price update.</div>`;
+    const sg = chalSuggest(chalNeed(live), placed);
+    const attrs = `data-stake="${live.pot}" data-run="${live.run}" data-step="${live.step}"`;
+    body = `<div class="muted" style="margin-top:8px">${stepTxt}</div>` + (sg ? chalCard(sg, live.pot, attrs, "I placed it")
+      : `<div class="muted" style="margin-top:8px">No value bet at that price in the next 48 hours. Skip today rather than force one. Check after the next price update.</div>`);
+    // Start an attempt with a bonus bet instead of $5: aim for about 3 to 5, ranked by winnings x win chance.
+    const held = (full.bonusHeld || []).slice().sort((a, b) => String(a.expires_on || "9").localeCompare(String(b.expires_on || "9")));
+    if (live.step === 1 && !live.bets.length && held.length) {
+      const c = held[0], amt = Number(c.amount);
+      const bs = chalSuggest(0, placed, { book: c.account, bonus: true, lo: 3, hi: 6 });
+      body += `<details style="margin-top:12px"${sg ? "" : " open"}><summary>Or start with your ${money(amt)} ${esc(bookName(c.account))} bonus bet (no cash risk)</summary>
+        ${bs ? `<div class="muted" style="margin-top:6px">If it wins, the winnings become your pot, already past the first steps. If it loses, it costs you no cash.</div>${chalCard(bs, amt, `data-stake="${amt}" data-run="${live.run}" data-step="1" data-bonuschal="1"`, "I placed it as a bonus bet", true)}`
+        : `<div class="muted" style="margin-top:6px">No value bet at about 3 to 6 at ${esc(bookName(c.account))} right now.</div>`}</details>`;
+    }
   }
   const past = hist.filter(x => x.status === "lost" || x.status === "done");
-  const best = past.reduce((m, x) => Math.max(m, ...x.bets.filter(r => r.result && r.result !== "lost").map(r => Number(r.stake) + Number(r.profit || 0))), 0);
-  const spent = hist.length * LADDER[0];
+  const best = past.reduce((m, x) => Math.max(m, x.peak), 0);
+  const spent = hist.reduce((a, x) => a + x.cost, 0), kept = past.reduce((a, x) => a + (x.status === "done" ? x.total : x.banked), 0);
   const histHtml = past.length ? `<details style="margin-top:10px"><summary>${past.length} past attempt${past.length > 1 ? "s" : ""}${best ? ` · best ${money(best)}` : ""}</summary>
     ${past.slice().reverse().map(x => { const wins = x.bets.filter(r => r.result === "won").length, last = x.bets[x.bets.length - 1];
-      return `<div class="leg"><div>Attempt ${x.run}<div class="game">${x.status === "done" ? "Reached $1,000" : `${wins} win${wins === 1 ? "" : "s"}, lost at step ${last.step}`} · ${esc(day(last.placed_at))}</div></div><b class="${x.status === "done" ? "won" : "lost"}">${x.status === "done" ? money(x.bank) : wins ? "peak " + money(Number(x.bets[wins - 1].stake) + Number(x.bets[wins - 1].profit || 0)) : "-$5"}</b></div>`; }).join("")}
-    <div class="muted" style="margin-top:6px;font-size:13px">${hist.length} attempt${hist.length > 1 ? "s" : ""} so far, ${money(spent)} put in.</div></details>` : "";
-  return `<h2>$5 to $1,000 challenge</h2><div class="card chal"><div class="row"><div class="sel">Attempt ${live.run}</div><b style="font-size:20px">${money(live.bank)}</b></div>
+      const res = x.status === "done" ? money(x.total) : x.banked ? "kept " + money(x.banked) : x.cost ? "-" + money(x.cost) : "bonus lost";
+      return `<div class="leg"><div>Attempt ${x.run}<div class="game">${x.status === "done" ? "Reached $1,000" : `${wins} win${wins === 1 ? "" : "s"}, lost at step ${last.step}${x.peak ? ", peak " + money(x.peak) : ""}`} · ${esc(day(last.placed_at))}</div></div><b class="${x.status === "done" || x.banked ? "won" : "lost"}">${res}</b></div>`; }).join("")}
+    <div class="muted" style="margin-top:6px;font-size:13px">${hist.length} attempt${hist.length > 1 ? "s" : ""} so far, ${money(spent)} cash put in${kept ? `, ${money(kept)} banked` : ""}.</div></details>` : "";
+  const done = live.status === "done";
+  return `<h2>$5 to $1,000 challenge</h2><div class="card chal"><div class="row"><div class="sel">Attempt ${live.run}</div><div style="text-align:right"><b style="font-size:20px">${money(live.pot)}</b>${live.banked ? `<div class="game">+ ${money(live.banked)} banked</div>` : ""}</div></div>
     ${ladder}${body}
-    <div class="muted" style="margin-top:10px;font-size:13px">Chance of reaching $1,000 from here: about 1 in ${Math.round(1 / chance).toLocaleString("en-AU")}. Each attempt costs $5 and counts towards your loss limit. A loss starts a new attempt at $5.</div>
+    <div class="muted" style="margin-top:10px;font-size:13px">Value bets only. At $100 and $500 half is banked, so a later loss doesn't take it all. Stop at $1,000 and withdraw it. Chance of reaching $1,000 from here: about 1 in ${Math.round(1 / chance).toLocaleString("en-AU")}. Each $5 start counts towards your loss limit.</div>
     ${histHtml}</div>`;
 }
 // Fun pick of the day: the closest-to-fair bet priced 1.50 to 3.50 in the next 30 hours (same rule as the engine's alert).

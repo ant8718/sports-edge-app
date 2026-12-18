@@ -13,7 +13,7 @@ const espnSum = {boxscore:{players:[{statistics:[{keys:["minutes","points","rebo
 const types = { '.js':'application/javascript', '.html':'text/html', '.png':'image/png', '.webmanifest':'application/manifest+json' };
 // What each tab must show with the fake data
 const expect = {
-  Today: ['$5 to $1,000 challenge', 'Attempt 2', 'Step 2: turn $10.25 into $20.00', '1 past attempt', 'Sydney Kings', 'Fun bets', 'FUN PICK', 'Our analysis: 2 games', 'Power Ball', 'Fun bet', 'Price checked 3 hours ago', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
+  Today: ['$5 to $1,000 challenge', 'Attempt 2', 'Step 2: turn $10.25 into $20.00', '2 past attempts', 'Value bets only', 'Sydney Kings', 'Fun bets', 'FUN PICK', 'Our analysis: 2 games', 'Power Ball', 'Fun bet', 'Price checked 3 hours ago', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
   'My bets': ['Melbourne United', '8 pts, 15 min, 3 reb, 2 ast (line 6.5)', 'Settled bets are in Results'],
   Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%', 'Settled', 'tap to change'],
   'My account': ['Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],
@@ -49,6 +49,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (tab !== 'Today') { await p.click('nav >> text=' + tab); await p.waitForTimeout(1300); }
       const text = (await p.locator('body').innerText()).toLowerCase();
       for (const want of expect[tab]) if (!text.includes(want.toLowerCase())) fail(`${name} ${tab}: "${want}" not shown`);
+      if (tab === 'Today') { const ch = await p.locator('.chal').textContent(); for (const w of ['kept $55.00', '$15.00 cash put in, $55.00 banked']) if (!ch.includes(w)) fail(`${name} challenge history: "${w}" missing`); }
       if (tab === 'Today') { if (!(await p.locator('main .ico.tb', { hasText: 'SYD' }).count())) fail(`${name} team badge: SYD missing`);
         await p.screenshot({ path: path.join(out, `${name}_TodayClosed.png`), fullPage: true });
         await p.locator('main .card.pc .more-t').first().click(); await p.waitForTimeout(250);
