@@ -188,6 +188,8 @@ if ("serviceWorker" in navigator) {
 
 // Stake styles: [multiplier on the engine's quarter-Kelly stake, cap as a share of balance]. Same as the engine's config.
 let pendingAlert = location.hash.startsWith("#alert=") ? location.hash : null;   // a phone alert opened the app
+// A small grey note beside a heading saying how often that part changes.
+const cad = t => `<span class="cad">${t}</span>`;
 const MIN_STAKE = 0.5;   // the bookies' smallest bet
 let limitLeft = Infinity; // loss limit left this month if every open cash bet lost
 // Suggested stake: at least the bookie minimum, never more than what's left of the loss limit (0 when under the minimum).
@@ -809,7 +811,7 @@ function renderBonus(placed) {
   const held = data.bonusHeld || [];
   if (!held.length) return "";
   const books = [...new Set(held.map(c => c.account))];
-  let h = `<h2>Best uses for your bonus bets</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Tap to see suggestions at the bookmaker that holds the bonus. A bonus bet pays the winnings only. "Keeps" is roughly what each $1 of bonus is worth on average: higher is better.</div>`;
+  let h = `<h2>Best uses for your bonus bets${cad("Updates after each price scan")}</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Tap to see suggestions at the bookmaker that holds the bonus. A bonus bet pays the winnings only. "Keeps" is roughly what each $1 of bonus is worth on average: higher is better.</div>`;
   for (const b of books) {
     const cs = held.filter(c => c.account === b), tot = cs.reduce((a, c) => a + Number(c.amount), 0);
     const exp = cs.map(c => c.expires_on).filter(Boolean).sort()[0];
@@ -1004,7 +1006,7 @@ function renderChallenge(placed) {
       return `<div class="leg"><div>Attempt ${x.run}<div class="game">${x.status === "done" ? "Reached $1,000" : `${wins} win${wins === 1 ? "" : "s"}, lost at step ${last.step}${x.peak ? ", peak " + money(x.peak) : ""}`} · ${esc(day(last.placed_at))}</div></div><b class="${x.status === "done" || x.banked ? "won" : "lost"}">${res}</b></div>`; }).join("")}
     <div class="muted" style="margin-top:6px;font-size:13px">${hist.length} attempt${hist.length > 1 ? "s" : ""} so far, ${money(spent)} cash put in${kept ? `, ${money(kept)} banked` : ""}.</div></details>` : "";
   const done = live.status === "done";
-  return `<h2>$5 to $1,000 challenge</h2><div class="card chal"><div class="row"><div class="sel">Attempt ${live.run}</div><div style="text-align:right"><b style="font-size:20px">${money(live.pot)}</b>${live.banked ? `<div class="game">+ ${money(live.banked)} banked</div>` : ""}</div></div>
+  return `<h2>$5 to $1,000 challenge${cad("One step at a time")}</h2><div class="card chal"><div class="row"><div class="sel">Attempt ${live.run}</div><div style="text-align:right"><b style="font-size:20px">${money(live.pot)}</b>${live.banked ? `<div class="game">+ ${money(live.banked)} banked</div>` : ""}</div></div>
     ${ladder}${body}
     <div class="muted" style="margin-top:10px;font-size:13px">Value bets only. At $100 and $500 half is banked, so a later loss doesn't take it all. Stop at $1,000 and withdraw it. Chance of reaching $1,000 from here: about 1 in ${Math.round(1 / chance).toLocaleString("en-AU")}. Each $5 start counts towards your loss limit.</div>
     ${histHtml}</div>`;
@@ -1044,7 +1046,7 @@ function valueMultiCard() {
   if (!(m.stake > 0)) return `<div class="muted" style="margin:6px 0 4px;font-size:13px">There's a value multi today, but your loss limit is nearly used up, so no stake.</div>`;
   const b0 = data.betOf[m.legs[0].rec_id];
   if (b0 && m.legs.every(r => data.betOf[r.rec_id] === b0) && !data.soloOf[m.legs[0].rec_id]) return `<div class="card muted">Placed. Today's value multi is under My bets.</div>`;
-  return `<div class="card"><div class="row"><div class="sel">Value multi: ${m.legs.length} legs at ${odds(m.p)}</div><span class="tag GOOD_VALUE">MULTI</span></div>
+  return `<div class="card"><div class="row"><div class="sel">Value multi: ${m.legs.length} legs at ${odds(m.p)}${cad("Updates after each price scan")}</div><span class="tag GOOD_VALUE">MULTI</span></div>
     ${m.legs.map((r, i) => `<div class="setrow"><div style="min-width:0"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}${data.soloOf[r.rec_id] ? " · you have this single" : ""}</div></div><b>${odds(m.prices[i])}</b></div>`).join("")}
     <div class="nums"><div><span>${esc(bookName(m.book))}</span> <b>${odds(m.p)}</b></div><div><span>Win chance</span> <b>${(m.prob * 100).toFixed(0)}%</b></div><div><span>Value</span> <b class="won">${pct(m.ev)}</b></div><div><span>Stake</span> <b>${money(m.stake)}</b></div></div>
     <div class="verdict bet"><b>BET ${money(m.stake)}</b> at ${esc(bookName(m.book))} if the combined price is still ${odds(m.p)} or better. Each leg pays at least its fair price, so together they pay more than the chance is worth. Wins about ${Math.round(m.prob * 100)} in 100, so expect plenty of losses.</div>
@@ -1085,13 +1087,13 @@ function renderTodayInner() {
   if (onBreak()) return healthBanner() + `<div class="card brk"><div class="sel">You're taking a break</div>
     <div class="muted" style="margin-top:6px">Picks and pick alerts are off until ${esc(whenD(P.break_until))}. Your bets, record and results still work.</div>
     <div class="muted" style="margin-top:10px">Need to talk? <a href="tel:1800858858" style="color:var(--lean)">Gambling Help Online 1800 858 858</a> (free, 24/7).</div></div>`;
-  let h = healthBanner() + `<h2>Good value</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Only these get a bet. The ring is the win chance. The green or red % is what each $1 returns over time at that price. A likely winner is only a good bet when the price pays more than its chance is worth.</div>` + clvWarn() + (good.length ? good.map(r => recCard(r, true)).join("")
+  let h = healthBanner() + `<h2>Good value${cad("Updates after each price scan")}</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Only these get a bet. The ring is the win chance. The green or red % is what each $1 returns over time at that price. A likely winner is only a good bet when the price pays more than its chance is worth.</div>` + clvWarn() + (good.length ? good.map(r => recCard(r, true)).join("")
     : `<div class="card empty">${placedGood ? "" : RADAR}${placedGood ? "You've placed today's good value bets. They're under My bets." : "Nothing good enough right now. Your bookmakers are at or below the fair price on everything checked. No bet is the right call."}</div>`);
   h += valueMultiCard();
   if (good.length) h += multiBtn("mkmulti");
   const lower = renderAnalysis(placed);
   h += renderBonus(placed);
-  h += `<h2>Research</h2>` + lower;
+  h += `<h2>Research${cad("Updates after each price scan")}</h2>` + lower;
   // Fun bets: their own section at the end, kept apart from the value picks and the edge record.
   let fun = "";
   const fl = funList();
@@ -1099,7 +1101,7 @@ function renderTodayInner() {
     // A fun pick counts as used once it's in any bet of his: a single or a multi made from this list.
     const used = r => data.betOf[r.rec_id];
     const nPlaced = fl.filter(used).length;
-    fun += `<details class="funlist card pb"${funListOpen ? " open" : ""}><summary><div class="row" style="width:100%"><div class="sel">Fun picks: ${fl.length} today${nPlaced ? ` · ${nPlaced} placed` : ""}</div><span class="tag POWERBALL">FUN</span></div>
+    fun += `<details class="funlist card pb"${funListOpen ? " open" : ""}><summary><div class="row" style="width:100%"><div class="sel">Fun picks: ${fl.length} today${cad("Once a day")}${nPlaced ? ` · ${nPlaced} placed` : ""}</div><span class="tag POWERBALL">FUN</span></div>
       <div class="game" style="margin-top:2px">The closest-to-fair bets at 1.50 to 3.50, picked once each morning. $3 or less each.</div></summary>
       ${fl.map(r => { const [fb, fpr] = recPrices(r)[0] || [recBook(r), r.sportsbet_price]; const done = used(r), inMulti = done && !data.soloOf[r.rec_id];
         return `<div class="setrow" data-rec="${r.rec_id}"><label style="display:flex;gap:10px;align-items:center;margin:0;min-width:0;flex:1">${done ? "" : `<input type="checkbox" class="funtick" value="${r.rec_id}" style="width:auto;margin:0">`}<div style="min-width:0">
@@ -1114,7 +1116,7 @@ function renderTodayInner() {
   } else if (data.pb.length) {
     const p = data.pb[0];
     const ev = p.combined_price * p.true_prob - 1;
-    fun += `<div class="card pb"><div class="row"><div class="sel">${data.pb.length}-leg multi at ${odds(p.combined_price)}</div><span class="tag POWERBALL">POWER BALL</span></div>
+    fun += `<div class="card pb"><div class="row"><div class="sel">${data.pb.length}-leg multi at ${odds(p.combined_price)}${cad("Can change after each price scan")}</div><span class="tag POWERBALL">POWER BALL</span></div>
       <div class="nums"><div><span>True win chance</span> <b>${(p.true_prob * 100).toFixed(1)}% (1 in ${Math.round(1 / p.true_prob)})</b></div>
       <div><span>Suggested</span> <b>${money(p.suggested_stake)}</b></div><div><span>Value</span> <b class="${ev >= 0 ? "won" : "lost"}">${pct(ev)}</b></div></div>
       <div style="margin-top:10px">${data.pb.map(l => `<div class="leg"><div>${pico(l)}${esc(l.selection)}<div class="game">${esc(l.competition)} · ${esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></div>`).join("")}</div>
