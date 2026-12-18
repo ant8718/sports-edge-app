@@ -192,9 +192,9 @@ const TABS = ["today", "bets", "results", "account", "record"];
 let isAdmin = false;   // the owner sees the Admin tab: the whole system's record and the go-live tests
 let slideDir = "", counted = false;
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
-  if (b.dataset.tab === tab) { window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+  if (b.dataset.tab === tab) { app.scrollTo({ top: 0, behavior: "smooth" }); return; }
   slideDir = TABS.indexOf(b.dataset.tab) > TABS.indexOf(tab) ? "l" : "r";
-  tab = b.dataset.tab; window.scrollTo(0, 0);
+  tab = b.dataset.tab; app.scrollTo(0, 0);
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
   render();
 });
@@ -228,7 +228,7 @@ async function signOut() {
   try { await sb.auth.signOut({ scope: "local" }); } catch (e) {}
   Object.keys(localStorage).filter(k => k.startsWith("sb-")).forEach(k => localStorage.removeItem(k));
   try { closeSheet(); } catch (e) {}
-  full = null; window.scrollTo(0, 0);
+  full = null; app.scrollTo(0, 0);
   const m = $("#mini"); if (m) { m.classList.remove("show"); $("#minibal").textContent = ""; }
   signInScreen();
 }
@@ -434,7 +434,8 @@ function render() {
   app.querySelectorAll("[data-chal]").forEach(b => b.onclick = () => { const ids = b.dataset.chal.split(",");
     chalSheet(ids, b.dataset.book, Number(b.dataset.stake), !!b.dataset.bonuschal, Number(b.dataset.run), Number(b.dataset.step)); });
   app.querySelectorAll(".card.pc").forEach(c => c.addEventListener("click", e => {
-    if (e.target.closest("button,a,summary,input,select,label,details")) return;
+    const hit = e.target.closest("button,a,summary,input,select,label,details");
+    if (hit && c.contains(hit)) return;   // a control inside the card (cards can sit inside a closed/open <details> section)
     if (Math.abs(parseFloat((c.style.transform || "").replace(/[^-\d.]/g, "")) || 0) > 4) return;   // was a swipe
     c.classList.toggle("open"); }));
   const dismiss = (card, id) => { card.style.animation = "none"; card.style.transition = "transform .25s, opacity .25s"; card.style.transform = "translateX(-110%)"; card.style.opacity = "0"; if (card.parentElement.classList.contains("swipe")) card.parentElement.classList.add("on");
@@ -555,6 +556,15 @@ function whyThis(r) {
   return `<details class="why"><summary>Why this pick</summary><ul>${out.map(x => `<li>${x}</li>`).join("")}</ul></details>`;
 }
 
+// The call on each card in plain words: bet (how much, where, down to what price) or don't, and why.
+function callOf(r, book) {
+  const per = Math.round(Math.abs(r.ev) * 100), wins = Math.round(r.probability * 100);
+  if (r.tier === "GOOD_VALUE") return `<div class="verdict bet"><b>${r.suggested_stake > 0 ? `BET ${money(r.suggested_stake)}` : "VALUE, NO STAKE NOW"}</b> at ${esc(bookName(book))}, if the price is still ${odds(r.worth_it_at)} or better. Wins about ${wins} in 100; the price pays more than that chance is worth (about +${per}c per $1 over time).</div>`;
+  if (r.tier === "LEAN") return `<div class="verdict"><b>NO BET</b> · close to fair: about break-even over time. Wins about ${wins} in 100, but the price only just pays for that.</div>`;
+  if (r.tier === "PICK") return `<div class="verdict no"><b>DON'T BET</b> · below fair: the bookie has the edge (about -${per}c per $1). Wins about ${wins} in 100, but the price is too short for that chance.</div>`;
+  if (r.tier === "WATCH") return `<div class="verdict"><b>CHECK FIRST</b> · this price is far above every other bookie. Usually a data error.</div>`;
+  return "";
+}
 // How old a pick's price is, for the card footer.
 function ageTxt(t) {
   const m = (Date.now() - new Date(t).getTime()) / 6e4;
@@ -586,6 +596,7 @@ function recCard(r, withButton) {
       <div class="kv">${esc(bookName(bb))}<b>${gv ? money(r.suggested_stake) : "Fair " + odds(r.fair_price)}</b></div>
       ${gv ? `<div class="kv">Fair<b>${odds(r.fair_price)}</b></div>` : ""}
       <span class="badge ${r.ev >= 0 ? "up" : "down"}" style="margin-left:auto">${pct(r.ev)}</span></div>
+    ${callOf(r, bb)}
     ${gv ? staleNote(r) : ""}
     <div class="row pcfoot">${tipIn(r.start_time)}<span class="age">${r.created_at ? ageTxt(r.created_at) : ""}</span><span class="more-t">Details</span></div>
     <div class="more">
@@ -880,7 +891,7 @@ function renderTodayInner() {
   if (onBreak()) return healthBanner() + `<div class="card brk"><div class="sel">You're taking a break</div>
     <div class="muted" style="margin-top:6px">Picks and pick alerts are off until ${esc(whenD(P.break_until))}. Your bets, record and results still work.</div>
     <div class="muted" style="margin-top:10px">Need to talk? <a href="tel:1800858858" style="color:var(--lean)">Gambling Help Online 1800 858 858</a> (free, 24/7).</div></div>`;
-  let h = healthBanner() + `<h2>Good value</h2>` + clvWarn() + (good.length ? good.map(r => recCard(r, true)).join("")
+  let h = healthBanner() + `<h2>Good value</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Only these get a bet. The ring is the win chance. The green or red % is what each $1 returns over time at that price. A likely winner is only a good bet when the price pays more than its chance is worth.</div>` + clvWarn() + (good.length ? good.map(r => recCard(r, true)).join("")
     : `<div class="card empty">${placedGood ? "" : RADAR}${placedGood ? "You've placed today's good value bets. They're under My bets." : "Nothing good enough right now. Your bookmakers are at or below the fair price on everything checked. No bet is the right call."}</div>`);
   const lower = renderAnalysis(placed) + `<details><summary>Paper picks: ${lean.length} close call, ${pick.length} below fair (tracked, no money)</summary>
     <div class="muted" style="margin:8px 0">Close call: about fair, roughly break-even. Below fair: the bookie has the edge, loses slowly over time. Neither gets a stake.</div>${[...lean, ...pick].map(r => recCard(r, true)).join("")}</details>`;
@@ -1875,15 +1886,16 @@ function onScroll() {
   if (ticking) return; ticking = true;
   requestAnimationFrame(() => { ticking = false;
     const t = $("#top"), m = $("#mini"); if (!t || !m) return;
-    const edge = t.offsetHeight - 20, y = window.scrollY;
+    const edge = t.offsetHeight - 20, y = app.scrollTop;
     const want = miniOn ? y > edge - 30 : y > edge;   // a little slack so it doesn't toggle back and forth
     if (want !== miniOn) { miniOn = want; m.classList.toggle("show", want); m.setAttribute("aria-hidden", String(!want)); }
   });
 }
-window.addEventListener("scroll", onScroll, { passive: true });
+// The page scrolls inside #app, not the window: fixed bars (nav, mini header) then never drift on iPhone.
+app.addEventListener("scroll", onScroll, { passive: true });
 // Pull down from the top to refresh.
 (() => { let y0 = null, pulled = 0; const ptr = $("#ptr");
-  window.addEventListener("touchstart", e => { y0 = window.scrollY <= 0 && !$("#sheetbg").style.display.includes("flex") ? e.touches[0].clientY : null; }, { passive: true });
+  window.addEventListener("touchstart", e => { y0 = app.scrollTop <= 0 && !$("#sheetbg").style.display.includes("flex") ? e.touches[0].clientY : null; }, { passive: true });
   window.addEventListener("touchmove", e => { if (y0 == null) return; pulled = Math.max(0, e.touches[0].clientY - y0);
     ptr.style.transform = `translate(-50%, ${Math.min(pulled, 90) - 60}px)`; ptr.textContent = pulled > 70 ? "Release to refresh" : "Pull to refresh"; }, { passive: true });
   window.addEventListener("touchend", async () => { if (y0 == null) return; y0 = null;

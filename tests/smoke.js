@@ -13,7 +13,7 @@ const espnSum = {boxscore:{players:[{statistics:[{keys:["minutes","points","rebo
 const types = { '.js':'application/javascript', '.html':'text/html', '.png':'image/png', '.webmanifest':'application/manifest+json' };
 // What each tab must show with the fake data
 const expect = {
-  Today: ['$5 to $1,000 challenge', 'Attempt 2', 'Step 2: turn $10.25 into $20.00', '2 past attempts', 'Value bets only', 'Sydney Kings', 'Fun and challenge', 'price 3 h old', 'FUN PICK', 'Our analysis: 2 games', 'Power Ball', 'Price checked 3 hours ago', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
+  Today: ['$5 to $1,000 challenge', 'Attempt 2', 'Step 2: turn $10.25 into $20.00', '2 past attempts', 'Value bets only', 'Sydney Kings', 'Only these get a bet', 'if the price is still', 'Fun and challenge', 'price 3 h old', 'FUN PICK', 'Our analysis: 2 games', 'Power Ball', 'Price checked 3 hours ago', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
   'My bets': ['Game postponed · leg void', 'Melbourne United', '8 pts, 15 min, 3 reb, 2 ast (line 6.5)', 'Settled bets are in Results'],
   Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%', 'Settled', 'tap to change'],
   'My account': ['Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],
@@ -56,6 +56,16 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
         await p.screenshot({ path: path.join(out, `${name}_TodayClosed.png`), fullPage: true });
         await p.locator('main .card.pc .more-t').first().click(); await p.waitForTimeout(250);
         if (!(await p.locator('main .card.pc.open').count())) fail(`${name} compact card: tap didn't open it`);
+        // A paper pick inside the Research drop-down opens too.
+        await p.click('summary:has-text("Paper picks")'); await p.waitForTimeout(200);
+        const pp = p.locator('details:has(summary:has-text("Paper picks")) .card.pc').first();
+        await pp.locator('.more-t').click(); await p.waitForTimeout(250);
+        if (!(await pp.getAttribute('class')).includes('open')) fail(`${name} paper pick: Details tap didn't open it`);
+        // The nav stays at the bottom of the screen after scrolling.
+        await p.evaluate(() => document.getElementById('app').scrollTo(0, 1500)); await p.waitForTimeout(300);
+        const nb = await p.locator('#nav').boundingBox(), vh = p.viewportSize().height;
+        if (Math.abs(nb.y + nb.height - vh) > 2) fail(`${name} nav: not at the bottom after scrolling (${nb.y + nb.height} vs ${vh})`);
+        await p.evaluate(() => document.getElementById('app').scrollTo(0, 0));
         await p.click('.pc.open .why summary'); await p.waitForTimeout(200);
         if (!(await p.locator('.why').first().innerText()).toLowerCase().includes('fair price')) fail(`${name} why this pick: no reasons`); }
       await p.screenshot({ path: path.join(out, `${name}_${tab.replace(' ', '')}.png`), fullPage: true });
