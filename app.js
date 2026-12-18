@@ -387,7 +387,7 @@ function header() {
     bar = `<div class="limitbar" id="limit" title="Monthly loss limit"><div style="width:${Math.max(2, u * 100).toFixed(0)}%;background:${col}"></div></div>
       <div class="sub" style="font-size:12px;color:var(--muted);margin-top:4px">${u >= 1 ? "Loss limit reached: no suggestions until the 1st" : `Loss limit: ${money(Math.max(0, lim - used))} of ${money(lim)} left this month`}</div>`;
   }
-  return `<header class="top" id="top"><div class="brand"><h1>${LOGO(26)}<span>Sports Edge</span></h1><div style="display:flex;gap:12px;align-items:center"><a href="#" id="about" style="color:var(--lean);font-size:13px">How it works</a><button id="bell" class="gear bell" aria-label="Alerts"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>${newAlerts() ? `<i>${newAlerts()}</i>` : ""}</button><button id="logbet" class="gear" aria-label="Log a bet"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button id="settings" class="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div></div>
+  return `<header class="top" id="top"><div class="brand"><h1>${LOGO(26)}<span>Sports Edge</span></h1><div style="display:flex;gap:12px;align-items:center"><a href="#" id="about" style="color:var(--lean);font-size:13px">How it works</a><button id="bell" class="gear bell" aria-label="Alerts"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>${newAlerts() ? `<i>${newAlerts()}</i>` : ""}</button><button id="settings" class="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div></div>
     <div class="hero"><div><div class="k">${data.accts.length > 1 ? "Total balance" : "Balance"}</div><div class="big" data-count="${bal ?? ""}">${money(bal)}</div></div>${sparkline(trend)}</div>
     <div class="chips"><span class="chip">This month <b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></span><span class="chip">In play <b>${money(openStake)}</b></span>${(full.bonusHeld || []).length ? `<span class="chip">Bonus <b style="color:var(--lean)">${money(full.bonusHeld.reduce((x, c) => x + Number(c.amount), 0))}</b></span>` : ""}
       <span class="chip">${data.run ? "Prices " + esc(when(data.run.ran_at)) : "No engine run yet"}</span></div>${bar}</header>
@@ -522,7 +522,6 @@ function render() {
     const s = d.querySelector("summary .muted"); if (s) s.textContent = d.open ? "Hide ▴" : "Show ▾"; });
   app.querySelectorAll("[data-bonusmulti]").forEach(b => { const ids = b.dataset.bonusmulti.split(",");
     b.onclick = () => placeSheet(ids[0], { bonus: true, book: b.dataset.book, legs: ids.slice(1) }); });
-  const addB = $("#addbonus"); if (addB) addB.onclick = () => bonusSheet(true);
   const other = $("#other"); if (other) other.onclick = () => pickSheet();
   app.querySelectorAll("[data-bal]").forEach(b => b.onclick = () => balanceSheet(b.dataset.bal));
   const addA = $("#addacct"); if (addA) addA.onclick = addAccountSheet;
@@ -540,7 +539,6 @@ on("alimit", limitSheet); on("asettings", settingsSheet); app.querySelectorAll("
   app.querySelectorAll("[data-rtier]").forEach(b => b.onclick = () => { rtier = b.dataset.rtier; render(); });
   const ab = $("#about"); if (ab) ab.onclick = e => { e.preventDefault(); aboutSheet(); };
   const st = $("#settings"); if (st) st.onclick = settingsSheet;
-  const lb = $("#logbet"); if (lb) lb.onclick = () => pickSheet();
   const bl = $("#bell"); if (bl) bl.onclick = () => alertsSheet();
   const hb = $("#gosettings"); if (hb) hb.onclick = settingsSheet;
   const lm = $("#limit"); if (lm) lm.onclick = limitSheet;
@@ -959,7 +957,6 @@ function renderTodayInner() {
   if (fun || chal) h += `<details class="funsec"${funOpen ? " open" : ""}><summary><h2>Fun and challenge</h2><span class="muted">${[fp ? "fun pick" : "", data.pb.length ? "Power Ball" : "", chal ? "$5 to $1,000" : ""].filter(Boolean).join(" · ")}</span></summary>
     <div class="muted" style="margin:2px 0 8px;font-size:13px">For entertainment only: small stakes, and they typically lose a little on average. They aren't value picks.</div>${fun}${chal}</details>`;
   h += `<button class="ghost" style="width:100%;margin-top:14px" id="other">Log a bet: search player or team</button>`;
-  if (!(data.bonusHeld || []).length) h += `<button class="ghost" style="width:100%;margin-top:8px" id="addbonus">Got a bonus bet? Add it</button>`;
   return h;
 }
 
@@ -1488,7 +1485,8 @@ function placeSheet(id, opt = {}) {
     ${data.accts.length > 1 ? `<label>Account</label><select id="pa">${data.accts.map(a => `<option value="${a.account}"${a.account === acct ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>` : ""}
     <label>Odds you got</label><input id="pp" inputmode="decimal" value="${esc(price)}">
     <label>Stake ($)</label><input id="ps" inputmode="decimal" value="${esc(opt.bonus ? "" : opt.stake ? Number(opt.stake).toFixed(2) : stake)}"><div class="muted" id="pnudge" style="margin-top:6px"></div>
-    <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="pbonus" style="width:auto;margin:0"${opt.bonus ? " checked" : ""}> Bonus bet (bookie credit, not your cash)</label>
+    <label>Paid with</label><div style="display:flex;gap:6px"><button class="${opt.bonus ? "ghost" : "primary"} small" style="width:auto;margin:0" id="paycash">Cash</button><button class="${opt.bonus ? "primary" : "ghost"} small" style="width:auto;margin:0" id="paybonus">Bonus bet</button></div>
+    <input type="checkbox" id="pbonus" hidden${opt.bonus ? " checked" : ""}>
     <div id="pbwrap"></div>
     <button class="primary" id="pgo">Save bet</button><button class="ghost" style="width:100%;margin-top:8px" id="pno">Cancel</button><div class="err" id="perr"></div>`);
   $("#pno").onclick = closeSheet;
@@ -1548,12 +1546,14 @@ function placeSheet(id, opt = {}) {
   const credits = () => (full.bonusHeld || []).filter(c => c.account === book());
   const bonusPick = () => {
     const cs = $("#pbonus").checked ? credits() : [];
-    $("#pbwrap").innerHTML = cs.length ? `<label>Which bonus bet</label><select id="pbid">${cs.map(c => `<option value="${c.bonus_id}" data-amt="${Number(c.amount)}">${money(c.amount)}${c.expires_on ? " · " + esc(expiryTxt(c.expires_on).toLowerCase()) : ""}${c.note ? " · " + esc(c.note) : ""}</option>`).join("")}<option value="">Another one (not in my list)</option></select>` : "";
+    $("#pbwrap").innerHTML = cs.length ? `<label>Which bonus bet</label><select id="pbid">${cs.map(c => `<option value="${c.bonus_id}" data-amt="${Number(c.amount)}">${money(c.amount)}${c.expires_on ? " · " + esc(expiryTxt(c.expires_on).toLowerCase()) : ""}${c.note ? " · " + esc(c.note) : ""}</option>`).join("")}<option value="">Another one (not in my list)</option></select>` : $("#pbonus").checked ? `<div class="muted" style="margin-top:6px">No bonus bets listed at this bookmaker. You can still save it as a bonus bet, or add them under My account.</div>` : "";
     const sel = $("#pbid");
     const fill = () => { const o = sel.selectedOptions[0]; if (o && o.dataset.amt) { $("#ps").value = Number(o.dataset.amt).toFixed(2); nudge(); } };
     if (sel) { sel.onchange = fill; fill(); }
   };
   $("#ps").oninput = nudge; $("#pbonus").onchange = () => { bonusPick(); nudge(); }; nudge(); bonusPick();
+  const payWith = b => { $("#pbonus").checked = b; $("#paycash").className = (b ? "ghost" : "primary") + " small"; $("#paybonus").className = (b ? "primary" : "ghost") + " small"; bonusPick(); nudge(); };
+  $("#paycash").onclick = () => payWith(false); $("#paybonus").onclick = () => payWith(true);
   if ($("#pa")) $("#pa").addEventListener("change", bonusPick);
   $("#pgo").onclick = async () => {
     const p = parseFloat($("#pp").value), s = parseFloat($("#ps").value);
@@ -1637,7 +1637,7 @@ function addAccountSheet() {
     <label>Cash balance ($)</label><input id="ab" inputmode="decimal" placeholder="0.00">
     <label>Bonus bets ($, if any)</label><input id="abb" inputmode="decimal" placeholder="0.00">
     <div id="abexp" hidden><label>Bonus expires on</label><input id="abe" type="date" min="${sydToday()}"></div>
-    <div class="muted" style="margin-top:6px">Got several bonus bets? Enter one here, then add the rest with Bonus bets on the account.</div>
+    <div class="muted" style="margin-top:6px">Bonus split into several (like 4 x $25)? Enter one here, then add the rest one by one with Bonus bets on the account.</div>
     <button class="primary" id="ago">Add</button><button class="ghost" style="width:100%;margin-top:8px" id="ano">Cancel</button><div class="err" id="aerr"></div>`);
   $("#ano").onclick = closeSheet;
   $("#abb").oninput = () => { $("#abexp").hidden = !(parseFloat($("#abb").value) > 0); };
@@ -1731,6 +1731,7 @@ function bonusSheet(addOpen, acct) {
       <div class="sh">Add a bonus bet</div>
       <label>Bookmaker</label><select id="bacct">${accts.map(a => `<option value="${a.account}"${a.account === acct ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>
       <label>Amount ($)</label><input id="bamt" inputmode="decimal" placeholder="e.g. 25">
+      <div class="muted" style="margin-top:4px;font-size:13px">Split into smaller bonus bets? Add each one on its own. For example, $100 given as 4 x $25 is four bonus bets of $25, so each can be used on a different bet.</div>
       <label>Expires on (check the bookie's app)</label><input id="bexp" type="date" min="${sydToday()}">
       <label>Note (optional)</label><input id="bnote" placeholder="e.g. bet return on a multi">
       <button class="primary" id="bgo">Add bonus bet</button></div>

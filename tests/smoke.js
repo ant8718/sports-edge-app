@@ -128,6 +128,11 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       const gv = p.locator('main .card.pc.hot').first();
       if (!(await gv.getAttribute('class')).includes('open')) { await gv.locator('.more-t').click(); await p.waitForTimeout(250); }
       await gv.locator('[data-place]').click(); await p.waitForTimeout(400);
+      if (await p.locator('#pbid').count()) fail(`${name} pay with: bonus list shown for a cash bet`);
+      await p.click('#paybonus'); await p.waitForTimeout(150);
+      if (!(await p.locator('#pbonus').isChecked())) fail(`${name} pay with: Bonus bet didn't select`);
+      await p.click('#paycash'); await p.waitForTimeout(150);
+      if (await p.locator('#pbonus').isChecked()) fail(`${name} pay with: Cash didn't select`);
       await p.fill('#ps', '2'); await p.click('#pgo'); await p.waitForTimeout(1500);
       if (!(await p.locator('nav button.on').innerText()).includes('My bets')) fail(`${name} save: didn't go to My bets`);
       if (await p.locator('#sheetbg').isVisible()) fail(`${name} save: sheet still open`); }
@@ -165,6 +170,8 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
         if (!((await p.locator('main .card[data-rec]').count()) < before)) fail(`${name} drag: card not hidden`);
         await p.click('#unhide'); await p.waitForTimeout(500); }
       if ((await p.locator('main .card[data-rec]').count()) !== before) fail(`${name} hide: Show again didn't restore`); }
+    if (await p.locator('#logbet').count()) fail(`${name} header: + button still there`);
+    if ((await p.locator('main').innerText()).includes('Got a bonus bet')) fail(`${name} today: bonus button still there`);
     // Alerts bell: badge, history sheet, badge clears once seen.
     { if (!(await p.locator('#bell i').count())) fail(`${name} bell: no badge`);
       await p.click('#bell'); await p.waitForTimeout(300);
@@ -223,7 +230,9 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     await p.click('[data-bacct="pointsbetau"]'); await p.waitForTimeout(300);
     const bs = (await p.locator('#sheet').innerText()).toLowerCase();
     if (!bs.includes('pointsbet $25.00') || !bs.includes('add a bonus bet')) fail(`${name} bonus sheet: missing content`);
-    await p.click('#bshow'); await p.fill('#bamt', '10'); await p.click('#bgo'); await p.waitForTimeout(500);
+    await p.click('#bshow');
+    if (!(await p.locator('#sheet').innerText()).includes('4 x $25')) fail(`${name} bonus sheet: no split tip`);
+    await p.fill('#bamt', '10'); await p.click('#bgo'); await p.waitForTimeout(500);
     await p.screenshot({ path: path.join(out, `${name}_Bonus.png`) });
     await p.click('#bclose'); await p.waitForTimeout(200);
     // Change password from Settings.
