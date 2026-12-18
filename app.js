@@ -30,6 +30,122 @@ const SI = {
 };
 const ICON = { NBA: SI.ball, NBL: SI.ball, EPL: SI.soccer, NFL: SI.gridiron, NRL: SI.oval, AFL: SI.oval, Racing: SI.flag, Mixed: SI.all, Other: SI.all };
 const ico = c => `<span class="ico">${ICON[c] || SI.all}</span>`;
+// Team badges: three-letter code on a soft circle in the team's colour. No logos (they're trademarks), so no licensing risk.
+const TEAMS = {
+  "NBA|atlanta hawks": ["ATL", "#e03a3e"],
+  "NBA|boston celtics": ["BOS", "#2e9e5b"],
+  "NBA|brooklyn nets": ["BKN", "#a7a9ac"],
+  "NBA|charlotte hornets": ["CHA", "#00a3b4"],
+  "NBA|chicago bulls": ["CHI", "#ce1141"],
+  "NBA|cleveland cavaliers": ["CLE", "#b8124c"],
+  "NBA|dallas mavericks": ["DAL", "#2f7fd0"],
+  "NBA|denver nuggets": ["DEN", "#fec524"],
+  "NBA|detroit pistons": ["DET", "#c8102e"],
+  "NBA|golden state warriors": ["GSW", "#ffc72c"],
+  "NBA|houston rockets": ["HOU", "#ce1141"],
+  "NBA|indiana pacers": ["IND", "#fdbb30"],
+  "NBA|la clippers": ["LAC", "#e0384a"],
+  "NBA|los angeles clippers": ["LAC", "#e0384a"],
+  "NBA|los angeles lakers": ["LAL", "#fdb927"],
+  "NBA|memphis grizzlies": ["MEM", "#7d97c9"],
+  "NBA|miami heat": ["MIA", "#d0103a"],
+  "NBA|milwaukee bucks": ["MIL", "#3e9b55"],
+  "NBA|minnesota timberwolves": ["MIN", "#78be20"],
+  "NBA|new orleans pelicans": ["NOP", "#b4975a"],
+  "NBA|new york knicks": ["NYK", "#f58426"],
+  "NBA|oklahoma city thunder": ["OKC", "#2b9be0"],
+  "NBA|orlando magic": ["ORL", "#2b8fd6"],
+  "NBA|philadelphia 76ers": ["PHI", "#2f86d1"],
+  "NBA|phoenix suns": ["PHX", "#e56020"],
+  "NBA|portland trail blazers": ["POR", "#e03a3e"],
+  "NBA|sacramento kings": ["SAC", "#8a5bc2"],
+  "NBA|san antonio spurs": ["SAS", "#c4ced4"],
+  "NBA|toronto raptors": ["TOR", "#ce1141"],
+  "NBA|utah jazz": ["UTA", "#9b7fd4"],
+  "NBA|washington wizards": ["WAS", "#e31837"],
+  "NBL|adelaide 36ers": ["ADL", "#d52b3c"],
+  "NBL|brisbane bullets": ["BRI", "#e35205"],
+  "NBL|cairns taipans": ["CNS", "#f58220"],
+  "NBL|illawarra hawks": ["ILL", "#d52b3c"],
+  "NBL|melbourne united": ["MEL", "#3a7bd5"],
+  "NBL|new zealand breakers": ["NZB", "#b0b7c3"],
+  "NBL|perth wildcats": ["PER", "#e31837"],
+  "NBL|south east melbourne phoenix": ["SEM", "#e2231a"],
+  "NBL|s.e. melbourne phoenix": ["SEM", "#e2231a"],
+  "NBL|sydney kings": ["SYD", "#8a5bc2"],
+  "NBL|tasmania jackjumpers": ["TAS", "#2ea36a"],
+  "EPL|arsenal": ["ARS", "#ef0107"],
+  "EPL|aston villa": ["AVL", "#95bfe5"],
+  "EPL|bournemouth": ["BOU", "#da291c"],
+  "EPL|afc bournemouth": ["BOU", "#da291c"],
+  "EPL|brentford": ["BRE", "#e30613"],
+  "EPL|brighton and hove albion": ["BHA", "#3a7bd5"],
+  "EPL|burnley": ["BUR", "#9b2a5e"],
+  "EPL|chelsea": ["CHE", "#3a6fd8"],
+  "EPL|coventry city": ["COV", "#5bb5e6"],
+  "EPL|crystal palace": ["CRY", "#3a6fd8"],
+  "EPL|everton": ["EVE", "#3a5fc8"],
+  "EPL|fulham": ["FUL", "#cfcfcf"],
+  "EPL|ipswich town": ["IPS", "#3a6fd8"],
+  "EPL|leeds united": ["LEE", "#ffcd00"],
+  "EPL|leicester city": ["LEI", "#3a5fc8"],
+  "EPL|liverpool": ["LIV", "#c8102e"],
+  "EPL|manchester city": ["MCI", "#6cabdd"],
+  "EPL|manchester united": ["MUN", "#da291c"],
+  "EPL|middlesbrough": ["MID", "#e21a23"],
+  "EPL|newcastle united": ["NEW", "#bdbdbd"],
+  "EPL|norwich city": ["NOR", "#fff200"],
+  "EPL|nottingham forest": ["NFO", "#dd0000"],
+  "EPL|sheffield united": ["SHU", "#ee2737"],
+  "EPL|southampton": ["SOU", "#d71920"],
+  "EPL|sunderland": ["SUN", "#eb172b"],
+  "EPL|tottenham hotspur": ["TOT", "#d9d9d9"],
+  "EPL|west bromwich albion": ["WBA", "#5a6fc8"],
+  "EPL|west ham united": ["WHU", "#a3304b"],
+  "EPL|wolverhampton wanderers": ["WOL", "#fdb913"],
+  "NFL|arizona cardinals": ["ARI", "#c0304f"],
+  "NFL|atlanta falcons": ["ATL", "#c8303f"],
+  "NFL|baltimore ravens": ["BAL", "#7a5cc4"],
+  "NFL|buffalo bills": ["BUF", "#3d6fd8"],
+  "NFL|carolina panthers": ["CAR", "#0085ca"],
+  "NFL|chicago bears": ["CHI", "#e0632a"],
+  "NFL|cincinnati bengals": ["CIN", "#fb4f14"],
+  "NFL|cleveland browns": ["CLE", "#ff3c00"],
+  "NFL|dallas cowboys": ["DAL", "#869397"],
+  "NFL|denver broncos": ["DEN", "#fb4f14"],
+  "NFL|detroit lions": ["DET", "#0076b6"],
+  "NFL|green bay packers": ["GB", "#ffb612"],
+  "NFL|houston texans": ["HOU", "#c8303f"],
+  "NFL|indianapolis colts": ["IND", "#3a6fd8"],
+  "NFL|jacksonville jaguars": ["JAX", "#d7a22a"],
+  "NFL|kansas city chiefs": ["KC", "#e31837"],
+  "NFL|las vegas raiders": ["LV", "#a5acaf"],
+  "NFL|los angeles chargers": ["LAC", "#0080c6"],
+  "NFL|los angeles rams": ["LAR", "#ffa300"],
+  "NFL|miami dolphins": ["MIA", "#00a3ad"],
+  "NFL|minnesota vikings": ["MIN", "#8a63c9"],
+  "NFL|new england patriots": ["NE", "#c60c30"],
+  "NFL|new orleans saints": ["NO", "#d3bc8d"],
+  "NFL|new york giants": ["NYG", "#3a6fd8"],
+  "NFL|new york jets": ["NYJ", "#18a66b"],
+  "NFL|philadelphia eagles": ["PHI", "#2f8f86"],
+  "NFL|pittsburgh steelers": ["PIT", "#ffb612"],
+  "NFL|san francisco 49ers": ["SF", "#c83232"],
+  "NFL|seattle seahawks": ["SEA", "#69be28"],
+  "NFL|tampa bay buccaneers": ["TB", "#d50a0a"],
+  "NFL|tennessee titans": ["TEN", "#4b92db"],
+  "NFL|washington commanders": ["WAS", "#a33c3c"]
+};
+const teamOf = (comp, name) => {
+  const n = String(name || "").toLowerCase().trim(), c = comp === "NBA" || comp === "NBL" || comp === "EPL" || comp === "NFL" ? comp : null;
+  if (!n) return null;
+  if (c && TEAMS[c + "|" + n]) return TEAMS[c + "|" + n];
+  const k = Object.keys(TEAMS).find(k => k.split("|")[1] === n);
+  return k ? TEAMS[k] : null;
+};
+const badge = ([code, col]) => `<span class="ico tb" style="--tc:${col}">${code}</span>`;
+// The icon for a pick or leg: the team's badge when the selection is a team, otherwise the sport icon.
+const pico = r => { const t = r && (r.market === "h2h" || r.market === "spreads" || !r.market) ? teamOf(r.competition, r.selection) : null; return t ? badge(t) : ico(r.competition); };
 const BOOKS = { sportsbet: "Sportsbet", pointsbetau: "PointsBet", ladbrokes_au: "Ladbrokes", neds: "Neds", tab: "TAB", unibet: "Unibet", betr_au: "Betr", playup: "PlayUp" };
 const bookName = b => BOOKS[b || "sportsbet"] || b;
 const recBook = r => (r && r.inputs && r.inputs.book) || "sportsbet";
@@ -444,7 +560,7 @@ function recCard(r, withButton) {
   const [bb, bp] = prices[0] || [recBook(r), r.sportsbet_price];
   const gv = r.tier === "GOOD_VALUE", logged = data.betOf[r.rec_id];
   // Closed: what the pick is, the price and where, fair price, stake or "worth it at", edge and win chance. Tap for the rest.
-  return `<div class="card pc${gv ? " hot" : ""}" data-rec="${r.rec_id}"><div class="row"><div style="min-width:0"><div class="sel">${ico(r.competition)}${esc(r.selection)}${esc(lineTxt(r))}</div>
+  return `<div class="card pc${gv ? " hot" : ""}" data-rec="${r.rec_id}"><div class="row"><div style="min-width:0"><div class="sel">${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div>
     <div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(mkt(r.market))}</div></div><span class="tag ${r.tier}">${TIER[r.tier] || r.tier}</span></div>
     <div class="pick-main">${ring(r.probability)}<span class="pill">${odds(bp)}</span>
       <div class="kv">${esc(bookName(bb))}<b>${gv ? money(r.suggested_stake) : "Fair " + odds(r.fair_price)}</b></div>
@@ -532,10 +648,10 @@ function renderBonus(placed) {
       if (x.pb) return `<div class="card pb"><div class="row"><div class="sel">Power Ball, ${data.pb.length}-leg multi</div><span class="tag POWERBALL">POWER BALL</span></div>
         ${nums(x.p, "1 in " + Math.round(1 / x.prob))}<button class="ghost" style="width:100%;margin-top:12px" data-bonuspb>I placed the Power Ball as a bonus bet</button></div>`;
       if (x.multi) return `<div class="card"><div class="row"><div class="sel">${x.multi.length}-leg multi</div><span class="tag">MULTI</span></div>
-        <div style="margin-top:8px">${x.multi.map(l => `<div class="leg"><div>${ico(l.competition)}${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.competition)} · ${esc(l.home_team)} v ${esc(l.away_team)} · ${esc(when(l.start_time))}</div></div><b>${odds(priceAt(l, b))}</b></div>`).join("")}</div>
+        <div style="margin-top:8px">${x.multi.map(l => `<div class="leg"><div>${pico(l)}${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.competition)} · ${esc(l.home_team)} v ${esc(l.away_team)} · ${esc(when(l.start_time))}</div></div><b>${odds(priceAt(l, b))}</b></div>`).join("")}</div>
         ${nums(x.p, Math.round(x.prob * 100) + "%")}<div class="muted" style="margin-top:6px">Place all legs in one multi at ${esc(bookName(b))}. It may price the multi a little differently: use the price it shows.</div>
         <button class="ghost" style="width:100%;margin-top:12px" data-bonusmulti="${x.multi.map(l => l.rec_id).join(",")}" data-book="${esc(b)}">I placed this multi as a bonus bet</button></div>`;
-      return `<div class="card"><div class="row"><div><div class="sel">${ico(x.r.competition)}${esc(x.r.selection)}${esc(lineTxt(x.r))}</div>
+      return `<div class="card"><div class="row"><div><div class="sel">${pico(x.r)}${esc(x.r.selection)}${esc(lineTxt(x.r))}</div>
         <div class="game">${esc(x.r.competition)} · ${esc(x.r.home_team)} v ${esc(x.r.away_team)} · ${esc(when(x.r.start_time))}</div><div class="game">${esc(mkt(x.r.market))}</div></div></div>
         ${nums(x.p, Math.round(x.r.probability * 100) + "%")}<button class="ghost" style="width:100%;margin-top:12px" data-bonus="${x.r.rec_id}" data-book="${esc(b)}">I placed this as a bonus bet</button></div>`;
     };
@@ -579,7 +695,7 @@ function renderAnalysis(placed) {
   const card = ({ r, p, d }) => {
     const [bb, bp] = recPrices(r)[0] || [recBook(r), r.sportsbet_price];
     const val = p * bp - 1;
-    return `<div class="card" data-rec="${r.rec_id}"><div class="row"><div style="min-width:0"><div class="sel">${ico(r.competition)}${esc(r.selection)}${esc(lineTxt(r))}</div>
+    return `<div class="card" data-rec="${r.rec_id}"><div class="row"><div style="min-width:0"><div class="sel">${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div>
       <div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div></div>
       <span class="badge up" style="white-space:nowrap">+${Math.round(d * 100)} pts</span></div>
       <div class="ours"><span>Market <b>${Math.round(r.probability * 100)}%</b></span><span>Our model <b class="won">${Math.round(p * 100)}%</b></span><span>${esc(bookName(bb))} <b>${odds(bp)}</b></span></div>
@@ -642,7 +758,7 @@ function renderTodayInner() {
   let fun = "";
   const fp = funPick(placed);
   if (fp) { const [fb, fpr] = recPrices(fp)[0] || [recBook(fp), fp.sportsbet_price];
-    fun += `<div class="card pb" data-rec="${fp.rec_id}"><div class="row"><div style="min-width:0"><div class="sel">${ico(fp.competition)}${esc(fp.selection)}${esc(lineTxt(fp))}</div>
+    fun += `<div class="card pb" data-rec="${fp.rec_id}"><div class="row"><div style="min-width:0"><div class="sel">${pico(fp)}${esc(fp.selection)}${esc(lineTxt(fp))}</div>
       <div class="game">${esc(fp.competition)} · ${esc(fp.home_team)} v ${esc(fp.away_team)} · ${esc(when(fp.start_time))}</div></div><span class="tag POWERBALL">FUN PICK</span></div>
       <div class="nums"><div><span>${esc(bookName(fb))}</span> <b>${odds(fpr)}</b></div><div><span>Win chance</span> <b>${Math.round(fp.probability * 100)}%</b></div><div><span>Suggested</span> <b>$3 or less</b></div></div>
       <div class="muted" style="margin-top:6px">The closest-to-fair bet today at a price of 1.50 to 3.50. ${fp.ev >= 0 ? "About break-even." : `It loses about ${Math.round(-fp.ev * 100)}c per $1 on average.`}</div>
@@ -655,7 +771,7 @@ function renderTodayInner() {
     fun += `<div class="card pb"><div class="row"><div class="sel">${data.pb.length}-leg multi at ${odds(p.combined_price)}</div><span class="tag POWERBALL">POWER BALL</span></div>
       <div class="nums"><div><span>True win chance</span> <b>${(p.true_prob * 100).toFixed(1)}% (1 in ${Math.round(1 / p.true_prob)})</b></div>
       <div><span>Suggested</span> <b>${money(p.suggested_stake)}</b></div><div><span>Value</span> <b class="${ev >= 0 ? "won" : "lost"}">${pct(ev)}</b></div></div>
-      <div style="margin-top:10px">${data.pb.map(l => `<div class="leg"><div>${ico(l.competition)}${esc(l.selection)}<div class="game">${esc(l.competition)} · ${esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></div>`).join("")}</div>
+      <div style="margin-top:10px">${data.pb.map(l => `<div class="leg"><div>${pico(l)}${esc(l.selection)}<div class="game">${esc(l.competition)} · ${esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></div>`).join("")}</div>
       <div class="muted">Place it at ${esc(bookName(data.pb[0].book))}, all legs in one multi. It may price the multi a little differently: use the price it shows.</div>
       <button class="ghost" style="width:100%;margin-top:12px" id="placepb">I placed the Power Ball</button></div>`;
   }
@@ -850,7 +966,7 @@ function renderRecord() {
     <div class="muted" style="margin-top:10px">Profit is per $1 on every pick, bet or not. A group needs about 50 settled picks before it means much, and with this many groups one will look good by luck.</div>`
     : `<div class="empty">No settled picks yet.</div>`}</div>`;
   h += `<h2>Latest</h2>` + (rs.length ? `<div class="card"><table><tr><th>Pick</th><th>Odds</th><th>Result</th></tr>${rs.slice(0, 80).map(r =>
-    `<tr><td>${ico(r.competition)}${esc(r.selection)}${esc(lineTxt(r))}<div class="game">${esc(TIER[r.tier] || r.tier)} · ${esc(day(r.start_time))} · ${esc(r.home_team)} v ${esc(r.away_team)}</div></td>
+    `<tr><td>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}<div class="game">${esc(TIER[r.tier] || r.tier)} · ${esc(day(r.start_time))} · ${esc(r.home_team)} v ${esc(r.away_team)}</div></td>
      <td>${odds(r.price)}</td><td class="${r.result === "won" ? "won" : r.result === "lost" ? "lost" : "void"}">${RES[r.result] || r.result}</td></tr>`).join("")}</table></div>`
     : `<div class="card empty">Nothing settled in this period.</div>`);
   return h;

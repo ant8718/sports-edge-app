@@ -49,7 +49,8 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (tab !== 'Today') { await p.click('nav >> text=' + tab); await p.waitForTimeout(1300); }
       const text = (await p.locator('body').innerText()).toLowerCase();
       for (const want of expect[tab]) if (!text.includes(want.toLowerCase())) fail(`${name} ${tab}: "${want}" not shown`);
-      if (tab === 'Today') { await p.screenshot({ path: path.join(out, `${name}_TodayClosed.png`), fullPage: true });
+      if (tab === 'Today') { if (!(await p.locator('main .ico.tb', { hasText: 'SYD' }).count())) fail(`${name} team badge: SYD missing`);
+        await p.screenshot({ path: path.join(out, `${name}_TodayClosed.png`), fullPage: true });
         await p.locator('main .card.pc .more-t').first().click(); await p.waitForTimeout(250);
         if (!(await p.locator('main .card.pc.open').count())) fail(`${name} compact card: tap didn't open it`);
         await p.click('.pc.open .why summary'); await p.waitForTimeout(200);
