@@ -266,7 +266,32 @@ let P = {};   // settings from the database (v_prefs)
 const hiddenSports = () => (P.sports_hidden || "").split(",").map(x => x.trim()).filter(Boolean);
 const onBreak = () => P.break_until && new Date(P.break_until) > new Date();
 
+// Alert history (the bell): the phone alerts of the last 14 days, newest first. The badge counts ones not yet seen here.
+const newAlerts = () => { const seen = localStorage.getItem("alertsSeen") || "";
+  return ((full && full.alerts) || []).filter(a => a.sent_at > seen).length; };
+function alertsSheet() {
+  const xs = (full && full.alerts) || [];
+  if (xs.length) localStorage.setItem("alertsSeen", xs[0].sent_at);
+  const inToday = a => a.kind === "good_value" && (data.today || []).some(r => String(r.rec_id) === String(a.ref));
+  openSheet(`<div class="row"><div class="sel">Alerts</div><button class="ghost small" style="width:auto;margin:0" id="alno">Done</button></div>
+    <div class="muted" style="margin:4px 0 10px;font-size:13px">Every alert sent to your phone in the last 14 days.</div>
+    ${xs.length ? xs.map(a => `<div class="setrow"><div style="min-width:0"><div>${esc(a.title)}</div><div class="game">${esc(a.body)}</div><div class="game">${esc(when(a.sent_at))}</div></div>
+      ${inToday(a) ? `<button class="ghost small" style="width:auto;margin:0" data-alrec="${esc(a.ref)}">Show</button>` : ""}</div>`).join("")
+      : `<div class="empty">No alerts yet.</div>`}`);
+  $("#alno").onclick = () => { closeSheet(); render(); };
+  $("#sheet").querySelectorAll("[data-alrec]").forEach(b => b.onclick = () => {
+    closeSheet(); sport = "all"; if (tab !== "today") $("#nav [data-tab=today]").click(); else render();
+    setTimeout(() => { const c = app.querySelector(`.card[data-rec="${b.dataset.alrec}"]`);
+      if (c) { c.classList.add("open"); c.scrollIntoView({ behavior: "smooth", block: "center" }); } }, 100);
+  });
+}
+// Coming back to the app (from a phone alert, or after a while): fetch fresh data, so picks from alerts are there.
+let lastLoad = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && full && Date.now() - lastLoad > 60000) load();
+});
 async function load() {
+  lastLoad = Date.now();
   const nowIso = new Date().toISOString();
   const q = await Promise.all([
     sb.from("v_bankroll").select("*").maybeSingle(),
@@ -295,10 +320,11 @@ async function load() {
     Promise.resolve(sb.from("v_learner").select("*")).then(r => r.error ? { data: [] } : r),
     Promise.resolve(sb.from("v_coverage").select("*")).then(r => r.error ? { data: [] } : r),
     Promise.resolve(sb.from("v_evening_test").select("*")).then(r => r.error ? { data: [] } : r),
+    Promise.resolve(sb.from("v_alerts").select("*")).then(r => r.error ? { data: [] } : r),
   ]);
   const err = q.find(r => r.error);
   if (err) { app.innerHTML = `<div class="empty">Couldn't load: ${esc(err.error.message)}</div>`; return; }
-  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal, learner, coverage, evening] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal, learner, coverage, evening, alerts] = q.map(r => r.data);
   const acctOf = {}, bonusOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; bonusOf[a.bet_id] = !!a.bonus; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
@@ -327,7 +353,7 @@ async function load() {
   isAdmin = owner === true;
   $("#nav [data-tab=record]").hidden = !isAdmin;
   if (!isAdmin && tab === "record") tab = "today";
-  full = { evening: evening || [], coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [] };
+  full = { alerts: alerts || [], evening: evening || [], coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [] };
   const firstRun = !localStorage.getItem("introSeen");
   if (!firstRun) celebrate(results);   // no confetti over the intro
   refreshLive();
@@ -351,7 +377,7 @@ function header() {
     bar = `<div class="limitbar" id="limit" title="Monthly loss limit"><div style="width:${Math.max(2, u * 100).toFixed(0)}%;background:${col}"></div></div>
       <div class="sub" style="font-size:12px;color:var(--muted);margin-top:4px">${u >= 1 ? "Loss limit reached: no suggestions until the 1st" : `Loss limit: ${money(Math.max(0, lim - used))} of ${money(lim)} left this month`}</div>`;
   }
-  return `<header class="top" id="top"><div class="brand"><h1>${LOGO(26)}<span>Sports Edge</span></h1><div style="display:flex;gap:12px;align-items:center"><a href="#" id="about" style="color:var(--lean);font-size:13px">How it works</a><button id="logbet" class="gear" aria-label="Log a bet"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button id="settings" class="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div></div>
+  return `<header class="top" id="top"><div class="brand"><h1>${LOGO(26)}<span>Sports Edge</span></h1><div style="display:flex;gap:12px;align-items:center"><a href="#" id="about" style="color:var(--lean);font-size:13px">How it works</a><button id="bell" class="gear bell" aria-label="Alerts"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>${newAlerts() ? `<i>${newAlerts()}</i>` : ""}</button><button id="logbet" class="gear" aria-label="Log a bet"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button id="settings" class="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div></div>
     <div class="hero"><div><div class="k">${data.accts.length > 1 ? "Total balance" : "Balance"}</div><div class="big" data-count="${bal ?? ""}">${money(bal)}</div></div>${sparkline(trend)}</div>
     <div class="chips"><span class="chip">This month <b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></span><span class="chip">In play <b>${money(openStake)}</b></span>${(full.bonusHeld || []).length ? `<span class="chip">Bonus <b style="color:var(--lean)">${money(full.bonusHeld.reduce((x, c) => x + Number(c.amount), 0))}</b></span>` : ""}
       <span class="chip">${data.run ? "Prices " + esc(when(data.run.ran_at)) : "No engine run yet"}</span></div>${bar}</header>
@@ -505,6 +531,7 @@ on("alimit", limitSheet); on("asettings", settingsSheet); app.querySelectorAll("
   const ab = $("#about"); if (ab) ab.onclick = e => { e.preventDefault(); aboutSheet(); };
   const st = $("#settings"); if (st) st.onclick = settingsSheet;
   const lb = $("#logbet"); if (lb) lb.onclick = () => pickSheet();
+  const bl = $("#bell"); if (bl) bl.onclick = () => alertsSheet();
   const hb = $("#gosettings"); if (hb) hb.onclick = settingsSheet;
   const lm = $("#limit"); if (lm) lm.onclick = limitSheet;
   const al = $("#alerts"); if (al) al.onclick = e => { e.preventDefault(); enableAlerts(); };

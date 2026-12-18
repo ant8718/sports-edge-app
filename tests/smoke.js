@@ -157,6 +157,13 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
         if (!((await p.locator('main .card[data-rec]').count()) < before)) fail(`${name} drag: card not hidden`);
         await p.click('#unhide'); await p.waitForTimeout(500); }
       if ((await p.locator('main .card[data-rec]').count()) !== before) fail(`${name} hide: Show again didn't restore`); }
+    // Alerts bell: badge, history sheet, badge clears once seen.
+    { if (!(await p.locator('#bell i').count())) fail(`${name} bell: no badge`);
+      await p.click('#bell'); await p.waitForTimeout(300);
+      const al = await p.locator('#sheet').innerText();
+      for (const w of ['Alerts', 'Good value bet', 'Bet settled: Won']) if (!al.includes(w)) fail(`${name} bell: "${w}" missing`);
+      await p.click('#alno'); await p.waitForTimeout(300);
+      if (await p.locator('#bell i').count()) fail(`${name} bell: badge still there after opening`); }
     // Settings: open, flip a switch, change stake style, hide a sport, start a break.
     await p.click('#settings'); await p.waitForTimeout(400);
     let st = (await p.locator('#sheet').innerText()).toLowerCase();
