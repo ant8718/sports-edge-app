@@ -33,6 +33,7 @@ const D = {
  v_bet_clv:[{bet_id:"B1",placed_at:new Date(now-20*H).toISOString(),price:1.8,bookmaker_code:"sportsbet",selection:"Deni Avdija Over 15.5",close_prob:0.58,clv:0.044}],
  v_rec_record:[{rec_id:90,tier:"GOOD_VALUE",competition:"NBA",home_team:"Utah Jazz",away_team:"Chicago Bulls",start_time:new Date(now-5*H).toISOString(),market:"player_points",selection:"Meleek Thomas Over",line:6.5,price:1.8,probability:0.6,result:"won",closing_price:1.7,close_prob:0.58,close_gap_min:30,flat_pl:0.8},
   {rec_id:91,tier:"LEAN",competition:"NBL",home_team:"Sydney Kings",away_team:"Cairns Taipans",start_time:new Date(now-30*H).toISOString(),market:"h2h",selection:"Sydney Kings",line:null,price:1.5,probability:0.66,result:"lost",closing_price:null,flat_pl:-1}],
+ v_evening_test:[{scan:"evening",n:12,gv:2,clv:0.012,gv_clv:0.03,beat:0.58},{scan:"later",n:15,gv:1,clv:-0.004,gv_clv:0.01,beat:0.47}],
  v_coverage:[{competition:"NBA",games:20,games_sharp:19,gv:12,gv_real_close:9,gv_any_close:11,settled:300,lines:320},{competition:"NBL",games:6,games_sharp:3,gv:1,gv_real_close:0,gv_any_close:1,settled:30,lines:40}],
  v_prefs:{alert_good_value:"on",alert_powerball:"off",alert_settled:"on",alert_health:"on",stake_style:"standard",sports_hidden:"",break_until:(globalThis.__BREAK||null)},
  v_health:(globalThis.__HEALTH||{last_ok:new Date(now-H).toISOString(),last_run:{job:"6 AM odds",status:"success",finished_at:new Date(now-H).toISOString()},fails_24h:0,avg_lag_7d:12.4,max_lag_7d:41}),

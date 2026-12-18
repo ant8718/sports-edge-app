@@ -294,10 +294,11 @@ async function load() {
     Promise.resolve(sb.from("v_challenge").select("*")).then(r => r.error ? { data: null } : r),
     Promise.resolve(sb.from("v_learner").select("*")).then(r => r.error ? { data: [] } : r),
     Promise.resolve(sb.from("v_coverage").select("*")).then(r => r.error ? { data: [] } : r),
+    Promise.resolve(sb.from("v_evening_test").select("*")).then(r => r.error ? { data: [] } : r),
   ]);
   const err = q.find(r => r.error);
   if (err) { app.innerHTML = `<div class="empty">Couldn't load: ${esc(err.error.message)}</div>`; return; }
-  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal, learner, coverage] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal, learner, coverage, evening] = q.map(r => r.data);
   const acctOf = {}, bonusOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; bonusOf[a.bet_id] = !!a.bonus; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
@@ -326,7 +327,7 @@ async function load() {
   isAdmin = owner === true;
   $("#nav [data-tab=record]").hidden = !isAdmin;
   if (!isAdmin && tab === "record") tab = "today";
-  full = { coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [] };
+  full = { evening: evening || [], coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [] };
   const firstRun = !localStorage.getItem("introSeen");
   if (!firstRun) celebrate(results);   // no confetti over the intro
   refreshLive();
@@ -1101,6 +1102,16 @@ function sportCard(rs) {
   return `<h2>Results by sport</h2><div class="card"><table><tr><th>Sport</th><th>Picks</th><th>Won (exp)</th><th>$1 P/L</th><th>Value $1 P/L</th></tr>${ks.map(k => { const x = g[k];
     return `<tr><td>${esc(k)}</td><td>${x.n}</td><td>${x.w} (${x.e.toFixed(1)})</td><td class="${x.pl >= 0 ? "won" : "lost"}">${sg(x.pl)}</td><td class="${x.gvpl >= 0 ? "won" : "lost"}">${x.gv ? sg(x.gvpl) + ` <span class="muted">(${x.gv})</span>` : "-"}</td></tr>`; }).join("")}</table></div>`;
 }
+// 7 PM scan test (from 18/12): on the same games, did the evening prices beat the sharp close more than the later ones?
+function eveningCard() {
+  const by = {}; (full.evening || []).forEach(r => { by[r.scan] = r; });
+  const e = by.evening, l = by.later;
+  const row = (k, r) => `<tr><td>${k}</td><td>${r ? r.n : 0}</td><td>${r && r.clv != null ? pct(Number(r.clv)) : "-"}</td><td>${r && r.beat != null ? Math.round(r.beat * 100) + "%" : "-"}</td></tr>`;
+  const n = Math.min(e ? e.n : 0, l ? l.n : 0);
+  const say = n < 60 ? `Too early: ${n} of about 60 picks each side needed.` : Number(e.clv) > Number(l.clv) + 0.005 ? "Evening prices are beating the close more: keep the 7 PM scan." : Number(e.clv) < Number(l.clv) - 0.005 ? "Evening prices are doing worse: drop the 7 PM scan." : "No clear difference yet.";
+  return `<h2>7 PM scan test</h2><div class="card"><table><tr><th>Scan</th><th>Picks</th><th>vs close</th><th>Beat close</th></tr>${row("7 PM (day before)", e)}${row("Later (6 AM, 10 AM)", l)}</table>
+    <div class="muted" style="margin-top:8px;font-size:13px">Same games only, scored against the sharp closing price taken within 45 minutes of the start. ${say}</div></div>`;
+}
 // Paper picks: close calls and below-fair lines, tracked for the record, never bet. Admin only (off Today since edge-v67).
 function paperCard() {
   const fresh = r => !data.betOf[r.rec_id];
@@ -1133,7 +1144,7 @@ function renderRecord() {
   const won = decided.filter(r => r.result === "won").length;
   const exp = decided.reduce((a, r) => a + Number(r.probability || 0), 0);
   const pl = rs.reduce((a, r) => a + Number(r.flat_pl || 0), 0);
-  let h = `<div class="admintitle"><span class="tag ADMIN">ADMIN</span> Whole system, only you can see this</div>` + goLive() + systemCard() + coverageCard() + watchCard() + paperCard() + `
+  let h = `<div class="admintitle"><span class="tag ADMIN">ADMIN</span> Whole system, only you can see this</div>` + goLive() + systemCard() + coverageCard() + eveningCard() + watchCard() + paperCard() + `
     ${seg("data-period", opts, period, 16)}
     ${seg("data-rtier", [["all", "All"], ["GOOD_VALUE", "Good value"], ["LEAN", "Close call"], ["PICK", "Below fair"]], rtier, 8)}
     <h2>Every pick's result</h2><div class="card"><div class="nums" style="margin-top:0">
