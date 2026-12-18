@@ -1016,6 +1016,7 @@ function placeSheet(id, opt = {}) {
     // Multi guidance: true chance = product of leg chances; quarter Kelly on the combined price, capped like singles.
     const games = new Set([r, ...xs].map(x => x.event_id)).size;
     const bal = data.bank ? Number(data.bank.balance) : 0;
+    if (!(prob > 0)) { $("#multinfo").textContent = `${xs.length + 1} legs.` + (p ? "" : " Type the combined price your bookie shows."); return; }
     let msg = `${xs.length + 1} legs. True win chance about ${(prob * 100).toFixed(1)}% (1 in ${Math.round(1 / prob)}).`;
     if (p) {
       const ev = prob * p - 1;

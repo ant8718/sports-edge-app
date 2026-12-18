@@ -88,13 +88,26 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       await p.locator('#lbox input').nth(0).check(); await p.waitForTimeout(150);
       await p.fill('#lq', 'kings'); await p.waitForTimeout(200);
       await p.locator('#lbox input').nth(1).check(); await p.waitForTimeout(150);
-      if (!(await p.locator('#lsel').innerText()).includes('2 legs')) fail(`${name} log search: legs not counted`);
+      await p.fill('#lq', 'jazz'); await p.waitForTimeout(200);
+      await p.locator('#lbox input').nth(2).check(); await p.waitForTimeout(150);
+      if (!(await p.locator('#lsel').innerText()).includes('3 legs')) fail(`${name} log search: legs not counted: ` + await p.locator('#lsel').innerText());
       await p.screenshot({ path: path.join(out, `${name}_LogSearch.png`) });
       await p.click('#lnext'); await p.waitForTimeout(400);
       if (!(await p.locator('#tmulti').getAttribute('class')).includes('primary')) fail(`${name} log search: not set to multi`);
-      if (!(await p.locator('#multinfo').innerText()).includes('2 legs')) fail(`${name} log search: multi info missing`);
+      if (!(await p.locator('#multinfo').innerText()).includes('3 legs')) fail(`${name} log search: multi info missing: ` + await p.locator('#multinfo').innerText());
       if (!(parseFloat(await p.locator('#pp').inputValue()) > 2)) fail(`${name} log search: multi price not filled`);
       await p.screenshot({ path: path.join(out, `${name}_LogMulti.png`) });
+      await p.click('#pno'); await p.waitForTimeout(200);
+      // From a pick card: Multi, search and tick two more legs.
+      await p.locator('main [data-place]').first().click(); await p.waitForTimeout(400);
+      await p.click('#tmulti'); await p.waitForTimeout(200);
+      await p.fill('#legq', 'bulls'); await p.waitForTimeout(150);
+      await p.locator('#legbox label:visible input').first().check(); await p.waitForTimeout(150);
+      await p.fill('#legq', 'celtics'); await p.waitForTimeout(150);
+      await p.locator('#legbox label:visible input:not(:checked)').first().check(); await p.waitForTimeout(150);
+      const mi = await p.locator('#multinfo').innerText();
+      if (!mi.includes('3 legs')) fail(`${name} card multi: ${mi}`);
+      await p.screenshot({ path: path.join(out, `${name}_CardMulti.png`) });
       await p.click('#pno'); await p.waitForTimeout(200); }
     // Settings: open, flip a switch, change stake style, hide a sport, start a break.
     await p.click('#settings'); await p.waitForTimeout(400);
