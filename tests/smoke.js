@@ -17,7 +17,7 @@ const expect = {
   'My bets': ['Game postponed · leg void', 'Melbourne United', '8 pts, 15 min, 3 reb, 2 ast (line 6.5)', 'Settled bets are in Results'],
   Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%', 'Settled', 'tap to change'],
   'My account': ['Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],
-  Admin: ['Whole system', 'Odds credits left', 'Last engine run', 'Our own models', 'What the system is learning', 'Win chances, all picks', 'Weight for our NBL points model', 'NBL team ratings', 'form fades over 30 days', 'Ready to go live', 'NBA player points', 'market passed', 'Data coverage', 'Honest close', 'Results by sport', 'How late runs start', '12 min', 'Median CLV', 'Testing phase', "What's working", 'Won 1 (expected', 'Scoreboard by tier'],
+  Admin: ['Whole system', 'Odds credits left', 'Last engine run', 'Our own models', 'What the system is learning', 'Win chances, all picks', 'Weight for our NBL points model', 'NBL team ratings', 'form fades over 30 days', 'Ready to go live', 'NBA player points', 'market passed', 'Data coverage', 'Paper picks:', 'Honest close', 'Results by sport', 'How late runs start', '12 min', 'Median CLV', 'Testing phase', "What's working", 'Won 1 (expected', 'Scoreboard by tier'],
 };
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL ' + m); };
@@ -56,11 +56,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
         await p.screenshot({ path: path.join(out, `${name}_TodayClosed.png`), fullPage: true });
         await p.locator('main .card.pc .more-t').first().click(); await p.waitForTimeout(250);
         if (!(await p.locator('main .card.pc.open').count())) fail(`${name} compact card: tap didn't open it`);
-        // A paper pick inside the Research drop-down opens too.
-        await p.click('summary:has-text("Paper picks")'); await p.waitForTimeout(200);
-        const pp = p.locator('details:has(summary:has-text("Paper picks")) .card.pc').first();
-        await pp.locator('.more-t').click(); await p.waitForTimeout(250);
-        if (!(await pp.getAttribute('class')).includes('open')) fail(`${name} paper pick: Details tap didn't open it`);
+        if (await p.locator('main summary:has-text("Paper picks")').count()) fail(`${name} paper picks: still on Today`);
         // The nav stays at the bottom of the screen after scrolling.
         await p.evaluate(() => document.getElementById('app').scrollTo(0, 1500)); await p.waitForTimeout(300);
         const nb = await p.locator('#nav').boundingBox(), vh = p.viewportSize().height;

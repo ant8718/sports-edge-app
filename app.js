@@ -731,6 +731,7 @@ function renderAnalysis(placed) {
       <span class="badge up" style="white-space:nowrap">+${Math.round(d * 100)} pts</span></div>
       <div class="ours"><span>Market <b>${Math.round(r.probability * 100)}%</b></span><span>Our model <b class="won">${Math.round(p * 100)}%</b></span><span>${esc(bookName(bb))} <b>${odds(bp)}</b></span></div>
       <ul class="anr">${analysisReasons(r).map(t => `<li>${t}</li>`).join("")}<li>If our model is right, ${odds(bp)} is ${val >= 0 ? `${pct(val)} value` : `still ${pct(val)} below fair`}.</li></ul>
+      <div class="verdict"><b>NO BET</b> · our own model, not proven yet. ${r.tier === "GOOD_VALUE" ? "It's also a Good value pick above: bet it from there." : "The market is usually right when we disagree."}</div>
       ${placed(r) ? `<div class="muted" style="margin-top:8px">You've logged this one.</div>` : `<div class="acts"><button class="ghost" data-place="${r.rec_id}">I placed this bet</button><button class="ghost" data-dismiss="${r.rec_id}">Hide</button></div>`}</div>`;
   };
   return `<details class="an"${anOpen ? " open" : ""}><summary>Our analysis: ${xs.length} game${xs.length === 1 ? "" : "s"} our models rate higher than the market</summary>
@@ -886,15 +887,12 @@ function renderTodayInner() {
   const placed = r => data.betOf[r.rec_id];
   const good = data.today.filter(r => r.tier === "GOOD_VALUE" && !placed(r));
   const placedGood = data.today.filter(r => r.tier === "GOOD_VALUE" && placed(r)).length;
-  const lean = data.today.filter(r => r.tier === "LEAN" && !placed(r));
-  const pick = data.today.filter(r => r.tier === "PICK" && r.market !== "player_points" && !placed(r)).slice(0, 15);
   if (onBreak()) return healthBanner() + `<div class="card brk"><div class="sel">You're taking a break</div>
     <div class="muted" style="margin-top:6px">Picks and pick alerts are off until ${esc(whenD(P.break_until))}. Your bets, record and results still work.</div>
     <div class="muted" style="margin-top:10px">Need to talk? <a href="tel:1800858858" style="color:var(--lean)">Gambling Help Online 1800 858 858</a> (free, 24/7).</div></div>`;
   let h = healthBanner() + `<h2>Good value</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Only these get a bet. The ring is the win chance. The green or red % is what each $1 returns over time at that price. A likely winner is only a good bet when the price pays more than its chance is worth.</div>` + clvWarn() + (good.length ? good.map(r => recCard(r, true)).join("")
     : `<div class="card empty">${placedGood ? "" : RADAR}${placedGood ? "You've placed today's good value bets. They're under My bets." : "Nothing good enough right now. Your bookmakers are at or below the fair price on everything checked. No bet is the right call."}</div>`);
-  const lower = renderAnalysis(placed) + `<details><summary>Paper picks: ${lean.length} close call, ${pick.length} below fair (tracked, no money)</summary>
-    <div class="muted" style="margin:8px 0">Close call: about fair, roughly break-even. Below fair: the bookie has the edge, loses slowly over time. Neither gets a stake.</div>${[...lean, ...pick].map(r => recCard(r, true)).join("")}</details>`;
+  const lower = renderAnalysis(placed);
   h += renderBonus(placed);
   h += `<h2>Research</h2>` + lower;
   // Fun bets: their own section at the end, kept apart from the value picks and the edge record.
@@ -1103,6 +1101,14 @@ function sportCard(rs) {
   return `<h2>Results by sport</h2><div class="card"><table><tr><th>Sport</th><th>Picks</th><th>Won (exp)</th><th>$1 P/L</th><th>Value $1 P/L</th></tr>${ks.map(k => { const x = g[k];
     return `<tr><td>${esc(k)}</td><td>${x.n}</td><td>${x.w} (${x.e.toFixed(1)})</td><td class="${x.pl >= 0 ? "won" : "lost"}">${sg(x.pl)}</td><td class="${x.gvpl >= 0 ? "won" : "lost"}">${x.gv ? sg(x.gvpl) + ` <span class="muted">(${x.gv})</span>` : "-"}</td></tr>`; }).join("")}</table></div>`;
 }
+// Paper picks: close calls and below-fair lines, tracked for the record, never bet. Admin only (off Today since edge-v67).
+function paperCard() {
+  const fresh = r => !data.betOf[r.rec_id];
+  const lean = data.today.filter(r => r.tier === "LEAN" && fresh(r)), pick = data.today.filter(r => r.tier === "PICK" && r.market !== "player_points" && fresh(r)).slice(0, 15);
+  if (!lean.length && !pick.length) return "";
+  return `<details style="margin-top:16px"><summary>Paper picks: ${lean.length} close call, ${pick.length} below fair (tracked, never bet)</summary>
+    <div class="muted" style="margin:8px 0">Not shown to users. Close call: about break-even. Below fair: the bookie has the edge. They're settled so the record shows whether our chances are honest.</div>${[...lean, ...pick].map(r => recCard(r, true)).join("")}</details>`;
+}
 // Check price: one bookmaker far above every other one. Usually a data error, so it lives here, not on Today.
 function watchCard() {
   const ws = data.today.filter(r => r.tier === "WATCH" && !data.betOf[r.rec_id]); if (!ws.length) return "";
@@ -1127,7 +1133,7 @@ function renderRecord() {
   const won = decided.filter(r => r.result === "won").length;
   const exp = decided.reduce((a, r) => a + Number(r.probability || 0), 0);
   const pl = rs.reduce((a, r) => a + Number(r.flat_pl || 0), 0);
-  let h = `<div class="admintitle"><span class="tag ADMIN">ADMIN</span> Whole system, only you can see this</div>` + goLive() + systemCard() + coverageCard() + watchCard() + `
+  let h = `<div class="admintitle"><span class="tag ADMIN">ADMIN</span> Whole system, only you can see this</div>` + goLive() + systemCard() + coverageCard() + watchCard() + paperCard() + `
     ${seg("data-period", opts, period, 16)}
     ${seg("data-rtier", [["all", "All"], ["GOOD_VALUE", "Good value"], ["LEAN", "Close call"], ["PICK", "Below fair"]], rtier, 8)}
     <h2>Every pick's result</h2><div class="card"><div class="nums" style="margin-top:0">
@@ -1773,7 +1779,14 @@ function aboutSheet() {
     <p><b>The goal:</b> grow your balance slowly by only betting when your bookie pays more than a bet is really worth.</p>
     <p><b>Fair price:</b> several times a day the engine compares your bookies' prices with sharp bookmakers like Pinnacle and Betfair, removes their margin, and works out each bet's real chance of winning.</p>
     <p><b>Good Value:</b> your bookie pays at least 3% more than fair, and the sharp bookmakers agree on the fair price. These are the only bets with a suggested stake, sized to your balance and capped so one loss never hurts much.</p>
-    <p><b>Close call / Below fair:</b> paper picks. They're tracked at $1 so the model learns, but no money is suggested.</p>
+    <p><b>What each card tells you to do:</b></p>
+    <ul style="margin:0 0 12px;padding-left:20px">
+      <li><b class="won">BET</b>: a Good value pick. Bet the stake shown at that bookie, as long as the price is still at or above the "worth it" price. The price pays more than the real chance is worth, so it makes money over many bets, even though any single bet can lose.</li>
+      <li><b>NO BET</b>: a close call (about fair, break-even over time) or our own model's view, which isn't proven yet. Fine to read, not worth money.</li>
+      <li><b class="lost">DON'T BET</b>: below fair. The bookie has the edge, so it loses slowly over time, however likely it looks to win.</li>
+      <li><b>CHECK FIRST</b>: one bookie is far above all the others. Usually a data error.</li></ul>
+    <p><b>Likely to win isn't the same as a good bet.</b> The ring shows how often a pick wins. The green or red % shows what each $1 returns over time at that price. Only the second one decides whether to bet.</p>
+    <p><b>Our analysis:</b> what our own models think, under Research. Shown so you can follow them, with no stake until a model beats the market over 50+ results.</p>
     <p><b>Power Ball:</b> one fun 5 to 6 leg multi a day for a small stake. It loses on average and wins about 1 in 25.</p>
     <p><b>Player points:</b> an NBA model built from minutes played and scoring rates, checked at 10 AM after the injury news.</p>
     <p><b>Scoreboard:</b> every pick is settled, bet or not, so you can see whether the model actually beats the bookies over time.</p>
