@@ -593,7 +593,7 @@ function recCard(r, withButton) {
   return `<div class="card pc${gv ? " hot" : ""}" data-rec="${r.rec_id}"><div class="row"><div style="min-width:0"><div class="sel">${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div>
     <div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(mkt(r.market))}</div></div><span class="tag ${r.tier}">${TIER[r.tier] || r.tier}</span></div>
     <div class="pick-main">${ring(r.probability)}<span class="pill">${odds(bp)}</span>
-      <div class="kv">${esc(bookName(bb))}<b>${gv ? money(r.suggested_stake) : "Fair " + odds(r.fair_price)}</b></div>
+      <div class="kv">${gv ? "Stake" : esc(bookName(bb))}<b>${gv ? money(r.suggested_stake) : "Fair " + odds(r.fair_price)}</b></div>
       ${gv ? `<div class="kv">Fair<b>${odds(r.fair_price)}</b></div>` : ""}
       <span class="badge ${r.ev >= 0 ? "up" : "down"}" style="margin-left:auto">${pct(r.ev)}</span></div>
     ${callOf(r, bb)}
