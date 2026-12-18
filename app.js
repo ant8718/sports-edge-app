@@ -18,8 +18,18 @@ const whenD = t => new Date(t).toLocaleString("en-AU", { timeZone: TZ, weekday: 
 const day = t => new Date(t).toLocaleDateString("en-AU", { timeZone: TZ, day: "numeric", month: "short" });
 const TIER = { GOOD_VALUE: "GOOD VALUE", LEAN: "CLOSE CALL", PICK: "BELOW FAIR", WATCH: "CHECK PRICE", NO_BET: "NO EDGE" };
 const lineTxt = r => r.line == null ? "" : (r.market === "spreads" && r.line > 0 ? " +" : " ") + r.line + (r.market === "player_points" ? " pts" : "");
-const ICON = { NBA: "🏀", NBL: "🏀", EPL: "⚽", NFL: "🏈", NRL: "🏉", AFL: "🏉", Racing: "🏇", Mixed: "🎯", Other: "🎯" };
-const ico = c => `<span class="ico">${ICON[c] || "🎯"}</span>`;
+// Sport icons: one monoline set (24px grid, 1.8 stroke) so they match the tab bar instead of mixed emoji.
+const SVG = d => `<svg class="si" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const SI = {
+  ball: SVG('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18M5.6 5.6c3.2 2.9 3.2 9.9 0 12.8M18.4 5.6c-3.2 2.9-3.2 9.9 0 12.8"/>'),
+  soccer: SVG('<circle cx="12" cy="12" r="9"/><path d="M12 7.5l3.8 2.8-1.5 4.4H9.7l-1.5-4.4zM12 7.5V3.2M15.8 10.3l4.3-1.4M14.3 14.7l2.6 3.7M9.7 14.7l-2.6 3.7M8.2 10.3L3.9 8.9"/>'),
+  gridiron: SVG('<path d="M4.5 19.5c-1.6-5.4 1.1-11.9 6.4-14.1 2.9-1.2 5.9-1.2 8.6-.4 1.6 5.4-1.1 11.9-6.4 14.1-2.9 1.2-5.9 1.2-8.6.4z"/><path d="M8.5 15.5l7-7M10 11.5l2.5 2.5M12 9.5l2.5 2.5"/>'),
+  oval: SVG('<ellipse cx="12" cy="12" rx="9.5" ry="6" transform="rotate(-35 12 12)"/><path d="M7.5 16.5l9-9"/>'),
+  flag: SVG('<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>'),
+  all: SVG('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3"/>'),
+};
+const ICON = { NBA: SI.ball, NBL: SI.ball, EPL: SI.soccer, NFL: SI.gridiron, NRL: SI.oval, AFL: SI.oval, Racing: SI.flag, Mixed: SI.all, Other: SI.all };
+const ico = c => `<span class="ico">${ICON[c] || SI.all}</span>`;
 const BOOKS = { sportsbet: "Sportsbet", pointsbetau: "PointsBet", ladbrokes_au: "Ladbrokes", neds: "Neds", tab: "TAB", unibet: "Unibet", betr_au: "Betr", playup: "PlayUp" };
 const bookName = b => BOOKS[b || "sportsbet"] || b;
 const recBook = r => (r && r.inputs && r.inputs.book) || "sportsbet";
@@ -221,11 +231,11 @@ function header() {
     bar = `<div class="limitbar" id="limit" title="Monthly loss limit"><div style="width:${Math.max(2, u * 100).toFixed(0)}%;background:${col}"></div></div>
       <div class="sub" style="font-size:12px;color:var(--muted);margin-top:4px">${u >= 1 ? "Loss limit reached: no suggestions until the 1st" : `Loss limit: ${money(Math.max(0, lim - used))} of ${money(lim)} left this month`}</div>`;
   }
-  return `<header class="top" id="top"><div class="brand"><h1>${LOGO(26)}<span>Sports Edge</span></h1><div style="display:flex;gap:14px;align-items:center"><a href="#" id="about" style="color:var(--lean);font-size:13px">How it works</a><button id="settings" class="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div></div>
+  return `<header class="top" id="top"><div class="brand"><h1>${LOGO(26)}<span>Sports Edge</span></h1><div style="display:flex;gap:12px;align-items:center"><a href="#" id="about" style="color:var(--lean);font-size:13px">How it works</a><button id="logbet" class="gear" aria-label="Log a bet"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button id="settings" class="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div></div>
     <div class="hero"><div><div class="k">${data.accts.length > 1 ? "Total balance" : "Balance"}</div><div class="big" data-count="${bal ?? ""}">${money(bal)}</div></div>${sparkline(trend)}</div>
     <div class="chips"><span class="chip">This month <b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></span><span class="chip">In play <b>${money(openStake)}</b></span>${(full.bonusHeld || []).length ? `<span class="chip">Bonus <b style="color:var(--lean)">${money(full.bonusHeld.reduce((x, c) => x + Number(c.amount), 0))}</b></span>` : ""}
       <span class="chip">${data.run ? "Prices " + esc(when(data.run.ran_at)) : "No engine run yet"}</span></div>${bar}</header>
-  ${tab === "account" ? "" : `<div class="sports">`}${tab === "account" ? "" : [["all", "🎯 All"], ...sportList().map(x => [x, (ICON[x] || "🎯") + " " + (x === "Mixed" ? "Mixed multis" : x)])].map(([v, t]) => `<button data-sport="${esc(v)}" class="${v === sport ? "on" : ""}">${esc(t)}</button>`).join("") + "</div>"}`;
+  ${tab === "account" ? "" : `<div class="sports">`}${tab === "account" ? "" : [["all", "All"], ...sportList().map(x => [x, x === "Mixed" ? "Mixed multis" : x])].map(([v, t]) => `<button data-sport="${esc(v)}" class="${v === sport ? "on" : ""}">${v === "all" ? SI.all : (ICON[v] || SI.all)}${esc(t)}</button>`).join("") + "</div>"}`;
 }
 
 function limitMeter() {
@@ -302,6 +312,10 @@ function render() {
   const mb = $("#minibal"); if (mb) mb.textContent = big && big.dataset.count !== "" ? money(Number(big.dataset.count)) : "";
   onScroll();
   app.querySelectorAll("[data-place]").forEach(b => b.onclick = () => placeSheet(b.dataset.place));
+  app.querySelectorAll(".card.pc").forEach(c => c.addEventListener("click", e => {
+    if (e.target.closest("button,a,summary,input,select,label,details")) return;
+    if (Math.abs(parseFloat((c.style.transform || "").replace(/[^-\d.]/g, "")) || 0) > 4) return;   // was a swipe
+    c.classList.toggle("open"); }));
   const dismiss = (card, id) => { card.style.animation = "none"; card.style.transition = "transform .25s, opacity .25s"; card.style.transform = "translateX(-110%)"; card.style.opacity = "0"; if (card.parentElement.classList.contains("swipe")) card.parentElement.classList.add("on");
     hideRec(id); setTimeout(() => { render(); toast("Hidden. Show it again at the bottom of Today."); }, 260); };
   app.querySelectorAll("[data-dismiss]").forEach(b => b.onclick = () => dismiss(b.closest(".card"), b.dataset.dismiss));
@@ -366,6 +380,7 @@ on("alimit", limitSheet); on("asettings", settingsSheet); app.querySelectorAll("
   app.querySelectorAll("[data-rtier]").forEach(b => b.onclick = () => { rtier = b.dataset.rtier; render(); });
   const ab = $("#about"); if (ab) ab.onclick = e => { e.preventDefault(); aboutSheet(); };
   const st = $("#settings"); if (st) st.onclick = settingsSheet;
+  const lb = $("#logbet"); if (lb) lb.onclick = () => pickSheet();
   const hb = $("#gosettings"); if (hb) hb.onclick = settingsSheet;
   const lm = $("#limit"); if (lm) lm.onclick = limitSheet;
   const al = $("#alerts"); if (al) al.onclick = e => { e.preventDefault(); enableAlerts(); };
@@ -427,19 +442,27 @@ function staleNote(r) {
 function recCard(r, withButton) {
   const prices = recPrices(r);
   const [bb, bp] = prices[0] || [recBook(r), r.sportsbet_price];
-  return `<div class="card${r.tier === "GOOD_VALUE" ? " hot" : ""}" data-rec="${r.rec_id}"><div class="row"><div style="min-width:0"><div class="sel">${ico(r.competition)}${esc(r.selection)}${esc(lineTxt(r))}</div>
+  const gv = r.tier === "GOOD_VALUE", logged = data.betOf[r.rec_id];
+  // Closed: what the pick is, the price and where, fair price, stake or "worth it at", edge and win chance. Tap for the rest.
+  return `<div class="card pc${gv ? " hot" : ""}" data-rec="${r.rec_id}"><div class="row"><div style="min-width:0"><div class="sel">${ico(r.competition)}${esc(r.selection)}${esc(lineTxt(r))}</div>
     <div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(mkt(r.market))}</div></div><span class="tag ${r.tier}">${TIER[r.tier] || r.tier}</span></div>
     <div class="pick-main">${ring(r.probability)}<span class="pill">${odds(bp)}</span>
-      <div class="kv">Fair<b>${odds(r.fair_price)}</b></div>
-      <div class="kv">${r.tier === "GOOD_VALUE" ? "Stake" : "Worth it at"}<b>${r.tier === "GOOD_VALUE" ? money(r.suggested_stake) : odds(r.worth_it_at)}</b></div>
+      <div class="kv">${esc(bookName(bb))}<b>${gv ? money(r.suggested_stake) : "Fair " + odds(r.fair_price)}</b></div>
+      ${gv ? `<div class="kv">Fair<b>${odds(r.fair_price)}</b></div>` : ""}
       <span class="badge ${r.ev >= 0 ? "up" : "down"}" style="margin-left:auto">${pct(r.ev)}</span></div>
-    <div class="row" style="margin-top:10px;align-items:center"><div class="books" style="margin-top:0">${(prices.length ? prices : [[bb, bp]]).map(([b, p], i) =>
-      `<span class="book${i === 0 && prices.length > 1 ? " best" : ""}"><i style="background:${bookCol(b)}"></i>${esc(bookName(b))} <b>${odds(p)}</b></span>`).join("")}</div>${tipIn(r.start_time)}</div>
-    ${ourP(r) != null ? `<div class="ours"><span>Market <b>${Math.round(r.probability * 100)}%</b></span><span>Our model <b class="${ourP(r) >= r.probability ? "won" : "lost"}">${Math.round(ourP(r) * 100)}%</b></span></div>` : ""}
-    ${r.tier === "GOOD_VALUE" ? staleNote(r) + stakeAdvice(r) : ""}
-    ${r.tier !== "WATCH" ? whyThis(r) : ""}
-    ${r.tier === "WATCH" ? `<div class="muted" style="margin-top:8px">${esc(bookName(recBook(r)))} looks far above every other bookmaker. Usually a data error: check the price in its app first.</div>` : ""}
-    ${withButton ? (data.betOf[r.rec_id] ? `<div class="muted" style="margin-top:10px">You've logged this one.</div>` : `<div class="acts"><button class="${r.tier === "GOOD_VALUE" ? "primary" : "ghost"}" data-place="${r.rec_id}">I placed this bet</button><button class="ghost" data-dismiss="${r.rec_id}">Hide</button></div>`) : ""}</div>`;
+    ${gv ? staleNote(r) : ""}
+    <div class="row pcfoot">${tipIn(r.start_time)}<span class="more-t">Details</span></div>
+    <div class="more">
+      <div class="books">${(prices.length ? prices : [[bb, bp]]).map(([b, p], i) =>
+        `<span class="book${i === 0 && prices.length > 1 ? " best" : ""}"><i style="background:${bookCol(b)}"></i>${esc(bookName(b))} <b>${odds(p)}</b></span>`).join("")}</div>
+      ${!gv ? `<div class="muted" style="margin-top:8px;font-size:13px">Worth it at ${odds(r.worth_it_at)} or better.</div>` : ""}
+      ${ourP(r) != null ? `<div class="ours"><span>Market <b>${Math.round(r.probability * 100)}%</b></span><span>Our model <b class="${ourP(r) >= r.probability ? "won" : "lost"}">${Math.round(ourP(r) * 100)}%</b></span></div>` : ""}
+      ${gv ? stakeAdvice(r) : ""}
+      ${r.tier !== "WATCH" ? whyThis(r) : ""}
+      ${r.tier === "WATCH" ? `<div class="muted" style="margin-top:8px">${esc(bookName(recBook(r)))} looks far above every other bookmaker. Usually a data error: check the price in its app first.</div>` : ""}
+      ${withButton && !logged ? `<div class="acts"><button class="${gv ? "primary" : "ghost"}" data-place="${r.rec_id}">I placed this bet</button><button class="ghost" data-dismiss="${r.rec_id}">Hide</button></div>` : ""}
+    </div>
+    ${withButton && logged ? `<div class="muted" style="margin-top:8px">You've logged this one.</div>` : ""}</div>`;
 }
 
 // Best uses of the bonus bets he holds: only at the bookmaker that holds them (a bonus can't move between bookies),
@@ -612,9 +635,8 @@ function renderTodayInner() {
   let h = healthBanner() + `<h2>Good value</h2>` + (good.length ? good.map(r => recCard(r, true)).join("")
     : `<div class="card empty">${placedGood ? "" : RADAR}${placedGood ? "You've placed today's good value bets. They're under My bets." : "Nothing good enough right now. Your bookmakers are at or below the fair price on everything checked. No bet is the right call."}</div>`);
   if (watch.length) h += `<h2>Check price</h2>` + watch.map(r => recCard(r, true)).join("");
-  h += renderAnalysis(placed);
   h += renderBonus(placed);
-  h += `<details><summary>Paper picks: ${lean.length} close call, ${pick.length} below fair (tracked, no money)</summary>
+  const lower = renderAnalysis(placed) + `<details><summary>Paper picks: ${lean.length} close call, ${pick.length} below fair (tracked, no money)</summary>
     <div class="muted" style="margin:8px 0">Close call: about fair, roughly break-even. Below fair: the bookie has the edge, loses slowly over time. Neither gets a stake.</div>${[...lean, ...pick].map(r => recCard(r, true)).join("")}</details>`;
   // Fun bets: their own section at the end, kept apart from the value picks and the edge record.
   let fun = "";
@@ -635,9 +657,10 @@ function renderTodayInner() {
       <div><span>Suggested</span> <b>${money(p.suggested_stake)}</b></div><div><span>Value</span> <b class="${ev >= 0 ? "won" : "lost"}">${pct(ev)}</b></div></div>
       <div style="margin-top:10px">${data.pb.map(l => `<div class="leg"><div>${ico(l.competition)}${esc(l.selection)}<div class="game">${esc(l.competition)} · ${esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></div>`).join("")}</div>
       <div class="muted">Place it at ${esc(bookName(data.pb[0].book))}, all legs in one multi. It may price the multi a little differently: use the price it shows.</div>
-      <button class="primary" id="placepb">I placed the Power Ball</button></div>`;
+      <button class="ghost" style="width:100%;margin-top:12px" id="placepb">I placed the Power Ball</button></div>`;
   }
-  if (fun) h += `<h2>Fun bets</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Just for fun, about 20% of your betting: small stakes, and they lose a little on average. They aren't value picks.</div>` + fun;
+  if (fun) h += `<h2>Fun bets</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">For entertainment only: small stakes, and they typically lose a little on average. They aren't value picks.</div>` + fun;
+  h += `<h2>Research</h2>` + lower;
   h += `<button class="ghost" style="width:100%;margin-top:14px" id="other">Log a bet: search player or team</button>`;
   if (!(data.bonusHeld || []).length) h += `<button class="ghost" style="width:100%;margin-top:8px" id="addbonus">Got a bonus bet? Add it</button>`;
   return h;
@@ -980,8 +1003,19 @@ async function enableAlerts() {
 }
 
 // ---------- sheets ----------
-function openSheet(html) { $("#sheet").innerHTML = html; $("#sheetbg").style.display = "flex"; }
+function openSheet(html) { const sh = $("#sheet"); sh.innerHTML = `<div class="grab"></div>` + html; sh.style.transform = ""; sh.style.transition = ""; $("#sheetbg").style.display = "flex"; sheetDrag(sh); }
 function closeSheet() { $("#sheetbg").style.display = "none"; }
+// Drag a sheet down (from its top, or anywhere once it's scrolled to the top) to close it, like an iPhone sheet.
+function sheetDrag(sh) {
+  if (sh.dataset.drag) return; sh.dataset.drag = "1";
+  let y0 = null, dy = 0;
+  sh.addEventListener("touchstart", e => { y0 = sh.scrollTop <= 0 && !e.target.closest("input,select,textarea") ? e.touches[0].clientY : null; dy = 0; sh.style.transition = ""; }, { passive: true });
+  sh.addEventListener("touchmove", e => { if (y0 == null) return; dy = e.touches[0].clientY - y0;
+    if (dy < 0) { y0 = null; sh.style.transform = ""; return; } sh.style.transform = `translateY(${dy}px)`; }, { passive: true });
+  sh.addEventListener("touchend", () => { if (y0 == null) return; y0 = null;
+    if (dy > 90) { sh.style.transition = "transform .2s"; sh.style.transform = "translateY(100%)"; setTimeout(closeSheet, 190); }
+    else { sh.style.transition = "transform .2s"; sh.style.transform = ""; } });
+}
 
 // Every line the engine priced for games from 4 hours ago onward (incl. ones it rated "no bet"),
 // so any bet can be found and logged against the real selection and settle by itself.
@@ -1489,11 +1523,7 @@ function celebrate(results) {
   wins.forEach(r => seen.add(r.bet_id));
   const first = !localStorage.getItem("seenWins");
   localStorage.setItem("seenWins", JSON.stringify([...seen].slice(-200)));
-  if (!fresh.length || first || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const cols = ["#34d399", "#60a5fa", "#fbbf24", "#a78bfa", "#f87171"];
-  for (let i = 0; i < 70; i++) { const c = document.createElement("div"); c.className = "confetti";
-    c.style.cssText = `left:${Math.random() * 100}vw;background:${cols[i % 5]};animation-duration:${1.6 + Math.random() * 1.6}s;animation-delay:${Math.random() * .4}s;border-radius:${Math.random() > .5 ? "50%" : "2px"}`;
-    document.body.appendChild(c); setTimeout(() => c.remove(), 3800); }
+  if (!fresh.length || first) return;   // a quiet note, no celebration
   setTimeout(() => toast(`${fresh.length > 1 ? fresh.length + " bets" : betTitle(fresh[0])} won: +${money(fresh.reduce((a, r) => a + Number(r.profit), 0))}`), 400);
 }
 // Header shrinks once you scroll.

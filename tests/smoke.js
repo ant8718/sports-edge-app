@@ -49,7 +49,10 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (tab !== 'Today') { await p.click('nav >> text=' + tab); await p.waitForTimeout(1300); }
       const text = (await p.locator('body').innerText()).toLowerCase();
       for (const want of expect[tab]) if (!text.includes(want.toLowerCase())) fail(`${name} ${tab}: "${want}" not shown`);
-      if (tab === 'Today') { await p.click('.why summary'); await p.waitForTimeout(200);
+      if (tab === 'Today') { await p.screenshot({ path: path.join(out, `${name}_TodayClosed.png`), fullPage: true });
+        await p.locator('main .card.pc .more-t').first().click(); await p.waitForTimeout(250);
+        if (!(await p.locator('main .card.pc.open').count())) fail(`${name} compact card: tap didn't open it`);
+        await p.click('.pc.open .why summary'); await p.waitForTimeout(200);
         if (!(await p.locator('.why').first().innerText()).toLowerCase().includes('fair price')) fail(`${name} why this pick: no reasons`); }
       await p.screenshot({ path: path.join(out, `${name}_${tab.replace(' ', '')}.png`), fullPage: true });
     }
@@ -99,7 +102,8 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       await p.screenshot({ path: path.join(out, `${name}_LogMulti.png`) });
       await p.click('#pno'); await p.waitForTimeout(200);
       // From a pick card: Multi, search and tick two more legs.
-      await p.locator('main [data-place]').first().click(); await p.waitForTimeout(400);
+      if (!(await p.locator('main .pc.open').count())) { await p.locator('main .card.pc .more-t').first().click(); await p.waitForTimeout(250); }
+      await p.locator('main .pc.open [data-place]').first().click(); await p.waitForTimeout(400);
       await p.click('#tmulti'); await p.waitForTimeout(200);
       await p.fill('#legq', 'bulls'); await p.waitForTimeout(150);
       await p.locator('#legbox label:visible input').first().check(); await p.waitForTimeout(150);
@@ -112,7 +116,8 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     // Hide a card on Today, then show it again.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
       const before = await p.locator('main .card[data-rec]').count();
-      await p.locator('main [data-dismiss]').first().click(); await p.waitForTimeout(700);
+      if (!(await p.locator('main .pc.open').count())) { await p.locator('main .card.pc .more-t').first().click(); await p.waitForTimeout(250); }
+      await p.locator('main .pc.open [data-dismiss]').first().click(); await p.waitForTimeout(700);
       const after = await p.locator('main .card[data-rec]').count();
       if (!(after < before)) fail(`${name} hide: card still there (${before} -> ${after})`);
       if (!(await p.locator('#unhide').count())) fail(`${name} hide: no Show again button`);
