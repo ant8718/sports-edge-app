@@ -109,6 +109,15 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (!mi.includes('3 legs')) fail(`${name} card multi: ${mi}`);
       await p.screenshot({ path: path.join(out, `${name}_CardMulti.png`) });
       await p.click('#pno'); await p.waitForTimeout(200); }
+    // Hide a card on Today, then show it again.
+    { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
+      const before = await p.locator('main .card[data-rec]').count();
+      await p.locator('main [data-dismiss]').first().click(); await p.waitForTimeout(700);
+      const after = await p.locator('main .card[data-rec]').count();
+      if (!(after < before)) fail(`${name} hide: card still there (${before} -> ${after})`);
+      if (!(await p.locator('#unhide').count())) fail(`${name} hide: no Show again button`);
+      await p.click('#unhide'); await p.waitForTimeout(500);
+      if ((await p.locator('main .card[data-rec]').count()) !== before) fail(`${name} hide: Show again didn't restore`); }
     // Settings: open, flip a switch, change stake style, hide a sport, start a break.
     await p.click('#settings'); await p.waitForTimeout(400);
     let st = (await p.locator('#sheet').innerText()).toLowerCase();

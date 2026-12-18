@@ -173,6 +173,18 @@ async function load() {
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
   legs.forEach(l => { betOf[l.rec_id] = l.bet_id; });
+  // Bets typed in by hand have no linked legs: match today's picks to them by player or team name (and Over/Under side).
+  const linked = new Set(legs.map(l => l.bet_id));
+  const typed = open.filter(b => !linked.has(b.bet_id) && b.notes).map(b => ({ id: b.bet_id, t: " " + b.notes.toLowerCase().replace(/[^a-z0-9.]+/g, " ") + " " }));
+  if (typed.length) for (const r of today) {
+    if (betOf[r.rec_id]) continue;
+    const m = r.selection.match(/^(.*?)\s+(Over|Under)$/);
+    const name = (m ? m[1] : r.selection).toLowerCase().replace(/[^a-z0-9.]+/g, " ").trim().split(" ").pop();
+    if (!name || name.length < 4 || ["over", "under"].includes(name)) continue;
+    const side = m ? m[2].toLowerCase() : null;
+    const hit = typed.find(b => b.t.includes(" " + name + " ") && (!side || !/ (over|under) /.test(b.t) || b.t.includes(" " + side + " ")));
+    if (hit) betOf[r.rec_id] = hit.id;
+  }
   P = Object.assign({ alert_good_value: "on", alert_powerball: "on", alert_settled: "on", alert_health: "on", stake_style: "standard", sports_hidden: "", break_until: null }, prefs || {});
   const hidden = hiddenSports();
   // Stake style scales every suggested stake and caps it at a share of the balance. Hidden sports drop out of picks and the Power Ball.
@@ -290,6 +302,19 @@ function render() {
   const mb = $("#minibal"); if (mb) mb.textContent = big && big.dataset.count !== "" ? money(Number(big.dataset.count)) : "";
   onScroll();
   app.querySelectorAll("[data-place]").forEach(b => b.onclick = () => placeSheet(b.dataset.place));
+  const dismiss = (card, id) => { card.style.transition = "transform .25s, opacity .25s"; card.style.transform = "translateX(-110%)"; card.style.opacity = "0";
+    hideRec(id); setTimeout(() => { render(); toast("Hidden. Show it again at the bottom of Today."); }, 260); };
+  app.querySelectorAll("[data-dismiss]").forEach(b => b.onclick = () => dismiss(b.closest(".card"), b.dataset.dismiss));
+  const unhide = $("#unhide"); if (unhide) unhide.onclick = () => { localStorage.removeItem(HKEY); render(); };
+  // Swipe a pick card left to hide it.
+  if (tab === "today") app.querySelectorAll(".card[data-rec]").forEach(c => {
+    let x0 = null, y0 = null, dx = 0;
+    c.addEventListener("touchstart", e => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; c.style.transition = ""; }, { passive: true });
+    c.addEventListener("touchmove", e => { if (x0 == null) return; dx = e.touches[0].clientX - x0; const dy = e.touches[0].clientY - y0;
+      if (Math.abs(dy) > Math.abs(dx)) { x0 = null; c.style.transform = ""; return; } if (dx < 0) c.style.transform = `translateX(${dx}px)`; }, { passive: true });
+    c.addEventListener("touchend", () => { if (x0 == null) return; x0 = null;
+      if (dx < -90) dismiss(c, c.dataset.rec); else { c.style.transition = "transform .2s"; c.style.transform = ""; } });
+  });
   app.querySelectorAll("[data-bonus]").forEach(b => b.onclick = () => placeSheet(b.dataset.bonus, { bonus: true, book: b.dataset.book }));
   app.querySelectorAll("[data-settle]").forEach(b => b.onclick = () => settleSheet(b.dataset.settle));
   const pbBtn = $("#placepb"); if (pbBtn) pbBtn.onclick = () => placeSheet("pb");
@@ -381,7 +406,7 @@ function staleNote(r) {
 function recCard(r, withButton) {
   const prices = recPrices(r);
   const [bb, bp] = prices[0] || [recBook(r), r.sportsbet_price];
-  return `<div class="card${r.tier === "GOOD_VALUE" ? " hot" : ""}"><div class="row"><div style="min-width:0"><div class="sel">${ico(r.competition)}${esc(r.selection)}${esc(lineTxt(r))}</div>
+  return `<div class="card${r.tier === "GOOD_VALUE" ? " hot" : ""}" data-rec="${r.rec_id}"><div class="row"><div style="min-width:0"><div class="sel">${ico(r.competition)}${esc(r.selection)}${esc(lineTxt(r))}</div>
     <div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(mkt(r.market))}</div></div><span class="tag ${r.tier}">${TIER[r.tier] || r.tier}</span></div>
     <div class="pick-main">${ring(r.probability)}<span class="pill">${odds(bp)}</span>
       <div class="kv">Fair<b>${odds(r.fair_price)}</b></div>
@@ -393,7 +418,7 @@ function recCard(r, withButton) {
     ${r.tier === "GOOD_VALUE" ? staleNote(r) + stakeAdvice(r) : ""}
     ${r.tier !== "WATCH" ? whyThis(r) : ""}
     ${r.tier === "WATCH" ? `<div class="muted" style="margin-top:8px">${esc(bookName(recBook(r)))} looks far above every other bookmaker. Usually a data error: check the price in its app first.</div>` : ""}
-    ${withButton ? `<button class="${r.tier === "GOOD_VALUE" ? "primary" : "ghost"}" style="width:100%;margin-top:12px" data-place="${r.rec_id}">I placed this bet</button>` : ""}</div>`;
+    ${withButton ? (data.betOf[r.rec_id] ? `<div class="muted" style="margin-top:10px">You've logged this one.</div>` : `<div class="acts"><button class="${r.tier === "GOOD_VALUE" ? "primary" : "ghost"}" data-place="${r.rec_id}">I placed this bet</button><button class="ghost" data-dismiss="${r.rec_id}">Hide</button></div>`) : ""}</div>`;
 }
 
 // Best uses of the bonus bets he holds: only at the bookmaker that holds them (a bonus can't move between bookies),
@@ -510,12 +535,12 @@ function renderAnalysis(placed) {
   const card = ({ r, p, d }) => {
     const [bb, bp] = recPrices(r)[0] || [recBook(r), r.sportsbet_price];
     const val = p * bp - 1;
-    return `<div class="card"><div class="row"><div style="min-width:0"><div class="sel">${ico(r.competition)}${esc(r.selection)}${esc(lineTxt(r))}</div>
+    return `<div class="card" data-rec="${r.rec_id}"><div class="row"><div style="min-width:0"><div class="sel">${ico(r.competition)}${esc(r.selection)}${esc(lineTxt(r))}</div>
       <div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div></div>
       <span class="badge up" style="white-space:nowrap">+${Math.round(d * 100)} pts</span></div>
       <div class="ours"><span>Market <b>${Math.round(r.probability * 100)}%</b></span><span>Our model <b class="won">${Math.round(p * 100)}%</b></span><span>${esc(bookName(bb))} <b>${odds(bp)}</b></span></div>
       <ul class="anr">${analysisReasons(r).map(t => `<li>${t}</li>`).join("")}<li>If our model is right, ${odds(bp)} is ${val >= 0 ? `${pct(val)} value` : `still ${pct(val)} below fair`}.</li></ul>
-      ${placed(r) ? `<div class="muted" style="margin-top:8px">You've logged this one.</div>` : `<button class="ghost" style="width:100%;margin-top:10px" data-place="${r.rec_id}">I placed this bet</button>`}</div>`;
+      ${placed(r) ? `<div class="muted" style="margin-top:8px">You've logged this one.</div>` : `<div class="acts"><button class="ghost" data-place="${r.rec_id}">I placed this bet</button><button class="ghost" data-dismiss="${r.rec_id}">Hide</button></div>`}</div>`;
   };
   return `<details class="an"${anOpen ? " open" : ""}><summary>Our analysis: ${xs.length} game${xs.length === 1 ? "" : "s"} our models rate higher than the market</summary>
     <div class="card" style="margin-top:8px">${rec.map(m => `<div class="setrow"><div>${ICON[m.c]} ${m.name}</div><div class="muted" style="text-align:right">${verdict(m)}${m.n ? `<div class="game">closer than the market ${Math.round(m.closer * 100)}% of the time</div>` : ""}</div></div>`).join("")}
@@ -533,7 +558,27 @@ function funPick(placed) {
   return xs.sort((a, b) => (b.ev - a.ev) || (b.probability - a.probability))[0] || null;
 }
 
+// Cards he swiped away or hid on Today. Kept on this phone only, and dropped once the game has started.
+const HKEY = "hiddenRecs";
+function hiddenRecs() {
+  let h = {}; try { h = JSON.parse(localStorage.getItem(HKEY) || "{}"); } catch (e) {}
+  const now = Date.now(), out = {};
+  for (const [k, t] of Object.entries(h)) if (!t || new Date(t).getTime() > now) out[k] = t;
+  return out;
+}
+function hideRec(id) {
+  const h = hiddenRecs(), r = data.today.find(x => String(x.rec_id) === String(id));
+  h[id] = r ? r.start_time : new Date(Date.now() + 2 * 864e5).toISOString();
+  localStorage.setItem(HKEY, JSON.stringify(h));
+}
 function renderToday() {
+  const all = data.today, hid = hiddenRecs();
+  const nHid = all.filter(r => hid[r.rec_id] !== undefined).length;
+  data.today = all.filter(r => hid[r.rec_id] === undefined);
+  try { return renderTodayInner() + (nHid ? `<button class="ghost small" style="width:100%;margin-top:8px" id="unhide">${nHid} hidden card${nHid === 1 ? "" : "s"} · Show again</button>` : ""); }
+  finally { data.today = all; }
+}
+function renderTodayInner() {
   const placed = r => data.betOf[r.rec_id];
   const good = data.today.filter(r => r.tier === "GOOD_VALUE" && !placed(r));
   const placedGood = data.today.filter(r => r.tier === "GOOD_VALUE" && placed(r)).length;
@@ -554,11 +599,11 @@ function renderToday() {
   let fun = "";
   const fp = funPick(placed);
   if (fp) { const [fb, fpr] = recPrices(fp)[0] || [recBook(fp), fp.sportsbet_price];
-    fun += `<div class="card pb"><div class="row"><div style="min-width:0"><div class="sel">${ico(fp.competition)}${esc(fp.selection)}${esc(lineTxt(fp))}</div>
+    fun += `<div class="card pb" data-rec="${fp.rec_id}"><div class="row"><div style="min-width:0"><div class="sel">${ico(fp.competition)}${esc(fp.selection)}${esc(lineTxt(fp))}</div>
       <div class="game">${esc(fp.competition)} · ${esc(fp.home_team)} v ${esc(fp.away_team)} · ${esc(when(fp.start_time))}</div></div><span class="tag POWERBALL">FUN PICK</span></div>
       <div class="nums"><div><span>${esc(bookName(fb))}</span> <b>${odds(fpr)}</b></div><div><span>Win chance</span> <b>${Math.round(fp.probability * 100)}%</b></div><div><span>Suggested</span> <b>$3 or less</b></div></div>
       <div class="muted" style="margin-top:6px">The closest-to-fair bet today at a price of 1.50 to 3.50. ${fp.ev >= 0 ? "About break-even." : `It loses about ${Math.round(-fp.ev * 100)}c per $1 on average.`}</div>
-      <button class="ghost" style="width:100%;margin-top:12px" data-fun="${fp.rec_id}">I placed the fun pick</button></div>`; }
+      <div class="acts"><button class="ghost" data-fun="${fp.rec_id}">I placed the fun pick</button><button class="ghost" data-dismiss="${fp.rec_id}">Hide</button></div></div>`; }
   if (data.pb.length && data.pb.some(placed)) {
     fun += `<div class="card muted">Placed. Today's Power Ball is under My bets.</div>`;
   } else if (data.pb.length) {
