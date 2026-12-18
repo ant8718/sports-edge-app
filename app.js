@@ -1793,7 +1793,7 @@ async function refreshLive() {
       const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${ESPN[comp]}/scoreboard?dates=${d}`).then(x => x.json());
       for (const ev of r.events || []) {
         const c = ev.competitions[0], H = c.competitors.find(x => x.homeAway === "home"), A = c.competitors.find(x => x.homeAway === "away");
-        const g = { id: ev.id, state: c.status.type.state, detail: c.status.type.shortDetail, hs: Number(H.score), as: Number(A.score), home: normT(H.team.displayName), away: normT(A.team.displayName) };
+        const g = { id: ev.id, state: c.status.type.state, off: /postpon|cancel|abandon/i.test(`${c.status.type.name} ${c.status.type.description || ""}`) && !c.status.type.completed, detail: c.status.type.shortDetail, hs: Number(H.score), as: Number(A.score), home: normT(H.team.displayName), away: normT(A.team.displayName) };
         due.filter(l => l.competition_id === comp && (l.espn_id === ev.id || (normT(l.home_team) === g.home && normT(l.away_team) === g.away))).forEach(l => { live[l.event_id] = { ...live[l.event_id], ...g }; });
       }
     }
@@ -1818,6 +1818,8 @@ async function refreshLive() {
 // One leg's state: won / lost / live (winning or losing) / pending, from final results or live scores.
 function legState(l) {
   const g = live[l.event_id] || {};
+  // Postponed or cancelled: the leg is void. A multi pays without it (its price comes off); a single is refunded.
+  if (l.void_reason || (g.off && l.home_score == null)) return { st: "void", txt: `Game ${esc(l.void_reason || (/cancel/i.test(g.detail || "") ? "cancelled" : "postponed"))} · leg void` };
   const fin = l.home_score != null ? { hs: Number(l.home_score), as: Number(l.away_score), state: "post" } : g;
   if (!fin.state || fin.state === "pre") return { st: "pending", txt: tipIn(l.start_time) };
   const done = fin.state === "post";
@@ -1845,10 +1847,10 @@ function liveLegs(b) {
   const legs = data.openLegs.filter(l => l.bet_id === b.bet_id);
   if (!legs.length) return "";
   const states = legs.map(legState);
-  const won = states.filter(x => x.st === "won").length, lost = states.some(x => x.st === "lost");
+  const won = states.filter(x => x.st === "won").length, lost = states.some(x => x.st === "lost"), nv = states.filter(x => x.st === "void").length;
   const mark = { won: "✓", lost: "✕", live: "•", pending: "", void: "–" };
   return `${legs.length > 1 ? `<div class="progress">${states.map(x => `<span class="${x.st}"></span>`).join("")}</div>
-    <div class="muted" style="font-size:12px">${lost ? `<b class="lost">Lost</b> · ${states.filter(x => x.st === "lost").length} leg${states.filter(x => x.st === "lost").length > 1 ? "s" : ""} can't win now. It settles when the games finish.` : `${won} of ${legs.length} won`}</div>` : ""}
+    <div class="muted" style="font-size:12px">${lost ? `<b class="lost">Lost</b> · ${states.filter(x => x.st === "lost").length} leg${states.filter(x => x.st === "lost").length > 1 ? "s" : ""} can't win now. It settles when the games finish.` : `${won} of ${legs.length - nv} won${nv ? ` · ${nv} void (game off), the multi pays without ${nv > 1 ? "them" : "it"}` : ""}`}</div>` : ""}
     <div class="lglist" style="margin-top:6px">${legs.map((l, i) => `<div class="lg"><span class="st ${states[i].st}">${mark[states[i].st]}</span>
       <div class="info">${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.away_team)} at ${esc(l.home_team)} · ${states[i].txt}</div></div><b>${odds(l.price)}</b></div>`).join("")}</div>`;
 }
