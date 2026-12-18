@@ -191,6 +191,13 @@ const STYLES = { aggressive: [1, .20], standard: [.5, .10], cautious: [.25, .05]
 const TABS = ["today", "bets", "results", "account", "record"];
 let isAdmin = false;   // the owner sees the Admin tab: the whole system's record and the go-live tests
 let slideDir = "", counted = false;
+// After logging a bet: close the sheet, fetch fresh data, and go straight to My bets with the new bet at the top.
+async function savedGo(bid) {
+  closeSheet(); await load();
+  const nb = document.querySelector("#nav [data-tab=bets]");
+  if (nb && tab !== "bets") nb.click(); else render();
+  toast(`Saved as ${bid}. It's in My bets.`);
+}
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   if (b.dataset.tab === tab) { app.scrollTo({ top: 0, behavior: "smooth" }); return; }
   slideDir = TABS.indexOf(b.dataset.tab) > TABS.indexOf(tab) ? "l" : "r";
@@ -1448,7 +1455,7 @@ function chalSheet(ids, book, stake, bonus, run, step) {
     if (bonus) { const c = (full.bonusHeld || []).filter(x => x.account === book).sort((a, b) => Math.abs(a.amount - s) - Math.abs(b.amount - s))[0];
       if (c) await sb.rpc("close_bonus", { p_bonus_id: Number(c.bonus_id), p_kind: "used", p_bet_id: bid }); }
     await sb.rpc("add_challenge_bet", { p_bet_id: bid, p_run: run, p_step: step });
-    closeSheet(); await load(); toast(`Saved as ${bid}`);
+    await savedGo(bid);
   };
 }
 function placeSheet(id, opt = {}) {
@@ -1572,7 +1579,7 @@ function placeSheet(id, opt = {}) {
     if (error) { $("#pgo").disabled = false; return ($("#perr").textContent = error.message); }
     if (usedId) await sb.rpc("close_bonus", { p_bonus_id: Number(usedId), p_kind: "used", p_bet_id: bid });
     if (opt.challenge) await sb.rpc("add_challenge_bet", { p_bet_id: bid, p_run: opt.challenge.run, p_step: opt.challenge.step });
-    closeSheet(); await load(); toast(`Saved as ${bid}`);
+    await savedGo(bid);
   };
 }
 

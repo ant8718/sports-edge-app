@@ -123,6 +123,14 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (!mi.includes('3 legs')) fail(`${name} card multi: ${mi}`);
       await p.screenshot({ path: path.join(out, `${name}_CardMulti.png`) });
       await p.click('#pno'); await p.waitForTimeout(200); }
+    // Saving a bet goes straight to My bets.
+    { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
+      const gv = p.locator('main .card.pc.hot').first();
+      if (!(await gv.getAttribute('class')).includes('open')) { await gv.locator('.more-t').click(); await p.waitForTimeout(250); }
+      await gv.locator('[data-place]').click(); await p.waitForTimeout(400);
+      await p.fill('#ps', '2'); await p.click('#pgo'); await p.waitForTimeout(1500);
+      if (!(await p.locator('nav button.on').innerText()).includes('My bets')) fail(`${name} save: didn't go to My bets`);
+      if (await p.locator('#sheetbg').isVisible()) fail(`${name} save: sheet still open`); }
     // Challenge: "I placed it" opens the log sheet with the whole pot as the stake.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
       await p.locator('main [data-chal]').first().click(); await p.waitForTimeout(400);
