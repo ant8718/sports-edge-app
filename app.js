@@ -291,10 +291,11 @@ async function load() {
     sb.rpc("is_owner"),
     Promise.resolve(sb.from("v_bet_clv").select("*")).then(r => r.error ? { data: [] } : r),   // optional: never blocks loading
     Promise.resolve(sb.from("v_bonus_open").select("*")).then(r => r.error ? { data: [] } : r),
+    Promise.resolve(sb.from("v_challenge").select("*")).then(r => r.error ? { data: null } : r),
   ]);
   const err = q.find(r => r.error);
   if (err) { app.innerHTML = `<div class="empty">Couldn't load: ${esc(err.error.message)}</div>`; return; }
-  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal] = q.map(r => r.data);
   const acctOf = {}, bonusOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; bonusOf[a.bet_id] = !!a.bonus; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
@@ -323,7 +324,7 @@ async function load() {
   isAdmin = owner === true;
   $("#nav [data-tab=record]").hidden = !isAdmin;
   if (!isAdmin && tab === "record") tab = "today";
-  full = { betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [] };
+  full = { chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [] };
   const firstRun = !localStorage.getItem("introSeen");
   if (!firstRun) celebrate(results);   // no confetti over the intro
   refreshLive();
@@ -428,6 +429,8 @@ function render() {
   const mb = $("#minibal"); if (mb) mb.textContent = big && big.dataset.count !== "" ? money(Number(big.dataset.count)) : "";
   onScroll();
   app.querySelectorAll("[data-place]").forEach(b => b.onclick = () => placeSheet(b.dataset.place));
+  app.querySelectorAll("[data-chal]").forEach(b => b.onclick = () => { const ids = b.dataset.chal.split(",");
+    placeSheet(ids[0], { legs: ids.slice(1), book: b.dataset.book, stake: Number(b.dataset.stake), challenge: { run: Number(b.dataset.run), step: Number(b.dataset.step) } }); });
   app.querySelectorAll(".card.pc").forEach(c => c.addEventListener("click", e => {
     if (e.target.closest("button,a,summary,input,select,label,details")) return;
     if (Math.abs(parseFloat((c.style.transform || "").replace(/[^-\d.]/g, "")) || 0) > 4) return;   // was a swipe
@@ -710,6 +713,86 @@ function renderAnalysis(placed) {
 }
 let anOpen = false;
 
+
+// ---------- $5 to $1,000 challenge ----------
+// Start with $5, bet it all, and roll every win into the next bet until $1,000. A loss ends the attempt; the next starts again at $5.
+// Milestones roughly double, so each step needs a price of about 2.00 to 2.50.
+const LADDER = [5, 10, 20, 50, 100, 200, 500, 1000];
+function chalState() {
+  const rows = (full.chal || []).slice().sort((a, b) => a.run - b.run || a.step - b.step);
+  const runs = {};
+  rows.forEach(r => (runs[r.run] = runs[r.run] || []).push(r));
+  const ids = Object.keys(runs).map(Number).sort((a, b) => a - b);
+  const sum = rs => { // where an attempt stands after its bets
+    let bank = LADDER[0], status = "ready", step = 1;
+    for (const r of rs) {
+      step = r.step;
+      if (!r.result) { status = "open"; bank = Number(r.stake); break; }
+      if (r.result === "lost" || r.result === "half_lost") { status = "lost"; bank = 0; break; }
+      bank = Number(r.stake) + Number(r.profit || 0);   // won, void, cashed out: carry the return on
+      status = bank >= LADDER[LADDER.length - 1] ? "done" : "ready";
+      step = r.result === "void" ? r.step : r.step + 1;
+    }
+    return { bank, status, step, bets: rs };
+  };
+  const hist = ids.map(id => ({ run: id, ...sum(runs[id]) }));
+  const cur = hist.length ? hist[hist.length - 1] : null;
+  const live = cur && (cur.status === "open" || cur.status === "ready") ? cur : { run: (cur ? cur.run : 0) + 1, bank: LADDER[0], status: "ready", step: 1, bets: [] };
+  return { live, hist };
+}
+// The next milestone above what's in the pot, and the price needed to reach it.
+const chalTarget = bank => LADDER.find(m => m > bank * 1.04) || LADDER[LADDER.length - 1];
+// Best way to hit the price: a single, or a 2-leg multi from different games at one bookmaker, ranked by expected return.
+function chalSuggest(bank, placed) {
+  const need = chalTarget(bank) / bank, lo = need * 0.93, hi = need * 1.35;
+  const soon = Date.now() + 48 * 36e5, min = Date.now() + 10 * 6e4;
+  const pool = data.today.filter(r => r.tier !== "WATCH" && !placed(r) && r.probability > 0 && new Date(r.start_time) > min && new Date(r.start_time) < soon);
+  const opts = [];
+  for (const r of pool) for (const [b, p] of recPrices(r)) if (p >= lo && p <= hi) opts.push({ legs: [r], book: b, price: p, prob: r.probability });
+  const top = pool.slice().sort((a, b) => b.ev - a.ev || b.probability - a.probability).slice(0, 40);
+  for (let i = 0; i < top.length; i++) for (let j = i + 1; j < top.length; j++) {
+    const a = top[i], c = top[j]; if (a.event_id && a.event_id === c.event_id) continue;
+    for (const [b] of recPrices(a)) { const pa = priceAt(a, b), pc = priceAt(c, b); if (!pa || !pc) continue;
+      const pr = pa * pc; if (pr >= lo && pr <= hi) opts.push({ legs: [a, c], book: b, price: pr, prob: a.probability * c.probability }); }
+  }
+  // Expected return per $1, with a small nudge towards singles (one bookie margin instead of two).
+  opts.forEach(o => { o.score = o.prob * o.price - (o.legs.length - 1) * 0.01; });
+  return opts.sort((a, b) => b.score - a.score)[0] || null;
+}
+function renderChallenge(placed) {
+  if (full.chal == null) return "";   // database not ready yet
+  const { live, hist } = chalState();
+  const target = chalTarget(live.bank);
+  const reached = Math.max(live.bank, LADDER[0]);
+  const ladder = `<div class="ladder">${LADDER.map(m => `<span class="${m <= reached && live.status !== "lost" ? "on" : ""}${m === target ? " next" : ""}">$${m >= 1000 ? "1k" : m}</span>`).join("")}</div>`;
+  // Chance of going all the way from here at fair prices (each step about 1 in its price), before bookie margins.
+  let chance = 1, b = live.bank; while (b < 1000) { const t = chalTarget(b); chance *= (b / t) * 0.95; b = t; }   // 0.95: about a 5% bookie margin per step
+  let body = "";
+  const lim = data.limit && Number(data.limit.used) >= Number(data.limit.limit_amount);
+  if (lim) body = `<div class="muted" style="margin-top:8px">Paused: you've reached your loss limit for the month.</div>`;
+  else if (live.status === "open") {
+    const ob = live.bets[live.bets.length - 1];
+    body = `<div class="muted" style="margin-top:8px">Step ${live.step}: ${money(ob.stake)} at ${odds(ob.price)} is running (${esc(ob.notes || "")}). Win and it returns ${money(ob.stake * ob.price)}.</div>`;
+  } else {
+    const sg = chalSuggest(live.bank, placed);
+    body = sg ? `<div class="muted" style="margin-top:8px">Step ${live.step}: turn ${money(live.bank)} into ${money(target)}. Needs about ${odds(target / live.bank)}.</div>
+      <div style="margin-top:8px">${sg.legs.map(l => `<div class="leg"><div>${pico(l)}${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.competition)} · ${esc(l.home_team)} v ${esc(l.away_team)} · ${esc(when(l.start_time))}</div></div><b>${odds(priceAt(l, sg.book) || l.sportsbet_price)}</b></div>`).join("")}</div>
+      <div class="nums"><div><span>${esc(bookName(sg.book))}</span> <b>${odds(sg.price)}</b></div><div><span>Win chance</span> <b>${Math.round(sg.prob * 100)}%</b></div><div><span>Stake</span> <b>${money(live.bank)}</b></div><div><span>Returns</span> <b>${money(live.bank * sg.price)}</b></div></div>
+      <button class="ghost" style="width:100%;margin-top:12px" data-chal="${sg.legs.map(l => l.rec_id).join(",")}" data-book="${esc(sg.book)}" data-stake="${live.bank}" data-run="${live.run}" data-step="${live.step}">I placed it</button>`
+      : `<div class="muted" style="margin-top:8px">Step ${live.step}: turn ${money(live.bank)} into ${money(target)} (needs about ${odds(target / live.bank)}). Nothing priced right in the next 48 hours yet. Check after the next price update.</div>`;
+  }
+  const past = hist.filter(x => x.status === "lost" || x.status === "done");
+  const best = past.reduce((m, x) => Math.max(m, ...x.bets.filter(r => r.result && r.result !== "lost").map(r => Number(r.stake) + Number(r.profit || 0))), 0);
+  const spent = hist.length * LADDER[0];
+  const histHtml = past.length ? `<details style="margin-top:10px"><summary>${past.length} past attempt${past.length > 1 ? "s" : ""}${best ? ` · best ${money(best)}` : ""}</summary>
+    ${past.slice().reverse().map(x => { const wins = x.bets.filter(r => r.result === "won").length, last = x.bets[x.bets.length - 1];
+      return `<div class="leg"><div>Attempt ${x.run}<div class="game">${x.status === "done" ? "Reached $1,000" : `${wins} win${wins === 1 ? "" : "s"}, lost at step ${last.step}`} · ${esc(day(last.placed_at))}</div></div><b class="${x.status === "done" ? "won" : "lost"}">${x.status === "done" ? money(x.bank) : wins ? "peak " + money(Number(x.bets[wins - 1].stake) + Number(x.bets[wins - 1].profit || 0)) : "-$5"}</b></div>`; }).join("")}
+    <div class="muted" style="margin-top:6px;font-size:13px">${hist.length} attempt${hist.length > 1 ? "s" : ""} so far, ${money(spent)} put in.</div></details>` : "";
+  return `<h2>$5 to $1,000 challenge</h2><div class="card chal"><div class="row"><div class="sel">Attempt ${live.run}</div><b style="font-size:20px">${money(live.bank)}</b></div>
+    ${ladder}${body}
+    <div class="muted" style="margin-top:10px;font-size:13px">Chance of reaching $1,000 from here: about 1 in ${Math.round(1 / chance).toLocaleString("en-AU")}. Each attempt costs $5 and counts towards your loss limit. A loss starts a new attempt at $5.</div>
+    ${histHtml}</div>`;
+}
 // Fun pick of the day: the closest-to-fair bet priced 1.50 to 3.50 in the next 30 hours (same rule as the engine's alert).
 function funPick(placed) {
   const until = Date.now() + 30 * 36e5;
@@ -776,6 +859,7 @@ function renderTodayInner() {
       <button class="ghost" style="width:100%;margin-top:12px" id="placepb">I placed the Power Ball</button></div>`;
   }
   if (fun) h += `<h2>Fun bets</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">For entertainment only: small stakes, and they typically lose a little on average. They aren't value picks.</div>` + fun;
+  h += renderChallenge(placed);
   h += `<h2>Research</h2>` + lower;
   h += `<button class="ghost" style="width:100%;margin-top:14px" id="other">Log a bet: search player or team</button>`;
   if (!(data.bonusHeld || []).length) h += `<button class="ghost" style="width:100%;margin-top:8px" id="addbonus">Got a bonus bet? Add it</button>`;
@@ -1304,6 +1388,7 @@ function placeSheet(id, opt = {}) {
     const { data: bid, error } = await sb.rpc("log_bet", args);
     if (error) { $("#pgo").disabled = false; return ($("#perr").textContent = error.message); }
     if (usedId) await sb.rpc("close_bonus", { p_bonus_id: Number(usedId), p_kind: "used", p_bet_id: bid });
+    if (opt.challenge) await sb.rpc("add_challenge_bet", { p_bet_id: bid, p_run: opt.challenge.run, p_step: opt.challenge.step });
     closeSheet(); await load(); toast(`Saved as ${bid}`);
   };
 }
@@ -1612,7 +1697,8 @@ function legState(l) {
   const homeSel = normT(sel) === normT(l.home_team), awaySel = normT(sel) === normT(l.away_team);
   let ok = null, txt = `${fin.as}-${fin.hs}${g.detail && !done ? " · " + g.detail : done ? " · Final" : ""}`;
   if (l.market === "h2h") ok = homeSel ? fin.hs > fin.as : awaySel ? fin.as > fin.hs : sel === "Draw" ? fin.hs === fin.as : null;
-  else if (l.market === "totals") { const t = fin.hs + fin.as; ok = sel.startsWith("Over") ? t > line : t < line; txt = `Total ${t} (${line})` + (g.detail && !done ? " · " + g.detail : ""); }
+  else if (l.market === "totals") { const t = fin.hs + fin.as; ok = sel.startsWith("Over") ? t > line : t < line; txt = `Total ${t} (${line})` + (g.detail && !done ? " · " + g.detail : "");
+    if (!done && t > line) return { st: sel.startsWith("Over") ? "won" : "lost", txt: (sel.startsWith("Over") ? "Already over the line · " : "Already over the line, can't come back · ") + txt }; }
   else if (l.market === "spreads") ok = homeSel ? fin.hs + line > fin.as : awaySel ? fin.as + line > fin.hs : null;
   else if (l.market === "player_points") {
     const name = normT(sel.replace(/ (Over|Under)$/, "")), p = g.box ? g.box[name] : undefined;
@@ -1621,6 +1707,7 @@ function legState(l) {
     const x = (g.line || {})[name] || {}, need = sel.endsWith("Over") ? Math.floor(line) + 1 - p : Math.ceil(line) - 1 - p;
     const bits = [`${p} pts`, x.min != null && x.min !== "" ? `${x.min} min` : "", x.reb != null ? `${x.reb} reb` : "", x.ast != null ? `${x.ast} ast` : "", Number(x.pf) >= 4 ? `${x.pf} fouls` : ""].filter(Boolean);
     const gap = done ? "" : sel.endsWith("Over") ? (need > 0 ? ` · needs ${need} more` : "") : (need >= 0 ? ` · can score ${need} more` : "");
+    if (!done && p > line) return { st: sel.endsWith("Over") ? "won" : "lost", txt: bits.join(", ") + ` (line ${line}) · ${sel.endsWith("Over") ? "already over: won" : "went over: lost"}` + (g.detail ? ` · ${fin.as}-${fin.hs} ${g.detail}` : "") };
     txt = bits.join(", ") + ` (line ${line})` + gap + (g.detail && !done ? ` · ${fin.as}-${fin.hs} ${g.detail}` : "");
   }
   if (ok === null) return { st: done ? "pending" : "live", txt };
@@ -1633,7 +1720,7 @@ function liveLegs(b) {
   const won = states.filter(x => x.st === "won").length, lost = states.some(x => x.st === "lost");
   const mark = { won: "✓", lost: "✕", live: "•", pending: "", void: "–" };
   return `${legs.length > 1 ? `<div class="progress">${states.map(x => `<span class="${x.st}"></span>`).join("")}</div>
-    <div class="muted" style="font-size:12px">${lost ? "A leg has lost" : `${won} of ${legs.length} won`}</div>` : ""}
+    <div class="muted" style="font-size:12px">${lost ? `<b class="lost">Lost</b> · ${states.filter(x => x.st === "lost").length} leg${states.filter(x => x.st === "lost").length > 1 ? "s" : ""} can't win now. It settles when the games finish.` : `${won} of ${legs.length} won`}</div>` : ""}
     <div class="lglist" style="margin-top:6px">${legs.map((l, i) => `<div class="lg"><span class="st ${states[i].st}">${mark[states[i].st]}</span>
       <div class="info">${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.away_team)} at ${esc(l.home_team)} · ${states[i].txt}</div></div><b>${odds(l.price)}</b></div>`).join("")}</div>`;
 }

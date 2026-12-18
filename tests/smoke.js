@@ -13,7 +13,7 @@ const espnSum = {boxscore:{players:[{statistics:[{keys:["minutes","points","rebo
 const types = { '.js':'application/javascript', '.html':'text/html', '.png':'image/png', '.webmanifest':'application/manifest+json' };
 // What each tab must show with the fake data
 const expect = {
-  Today: ['Sydney Kings', 'Fun bets', 'FUN PICK', 'Our analysis: 2 games', 'Power Ball', 'Fun bet', 'Price checked 3 hours ago', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
+  Today: ['$5 to $1,000 challenge', 'Attempt 2', 'Step 2: turn $10.25 into $20.00', '1 past attempt', 'Sydney Kings', 'Fun bets', 'FUN PICK', 'Our analysis: 2 games', 'Power Ball', 'Fun bet', 'Price checked 3 hours ago', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
   'My bets': ['Melbourne United', '8 pts, 15 min, 3 reb, 2 ast (line 6.5)'],
   Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%'],
   'My account': ['Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],
@@ -113,6 +113,11 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       const mi = await p.locator('#multinfo').innerText();
       if (!mi.includes('3 legs')) fail(`${name} card multi: ${mi}`);
       await p.screenshot({ path: path.join(out, `${name}_CardMulti.png`) });
+      await p.click('#pno'); await p.waitForTimeout(200); }
+    // Challenge: "I placed it" opens the log sheet with the whole pot as the stake.
+    { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
+      await p.locator('main [data-chal]').first().click(); await p.waitForTimeout(400);
+      if ((await p.locator('#ps').inputValue()) !== '10.25') fail(`${name} challenge: stake not the pot`);
       await p.click('#pno'); await p.waitForTimeout(200); }
     // Hide a card on Today, then show it again.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
