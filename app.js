@@ -523,6 +523,7 @@ function render() {
   app.querySelectorAll("[data-bonusmulti]").forEach(b => { const ids = b.dataset.bonusmulti.split(",");
     b.onclick = () => placeSheet(ids[0], { bonus: true, book: b.dataset.book, legs: ids.slice(1) }); });
   const other = $("#other"); if (other) other.onclick = () => pickSheet();
+  ["mkmulti", "mkmulti2"].forEach(id => { const b = $("#" + id); if (b) b.onclick = () => pickSheet({ multi: true }); });
   app.querySelectorAll("[data-bal]").forEach(b => b.onclick = () => balanceSheet(b.dataset.bal));
   const addA = $("#addacct"); if (addA) addA.onclick = addAccountSheet;
   const on = (id, fn) => { const el = $("#" + id); if (el) el.onclick = fn; };
@@ -747,7 +748,7 @@ function analysisReasons(r) {
     `Our chances: home ${Math.round(d.p_home * 100)}%, draw ${Math.round(d.p_draw * 100)}%, away ${Math.round(d.p_away * 100)}%.`];
   return [];
 }
-function renderAnalysis(placed) {
+function analysisPicks() {
   // One line per game and market: the side our model likes most compared with the market.
   const best = {};
   for (const r of data.today) {
@@ -756,7 +757,20 @@ function renderAnalysis(placed) {
     const d = p - r.probability;
     if (!best[k] || d > best[k].d) best[k] = { r, p, d };
   }
-  const xs = Object.values(best).filter(x => x.d > 0).sort((a, b) => b.d - a.d);
+  return Object.values(best).filter(x => x.d > 0).sort((a, b) => b.d - a.d);
+}
+// Picks to offer first when building a multi: Good value, then Our analysis, games not started yet.
+function recommended() {
+  const now = new Date(), seen = new Set(), out = [];
+  const add = (r, why) => { if (r && !seen.has(String(r.rec_id)) && new Date(r.start_time) > now) { seen.add(String(r.rec_id)); out.push({ r, why }); } };
+  data.today.filter(r => r.tier === "GOOD_VALUE").sort((a, b) => b.ev - a.ev).forEach(r => add(r, "Good value"));
+  // Skip a model pick on the other side of a game and market already listed.
+  analysisPicks().forEach(x => { if (!out.some(o => o.r.event_id === x.r.event_id && o.r.market === x.r.market && o.r.market !== "player_points")) add(x.r, "Our analysis"); });
+  return out;
+}
+const multiBtn = id => recommended().length >= 2 ? `<button class="ghost" style="width:100%;margin-top:4px" id="${id}">Build a multi from these</button>` : "";
+function renderAnalysis(placed) {
+  const xs = analysisPicks();
   if (!xs.length) return "";
   const rec = MODELS.map(([c, name, f]) => ({ c, name, ...modelStats(full.shadow.filter(f)) })).filter(m => xs.some(x => MODELS.find(z => z[0] === m.c)[2](x.r)));
   const card = ({ r, p, d }) => {
@@ -774,7 +788,7 @@ function renderAnalysis(placed) {
     <div class="card" style="margin-top:8px">${rec.map(m => `<div class="setrow"><div>${ICON[m.c]} ${m.name}</div><div class="muted" style="text-align:right">${verdict(m)}${m.n ? `<div class="game">closer than the market ${Math.round(m.closer * 100)}% of the time</div>` : ""}</div></div>`).join("")}
       <div class="muted" style="margin-top:8px;font-size:13px">Our models use form, minutes, scoring rates, injuries and team ratings. The market is usually right when we disagree, so there's no suggested stake here until a model beats the market over 50+ results.</div></div>
     ${xs.slice(0, anShown).map(card).join("")}
-    ${xs.length > anShown ? `<button class="ghost" style="width:100%" id="anmore">Show ${Math.min(10, xs.length - anShown)} more</button>` : ""}</details>`;
+    ${xs.length > anShown ? `<button class="ghost" style="width:100%" id="anmore">Show ${Math.min(10, xs.length - anShown)} more</button>` : ""}${multiBtn("mkmulti2")}</details>`;
 }
 let anOpen = false;
 
@@ -928,6 +942,7 @@ function renderTodayInner() {
     <div class="muted" style="margin-top:10px">Need to talk? <a href="tel:1800858858" style="color:var(--lean)">Gambling Help Online 1800 858 858</a> (free, 24/7).</div></div>`;
   let h = healthBanner() + `<h2>Good value</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Only these get a bet. The ring is the win chance. The green or red % is what each $1 returns over time at that price. A likely winner is only a good bet when the price pays more than its chance is worth.</div>` + clvWarn() + (good.length ? good.map(r => recCard(r, true)).join("")
     : `<div class="card empty">${placedGood ? "" : RADAR}${placedGood ? "You've placed today's good value bets. They're under My bets." : "Nothing good enough right now. Your bookmakers are at or below the fair price on everything checked. No bet is the right call."}</div>`);
+  if (good.length) h += multiBtn("mkmulti");
   const lower = renderAnalysis(placed);
   h += renderBonus(placed);
   h += `<h2>Research</h2>` + lower;
@@ -1392,17 +1407,21 @@ async function loadAllLines() {
 const findRec = id => data.today.find(x => String(x.rec_id) === String(id)) || (data.allLines || []).find(x => String(x.rec_id) === String(id));
 
 // Log a bet: search a player, team or game, tick one leg for a single or several for a multi.
-async function pickSheet() {
-  openSheet(`<div class="sel">Log a bet</div><div class="muted" style="margin-top:4px">Loading today's games…</div>`);
+async function pickSheet(opts = {}) {
+  const title = opts.multi ? "Build a multi" : "Log a bet";
+  openSheet(`<div class="sel">${title}</div><div class="muted" style="margin-top:4px">Loading today's games…</div>`);
   let rows;
   try { rows = await loadAllLines(); } catch (e) { rows = []; }
   const picked = new Set();
+  const recs = recommended(), why = {};
+  recs.forEach(x => { why[x.r.rec_id] = x.why; if (!rows.some(r => String(r.rec_id) === String(x.r.rec_id))) rows.push(x.r); });
   const started = r => new Date(r.start_time) <= new Date();
+  const px = r => { try { return (recPrices(r)[0] || [])[1] || r.sportsbet_price; } catch (e) { return r.sportsbet_price; } };
   const line = r => `<label class="leg" style="display:flex;gap:10px;align-items:center;margin:0">
       <input type="checkbox" value="${r.rec_id}" style="width:auto;margin:0"${picked.has(String(r.rec_id)) ? " checked" : ""}><div style="flex:1">${esc(r.selection)}${esc(lineTxt(r))}
-      <div class="game">${esc(mkt(r.market))} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${started(r) ? "started" : esc(when(r.start_time))}</div></div><b>${odds(r.sportsbet_price)}</b></label>`;
-  openSheet(`<div class="sel">Log a bet</div>
-    <div class="muted" style="margin-top:4px">Search a player, team or game. Tick one leg for a single, or more for a multi.</div>
+      <div class="game">${why[r.rec_id] ? `<span style="color:var(--lean)">${esc(why[r.rec_id])}</span> · ` : ""}${data.betOf[r.rec_id] ? "In another bet · " : ""}${esc(mkt(r.market))} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${started(r) ? "started" : esc(when(r.start_time))}</div></div><b>${odds(px(r))}</b></label>`;
+  openSheet(`<div class="sel">${title}</div>
+    <div class="muted" style="margin-top:4px">${opts.multi ? "Tick the recommended picks you want, or search for anything else. Two or more ticks make a multi." : "Tick a recommended pick or search a player, team or game. Tick one leg for a single, or more for a multi."}</div>
     <input id="lq" placeholder="e.g. Kispert, Thunder, Nuggets" autocomplete="off" style="margin-top:10px">
     <div id="lsel" class="muted" style="margin-top:8px"></div>
     <div id="lbox" style="max-height:320px;overflow:auto;margin-top:8px"></div>
@@ -1415,9 +1434,11 @@ async function pickSheet() {
     const hay = r => (r.selection + " " + r.home_team + " " + r.away_team + " " + r.competition + " " + mkt(r.market)).toLowerCase();
     const hits = words.length ? rows.filter(r => !picked.has(String(r.rec_id)) && words.every(w => hay(r).includes(w))).slice(0, 40) : [];
     const mine = rows.filter(r => picked.has(String(r.rec_id)));
+    const rest = recs.map(x => x.r).filter(r => !picked.has(String(r.rec_id)));
     $("#lbox").innerHTML = mine.map(line).join("") + (hits.length ? hits.map(line).join("")
       : words.length ? `<div class="muted">Nothing found for "${esc(t)}". Try a surname or team name.</div>`
-      : mine.length ? "" : `<div class="muted">${rows.length ? "Start typing to find a selection." : "No games loaded. Use Type it in."}</div>`);
+      : (rest.length ? `<div class="sh" style="margin-top:${mine.length ? 10 : 0}px">Recommended</div>` + rest.map(line).join("") + `<div class="muted" style="margin-top:8px">Want something else? Search above.</div>`
+        : mine.length ? "" : `<div class="muted">${rows.length ? "Start typing to find a selection." : "No games loaded. Use Type it in."}</div>`));
     const n = picked.size;
     $("#lsel").textContent = n ? `${n} leg${n > 1 ? "s" : ""} ticked${n > 1 ? " (multi)" : " (single)"}` : "";
     $("#lnext").disabled = !n;
@@ -1519,15 +1540,22 @@ function placeSheet(id, opt = {}) {
   if (r) {
     const rank = { GOOD_VALUE: 0, LEAN: 1, PICK: 2, NO_BET: 3 };
     const want = new Set((opt.legs || []).map(String));
-    const others = (data.allLines || data.today).filter(x => x.rec_id !== r.rec_id && x.tier !== "WATCH")
-      .sort((a, b) => (want.has(String(b.rec_id)) - want.has(String(a.rec_id))) || ((rank[a.tier] ?? 4) - (rank[b.tier] ?? 4)) || (b.ev - a.ev));
-    $("#legbox").innerHTML = others.length ? others.map(x => `<label class="leg" data-q="${esc((x.selection + " " + x.home_team + " " + x.away_team + " " + x.competition).toLowerCase())}" style="display:flex;gap:10px;align-items:center;margin:0">
+    const why = {}; recommended().forEach((x, i) => { why[x.r.rec_id] = [x.why, i]; });
+    const pool = [...(data.allLines || data.today)];
+    Object.keys(why).forEach(id => { if (!pool.some(x => String(x.rec_id) === id)) pool.push(findRec(id)); });
+    const others = pool.filter(x => x && x.rec_id !== r.rec_id && x.tier !== "WATCH")
+      .sort((a, b) => (want.has(String(b.rec_id)) - want.has(String(a.rec_id))) || ((why[a.rec_id] ? why[a.rec_id][1] : 999) - (why[b.rec_id] ? why[b.rec_id][1] : 999)) || ((rank[a.tier] ?? 4) - (rank[b.tier] ?? 4)) || (b.ev - a.ev));
+    $("#legbox").innerHTML = others.length ? others.map(x => `<label class="leg" data-q="${esc((x.selection + " " + x.home_team + " " + x.away_team + " " + x.competition).toLowerCase())}"${why[x.rec_id] || want.has(String(x.rec_id)) ? ` data-reco="1"` : ""} style="display:flex;gap:10px;align-items:center;margin:0">
         <input type="checkbox" value="${x.rec_id}" style="width:auto;margin:0"><div style="flex:1">${esc(x.selection)}${esc(lineTxt(x))}
-        <div class="game">${data.betOf[x.rec_id] ? "In another bet · " : ""}${esc(TIER[x.tier] || x.tier)} · ${esc(x.competition)} · ${esc(x.home_team)} v ${esc(x.away_team)}</div></div><b>${odds(priceAt(x, book()) || x.sportsbet_price)}</b></label>`).join("")
+        <div class="game">${why[x.rec_id] ? `<span style="color:var(--lean)">${esc(why[x.rec_id][0])}</span> · ` : ""}${data.betOf[x.rec_id] ? "In another bet · " : ""}${esc(x.competition)} · ${esc(x.home_team)} v ${esc(x.away_team)}</div></div><b>${odds(priceAt(x, book()) || x.sportsbet_price)}</b></label>`).join("")
+        + `<div class="muted" id="leghint" style="margin-top:6px"></div>`
       : `<div class="muted">No other picks today to add.</div>`;
     $("#legbox").onchange = refill;
-    $("#legq").oninput = () => { const t = $("#legq").value.trim().toLowerCase();
-      document.querySelectorAll("#legbox label").forEach(l => { l.style.display = !t || l.dataset.q.includes(t) || l.querySelector("input").checked ? "flex" : "none"; }); };
+    // With no search, show the recommended picks (and anything ticked); a search finds every line.
+    const legFilter = () => { const t = $("#legq").value.trim().toLowerCase(); let shown = 0;
+      document.querySelectorAll("#legbox label").forEach(l => { const on = l.querySelector("input").checked || (t ? l.dataset.q.includes(t) : l.dataset.reco === "1"); l.style.display = on ? "flex" : "none"; shown += on; });
+      const hint = $("#leghint"); if (hint) hint.textContent = t ? (shown ? "" : `Nothing found for "${t}".`) : (shown ? "Recommended picks are listed. Search to add anything else." : "No other recommended picks right now. Search to add any line."); };
+    $("#legq").oninput = legFilter; legFilter();
     const setType = m => { multi = m; $("#tsingle").className = (m ? "ghost" : "primary") + " small"; $("#tmulti").className = (m ? "primary" : "ghost") + " small";
       $("#legwrap").style.display = m ? "block" : "none"; refill(); };
     $("#tsingle").onclick = () => setType(false); $("#tmulti").onclick = () => setType(true);

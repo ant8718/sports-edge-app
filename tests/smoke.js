@@ -123,6 +123,19 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (!mi.includes('3 legs')) fail(`${name} card multi: ${mi}`);
       await p.screenshot({ path: path.join(out, `${name}_CardMulti.png`) });
       await p.click('#pno'); await p.waitForTimeout(200); }
+    // Build a multi: recommended picks listed to tick, Next opens the log sheet as a multi.
+    { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
+      if (!(await p.locator('#mkmulti').count())) fail(`${name} build multi: no button`);
+      else { await p.click('#mkmulti'); await p.waitForSelector('#lbox', { timeout: 5000 }); await p.waitForTimeout(400);
+        const st = await p.locator('#sheet').innerText();
+        if (!st.toLowerCase().includes('recommended') || !st.includes('Good value')) fail(`${name} build multi: no recommended list`);
+        const boxes = p.locator('#lbox input[type=checkbox]');
+        await boxes.nth(0).click(); await p.waitForTimeout(150); await p.locator('#lbox input[type=checkbox]:not(:checked)').first().click(); await p.waitForTimeout(150);
+        await p.screenshot({ path: path.join(out, `${name}_BuildMulti.png`) });
+        await p.click('#lnext'); await p.waitForTimeout(400);
+        const mi = await p.locator('#multinfo').innerText();
+        if (!mi.includes('2 legs')) fail(`${name} build multi: ${mi}`);
+        await p.click('#pno'); await p.waitForTimeout(200); } }
     // Saving a bet goes straight to My bets.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
       const gv = p.locator('main .card.pc.hot').first();
