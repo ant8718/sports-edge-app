@@ -54,6 +54,11 @@
   .muted { color:var(--muted); font-size:14px; }
   .empty { color:var(--muted); text-align:center; padding:18px 8px; }
   details summary { color:var(--muted); cursor:pointer; padding:6px 0; }
+  .card.done { border-color: rgba(52,211,153,.35); background: linear-gradient(160deg, rgba(52,211,153,.10), rgba(52,211,153,0) 55%), var(--card, #151c2c); }
+  .okc { width:40px; height:40px; border-radius:50%; background:rgba(52,211,153,.16); display:grid; place-items:center; flex:none; }
+  .okc svg { width:22px; height:22px; fill:none; stroke:#34d399; stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round; }
+  .wpill { font-size:12px; font-weight:500; padding:3px 9px; border-radius:999px; background:rgba(255,255,255,.08); white-space:nowrap; color:var(--muted); }
+  .wpill.live { background:rgba(248,113,113,.15); color:#f87171; }
   .cad { display:block; margin-top:3px; font-size:11.5px; font-weight:500; letter-spacing:0; text-transform:none; color:var(--muted); opacity:.85; }
   /* Every drop-down shows the same clear arrow button on the right; it flips when open. */
   details > summary { list-style:none; position:relative; padding-right:44px !important; }

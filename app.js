@@ -609,6 +609,7 @@ function render() {
     b.onclick = () => placeSheet(ids[0], { book: b.dataset.book, legs: ids.slice(1), stake: Number(b.dataset.stake) }); });
   app.querySelectorAll("[data-bonusmulti]").forEach(b => { const ids = b.dataset.bonusmulti.split(",");
     b.onclick = () => placeSheet(ids[0], { bonus: true, book: b.dataset.book, legs: ids.slice(1) }); });
+  const sbt = $("#seebets"); if (sbt) sbt.onclick = () => goTab("bets");
   const other = $("#other"); if (other) other.onclick = () => pickSheet();
   ["mkmulti", "mkmulti2"].forEach(id => { const b = $("#" + id); if (b) b.onclick = () => pickSheet({ multi: true }); });
   app.querySelectorAll("[data-bal]").forEach(b => b.onclick = () => balanceSheet(b.dataset.bal));
@@ -1088,7 +1089,8 @@ function renderTodayInner() {
     <div class="muted" style="margin-top:6px">Picks and pick alerts are off until ${esc(whenD(P.break_until))}. Your bets, record and results still work.</div>
     <div class="muted" style="margin-top:10px">Need to talk? <a href="tel:1800858858" style="color:var(--lean)">Gambling Help Online 1800 858 858</a> (free, 24/7).</div></div>`;
   let h = healthBanner() + `<h2>Good value${cad("Updates after each price scan")}</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Only these get a bet. The ring is the win chance. The green or red % is what each $1 returns over time at that price. A likely winner is only a good bet when the price pays more than its chance is worth.</div>` + clvWarn() + (good.length ? good.map(r => recCard(r, true)).join("")
-    : `<div class="card empty">${placedGood ? "" : RADAR}${placedGood ? "You've placed today's good value bets. They're under My bets." : "Nothing good enough right now. Your bookmakers are at or below the fair price on everything checked. No bet is the right call."}</div>`);
+    : placedGood ? doneCard(placed)
+    : `<div class="card empty">${RADAR}${"Nothing good enough right now. Your bookmakers are at or below the fair price on everything checked. No bet is the right call."}</div>`);
   h += valueMultiCard();
   if (good.length) h += multiBtn("mkmulti");
   const lower = renderAnalysis(placed);
@@ -1970,6 +1972,27 @@ const LOGO = (px) => `<svg class="logo" width="${px}" height="${px}" viewBox="0 
   <g fill="none" stroke="#8fa1bd" stroke-width="${px < 40 ? 24 : 16}" stroke-linecap="round" stroke-linejoin="round" opacity=".9">
   <path d="M330 432 L362 352 L394 432"/><path d="M344 404 H380"/><path d="M452 370 C444 352 412 350 410 372 C408 392 452 392 450 414 C448 436 414 440 404 424"/></g></svg>`;
 // Calm scanning radar for days with nothing worth betting.
+// Next price scan (Sydney time; GitHub usually starts runs 30-40 minutes late).
+const SCANS = [[6, 0, "all sports"], [10, 0, "NBA"], [16, 30, "NBL"], [19, 0, "tomorrow's games"], [22, 30, "soccer"]];
+function nextScan() {
+  const now = new Date(new Date().toLocaleString("en-US", { timeZone: TZ }));
+  const m = now.getHours() * 60 + now.getMinutes();
+  const n = SCANS.find(([h, mi]) => h * 60 + mi + 40 > m) || SCANS[0];
+  const t = new Date(2000, 0, 1, n[0], n[1]).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" }).replace(":00", "");
+  return `${t} (${n[2]})`;
+}
+const untilTxt = t => { const ms = new Date(t) - Date.now(); if (ms <= 0) return "live now";
+  const tm = Math.round(ms / 6e4), h = Math.floor(tm / 60), mi = tm % 60; return "starts in " + (h ? `${h}h ${mi}m` : `${mi}m`); };
+// Good value all placed: a status card with what's riding, when it starts, and when new picks could appear.
+function doneCard(placed) {
+  const xs = data.today.filter(r => r.tier === "GOOD_VALUE" && placed(r)).sort((a, b) => new Date(a.start_time) - new Date(b.start_time));
+  const seen = new Set(), rows = xs.filter(r => { const k = sideKey(r); if (seen.has(k)) return false; seen.add(k); return true; });
+  return `<div class="card done"><div class="row" style="align-items:center;gap:12px"><div class="okc"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7"/></svg></div>
+    <div style="flex:1;min-width:0"><div class="sel">All good value bets placed</div><div class="game">${rows.length} today · they're in My bets</div></div></div>
+    ${rows.map(r => `<div class="setrow"><div style="min-width:0"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.home_team)} v ${esc(r.away_team)}</div></div><span class="wpill${new Date(r.start_time) <= new Date() ? " live" : ""}">${esc(untilTxt(r.start_time))}</span></div>`).join("")}
+    <div class="game" style="margin-top:10px">Next price scan about ${esc(nextScan())}. Any new good value shows here and on your phone.</div>
+    <button class="ghost" style="width:100%;margin-top:10px" id="seebets">See my bets</button></div>`;
+}
 const RADAR = `<svg viewBox="0 0 120 120" class="radar" aria-hidden="true"><defs><linearGradient id="rsw" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#34d399" stop-opacity="0"/><stop offset="1" stop-color="#34d399" stop-opacity=".45"/></linearGradient></defs>
   <circle cx="60" cy="60" r="50" fill="none" stroke="#22304a" stroke-width="2"/><circle cx="60" cy="60" r="32" fill="none" stroke="#22304a" stroke-width="2"/><circle cx="60" cy="60" r="14" fill="none" stroke="#22304a" stroke-width="2"/>
   <g class="sweep"><path d="M60 60 L110 60 A50 50 0 0 0 95 24.6 Z" fill="url(#rsw)"/></g><circle cx="60" cy="60" r="4" fill="#34d399"/>
