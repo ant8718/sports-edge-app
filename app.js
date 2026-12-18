@@ -292,10 +292,11 @@ async function load() {
     Promise.resolve(sb.from("v_bet_clv").select("*")).then(r => r.error ? { data: [] } : r),   // optional: never blocks loading
     Promise.resolve(sb.from("v_bonus_open").select("*")).then(r => r.error ? { data: [] } : r),
     Promise.resolve(sb.from("v_challenge").select("*")).then(r => r.error ? { data: null } : r),
+    Promise.resolve(sb.from("v_learner").select("*")).then(r => r.error ? { data: [] } : r),
   ]);
   const err = q.find(r => r.error);
   if (err) { app.innerHTML = `<div class="empty">Couldn't load: ${esc(err.error.message)}</div>`; return; }
-  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal, learner] = q.map(r => r.data);
   const acctOf = {}, bonusOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; bonusOf[a.bet_id] = !!a.bonus; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
@@ -324,7 +325,7 @@ async function load() {
   isAdmin = owner === true;
   $("#nav [data-tab=record]").hidden = !isAdmin;
   if (!isAdmin && tab === "record") tab = "today";
-  full = { chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [] };
+  full = { learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [] };
   const firstRun = !localStorage.getItem("introSeen");
   if (!firstRun) celebrate(results);   // no confetti over the intro
   refreshLive();
@@ -996,6 +997,16 @@ function seg(attr, list, cur, top) {
     `<button class="${v === cur ? "on" : ""}" ${attr}="${esc(v)}">${esc(t)}</button>`).join("")}</div>`;
 }
 // Admin: odds credits and the engine's last run.
+// Daily learner (engine/learner.py): what it has learned from settled picks. Shadow only: picks don't use it yet.
+function learnerCard() {
+  const ls = (full.learner || []).slice().sort((a, b) => a.component.localeCompare(b.component));
+  if (!ls.length) return "";
+  const name = c => { const [k, v] = c.split(":"); return k === "weight" ? `Weight for our ${esc(v.split(" ")[0].replace(/^(nba|nbl|epl|nfl)/, x => x.toUpperCase()).replace(/_/g, " "))} model` : v === "all" ? "Win chances, all picks" : `Win chances, ${esc(mkt(v))}`; };
+  const setting = l => l.params && l.params.w != null ? `${Math.round(l.params.w * 100)}% model` : l.params ? (Math.abs(l.params.a) < 0.01 && Math.abs(l.params.b - 1) < 0.01 ? "no change" : `${l.params.b < 1 ? "less" : "more"} confident${Math.abs(l.params.a) >= 0.01 ? (l.params.a > 0 ? ", nudged up" : ", nudged down") : ""}`) : "-";
+  const n = l => Number(l.n_train) + Number(l.n_test);
+  return `<h2>What the system is learning</h2><div class="card">${ls.map(l => `<div class="setrow"><div><div>${name(l.component)}</div><div class="game">${n(l)} results · ${esc(setting(l))} · ${esc(l.note || "")}</div></div><b class="${l.passed ? "won" : ""}">${l.passed ? "Proven" : "Learning"}</b></div>`).join("")}
+    <div class="muted" style="margin-top:8px;font-size:13px">Runs every morning after results come in. It trains on older games and tests on the newest ones, and a change counts as proven only when it clearly beats no change. Picks don't use it yet. Last run ${esc(when(ls[0].run_at))}.</div></div>`;
+}
 function systemCard() {
   const c = full.credits, H = full.health || {}, lr = H.last_run, d = new Date();
   const days = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() - d.getDate() + 1;
@@ -1068,6 +1079,7 @@ function renderRecord() {
       <div class="muted" style="margin-top:8px">Whether you bet them or not. "Expected" is how many our chances said should win. Winning more than expected means the model is underrating; fewer means it's too confident.</div></div>`;
   h += scoreboardCard();
   h += `<h2>Our own models</h2><div class="card">${shadowCard()}</div>`;
+  h += learnerCard();
   h += `<h2>Is the model honest?</h2><div class="card">${calibration(decided)}</div>`;
   // What's working: by label and market.
   const groups = {};

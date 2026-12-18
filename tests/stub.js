@@ -12,6 +12,7 @@ const D = {
  v_bankroll:{balance:66.63,last_check:66.63,checked_at:new Date(now-5*H).toISOString()},
  v_latest_run:{run_id:"r1",ran_at:new Date(now-H).toISOString()},
  v_today:today, v_powerball:pb,
+ v_learner:[{component:"calibration:all",run_at:new Date(now-5*H).toISOString(),n_train:263,n_test:113,params:{a:0.0037,b:1.0184},fitted:{},loss_now:0.667,loss_new:0.6668,passed:false,note:"not clearly better than no change yet"},{component:"weight:nbl_points 0.1.0",run_at:new Date(now-5*H).toISOString(),n_train:1,n_test:1,params:{w:0},fitted:{},passed:false,note:"not enough results yet"}],
  v_challenge:[{run:0,step:1,bet_id:"C0",stake:50,price:2.2,placed_at:new Date(now-90*H).toISOString(),notes:"Test",result:"won",profit:60},{run:0,step:2,bet_id:"C00",stake:55,price:3,placed_at:new Date(now-80*H).toISOString(),notes:"Test",result:"lost",profit:-55},
  {run:1,step:1,bet_id:"C1",stake:5,price:2.1,placed_at:new Date(now-50*H).toISOString(),notes:"Kings",result:"won",profit:5.5},
   {run:1,step:2,bet_id:"C2",stake:10.5,price:2.0,placed_at:new Date(now-30*H).toISOString(),notes:"Jazz",result:"lost",profit:-10.5},
