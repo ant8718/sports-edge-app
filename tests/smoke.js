@@ -15,7 +15,7 @@ const types = { '.js':'application/javascript', '.html':'text/html', '.png':'ima
 const expect = {
   Today: ['$5 to $1,000 challenge', 'Attempt 2', 'Step 2: turn $10.25 into $20.00', '2 past attempts', 'Value bets only', 'Sydney Kings', 'Only these get a bet', 'if the price is still', 'Fun and challenge', 'price 3 h old', 'FUN', 'Our analysis: 2 games', 'Power Ball', 'Price checked 3 hours ago', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
   'My bets': ['Game postponed · leg void', 'Melbourne United', '8 pts, 15 min, 3 reb, 2 ast (line 6.5)', 'Settled bets are in Results'],
-  Results: ['Desmond Bane Under 21.5 pts · 24 pts', 'Adelaide 36ers 98-91 Perth Wildcats', 'Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%', 'Settled', 'tap to change'],
+  Results: ['Desmond Bane Under 21.5 pts · 24 pts', 'Adelaide 36ers 98-91 Perth Wildcats', 'Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%', 'Settled', 'Amend'],
   'My account': ['Open ↗', 'Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],
   Admin: ['Whole system', 'Odds credits left', 'Last engine run', 'Our own models', 'What the system is learning', 'Win chances, all picks', 'Weight for our NBL points model', 'NBL team ratings', 'form fades over 30 days', 'Ready to go live', 'NBA player points', 'market passed', 'Data coverage', 'Paper picks:', '7 PM scan test', 'Too early: 12', 'Honest close', 'Results by sport', 'How late runs start', '12 min', 'Median CLV', 'Testing phase', "What's working", 'Won 1 (expected', 'Scoreboard by tier'],
 };
@@ -83,6 +83,13 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       const rp = (await p2.locator('body').innerText()).toLowerCase();
       if (!rp.includes('admin only') || rp.includes('settled picks')) fail(`${name} non-owner: record page not blocked`);
       await p2.close(); }
+    // Amend a settled bet: an auto-settled one (has legs) offers only Void and Cashed out.
+    { await p.click('nav >> text=Results'); await p.waitForTimeout(800);
+      await p.locator('[data-settle="B8"]').click(); await p.waitForTimeout(300);
+      const am = await p.locator('#sheet').innerText();
+      if (!am.includes('Amend') || am.includes('Won\n') || await p.locator('#sheet [data-r="won"]').count()) fail(`${name} amend: won/lost offered on an auto-settled bet`);
+      if (!(await p.locator('#sheet [data-r="void"]').count())) fail(`${name} amend: no void`);
+      await p.click('#sno'); await p.waitForTimeout(200); }
     // Good value cards: tick two to make a multi; the value multi can be hidden.
     { const p4 = await c.newPage(), e4 = [];
       p4.on('pageerror', e => e4.push(e.message));

@@ -1233,13 +1233,13 @@ const LEGMARK = { won: '<b class="won">✓</b>', lost: '<b class="lost">✗</b>'
 function legLines(id) {
   const ls = (full.legsOf || {})[id] || [];
   if (!ls.length) return "";
-  return `<div class="leglist">${ls.map(l => `<div>${LEGMARK[l.result] || '<b class="void">·</b>'} ${esc(l.selection)}${esc(lineTxt(l))}${l.actual ? `<span> · ${esc(l.actual)}</span>` : l.result ? "" : "<span> · result not in yet</span>"}</div>`).join("")}</div>`;
+  return `<div class="leglist">${ls.map(l => `<div>${LEGMARK[l.result] || '<b class="void">·</b>'} ${esc(l.selection)}${esc(lineTxt(l))}${l.actual ? `<span> · ${esc(l.actual)}</span>` : l.result ? "" : "<span> · checking</span>"}</div>`).join("")}</div>`;
 }
 function settledHtml() {
   const tot = data.results.reduce((s, b) => s + Number(b.profit || 0), 0);
   let h = "";
   h += `<h2>Settled</h2>` + (data.results.length ? `<div class="card"><table><tr><th>Bet</th><th>Odds</th><th>Stake</th><th>Profit</th></tr>${data.results.slice(0, 40).map(b =>
-     `<tr data-settle="${esc(b.bet_id)}" style="cursor:pointer"><td>${esc(betTitle(b))}${legLines(b.bet_id)}<div class="game">${esc(day(b.settled_at))} · tap to change</div></td><td>${odds(b.price)}</td><td>${money(b.stake)}${data.bonusOf[b.bet_id] ? '<div class="game">bonus</div>' : ""}</td><td class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}<div class="game">${RES[b.result] || b.result}</div></td></tr>`).join("")}
+     `<tr><td>${esc(betTitle(b))}${legLines(b.bet_id)}<div class="game">${esc(day(b.settled_at))} <button class="ghost small amend" data-settle="${esc(b.bet_id)}">Amend</button></div></td><td>${odds(b.price)}</td><td>${money(b.stake)}${data.bonusOf[b.bet_id] ? '<div class="game">bonus</div>' : ""}</td><td class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}<div class="game">${RES[b.result] || b.result}</div></td></tr>`).join("")}
      <tr><td><b>Total</b></td><td></td><td>${money(data.results.reduce((s, b) => s + cashStake(b), 0))}</td><td class="${tot >= 0 ? "won" : "lost"}"><b>${tot > 0 ? "+" : ""}${money(tot)}</b></td></tr></table></div>`
     : `<div class="card empty">Nothing settled yet.</div>`);
   return h;
@@ -1864,11 +1864,16 @@ function placeSheet(id, opt = {}) {
   };
 }
 
+// Mark an open bet, or amend a settled one. A bet the app settled from the official results (it has legs) can only be
+// changed to void or cashed out: won and lost come from the real scores, but the bookie may void it or he may cash out.
 function settleSheet(betId) {
-  const b = data.open.find(x => x.bet_id === betId) || data.results.find(x => x.bet_id === betId);
-  openSheet(`<div class="sel">${esc(shortDesc(b))}</div><div class="muted">${money(b.stake)} at ${odds(b.price)}</div>
+  const settled = data.results.find(x => x.bet_id === betId);
+  const b = data.open.find(x => x.bet_id === betId) || settled;
+  const auto = settled && ((full.legsOf || {})[betId] || []).length > 0;
+  openSheet(`<div class="sel">${settled ? "Amend: " : ""}${esc(shortDesc(b))}</div><div class="muted">${money(b.stake)} at ${odds(b.price)}${settled ? ` · now ${esc(RES[settled.result] || settled.result)}` : ""}</div>
+    ${auto ? `${legLines(betId)}<div class="muted" style="margin-top:8px;font-size:13px">Won or lost comes from the official results. If your bookie voided this bet or you cashed it out, change it here.</div>` : ""}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px">
-      <button class="primary" style="margin:0" data-r="won">Won</button><button class="ghost" data-r="lost">Lost</button>
+      ${auto ? "" : `<button class="primary" style="margin:0" data-r="won">Won</button><button class="ghost" data-r="lost">Lost</button>`}
       <button class="ghost" data-r="void">Void / refund</button><button class="ghost" data-r="cashed_out">Cashed out</button></div>
     <div id="co" hidden><label>Cash out amount ($)</label><input id="coa" inputmode="decimal"><button class="primary" id="cogo">Save cash out</button></div>
     <button class="ghost" style="width:100%;margin-top:8px" id="sno">Cancel</button><div class="err" id="serr"></div>`);
