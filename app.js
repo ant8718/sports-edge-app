@@ -297,16 +297,28 @@ const onBreak = () => P.break_until && new Date(P.break_until) > new Date();
 // Alert history (the bell): the phone alerts of the last 14 days, newest first. The badge counts ones not yet seen here.
 const newAlerts = () => { const seen = localStorage.getItem("alertsSeen") || "";
   return ((full && full.alerts) || []).filter(a => a.sent_at > seen).length; };
-function alertsSheet() {
+// focus: an alert opened from a phone banner whose item has gone; it's highlighted with the reason.
+function alertsSheet(focus) {
   const xs = (full && full.alerts) || [];
   if (xs.length) localStorage.setItem("alertsSeen", xs[0].sent_at);
+  const isF = a => focus && a.kind === focus.kind && String(a.ref) === String(focus.ref);
   openSheet(`<div class="row"><div class="sel">Alerts</div><button class="ghost small" style="width:auto;margin:0" id="alno">Done</button></div>
-    <div class="muted" style="margin:4px 0 10px;font-size:13px">Every alert sent to your phone in the last 14 days.</div>
-    ${xs.length ? xs.map(a => `<div class="setrow"><div style="min-width:0"><div>${esc(a.title)}</div><div class="game">${esc(a.body)}</div><div class="game">${esc(when(a.sent_at))}</div></div>
-      ${alertLive(a) ? `<button class="ghost small" style="width:auto;margin:0" data-alk="${esc(a.kind)}" data-alr="${esc(a.ref)}">Show</button>` : ""}</div>`).join("")
+    <div class="muted" style="margin:4px 0 10px;font-size:13px">Every alert sent to your phone in the last 14 days. Tap one to go to it.</div>
+    ${xs.length ? xs.map((a, i) => { const live = alertLive(a), why = live ? "" : alertGone(a);
+      return `<div class="setrow alrow${isF(a) ? " alfocus" : ""}${live ? " live" : ""}" data-ali="${i}"${live ? ` data-alk="${esc(a.kind)}"` : ""}><div style="min-width:0"><div>${esc(a.title)}</div><div class="game">${esc(a.body)}</div><div class="game">${esc(when(a.sent_at))}${why ? " · " + esc(why) : ""}</div></div>
+      ${live ? `<span class="algo">Show ›</span>` : ""}</div>`; }).join("")
       : `<div class="empty">No alerts yet.</div>`}`);
   $("#alno").onclick = () => { closeSheet(); render(); };
-  $("#sheet").querySelectorAll("[data-alk]").forEach(b => b.onclick = () => { closeSheet(); goAlert({ kind: b.dataset.alk, ref: b.dataset.alr }); });
+  $("#sheet").querySelectorAll(".alrow.live").forEach(row => row.onclick = () => { const a = xs[Number(row.dataset.ali)]; closeSheet(); goAlert(a); });
+  const f = $("#sheet .alfocus"); if (f) setTimeout(() => f.scrollIntoView({ block: "center", behavior: "smooth" }), 150);
+}
+// Why an alert's item isn't on screen any more (shown in the bell).
+function alertGone(a) {
+  const k = a.kind;
+  if (k === "good_value") { const r = alertRec(a); return r && data.soloOf[r.rec_id] ? "placed, it's in My bets" : "gone: the price moved or the game started"; }
+  if (k === "powerball") return data.pb.some(r => data.betOf[r.rec_id]) ? "placed, it's in My bets" : "gone: a newer Power Ball replaced it or the games started";
+  if (k === "funpick") return "all of today's fun picks are placed or started";
+  return "";
 }
 // Where an alert points, while it's still current. An alert's ref is the pick key (game|market|side|line), or a rec_id for older ones.
 const pickKeyOf = r => `${r.event_id}|${r.market}|${r.selection}|${r.line == null ? "" : String(Number(r.line))}`;
@@ -327,21 +339,23 @@ function goTab(t) { const b = $(`#nav [data-tab=${t}]`); sport = "all"; if (tab 
 function goAlert(a) {
   const k = a.kind;
   const scrollTo = (sel, open) => setTimeout(() => { const c = typeof sel === "string" ? app.querySelector(sel) : sel();
-    if (c) { if (open) c.classList.add("open"); c.scrollIntoView({ behavior: "smooth", block: "center" }); } }, 120);
+    if (c) { if (open && c.classList.contains("card")) c.classList.add("open"); c.scrollIntoView({ behavior: "smooth", block: "center" });
+      c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash"); } }, 120);
   if (k === "good_value") {
     const r = alertRec(a);
-    if (!r) return toast("That pick has gone: the price moved or the game started.");
+    if (!r) return alertsSheet(a);
     if (data.soloOf[r.rec_id]) { goTab("bets"); return toast("You've already placed this one. It's in My bets."); }
     goTab("today");
     return scrollTo(`.card[data-rec="${r.rec_id}"]`, true);
   }
   if (k === "powerball" || k === "funpick") {
     if (k === "powerball" && data.pb.some(r => data.betOf[r.rec_id])) { goTab("bets"); return toast("You've placed today's Power Ball. It's in My bets."); }
+    if (!alertLive(a)) return alertsSheet(a);
     funOpen = true; if (k === "funpick") funListOpen = true; goTab("today");
     return scrollTo(k === "powerball" ? () => { const b = $("#placepb"); return b && b.closest(".card"); }
       : () => app.querySelector("details.funlist"));
   }
-  if (k === "settled") return goTab("results");
+  if (k === "settled") { goTab("results"); return scrollTo(`tr[data-settle="${String(a.ref).replace(/"/g, "")}"]`, true); }
   if (k === "health" && isAdmin) return goTab("record");
   goTab("today");
 }

@@ -265,6 +265,13 @@
   .verdict.no b { color: var(--bad); }
   .bell { position: relative; } .bell i { position: absolute; top: -5px; right: -7px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
     border-radius: 8px; background: var(--bad); color: #fff; font: 700 10.5px/16px -apple-system, sans-serif; font-style: normal; text-align: center; }
+  .flash { animation: flash 2.2s ease-out; }
+  @keyframes flash { 0%, 30% { box-shadow: 0 0 0 3px var(--good); } 100% { box-shadow: 0 0 0 0 transparent; } }
+  tr.flash td { animation: flashbg 2.2s ease-out; }
+  @keyframes flashbg { 0%, 30% { background: rgba(52,211,153,.18); } 100% { background: transparent; } }
+  .alrow.live { cursor: pointer; }
+  .alrow .algo { color: var(--lean); font-size: 13px; white-space: nowrap; }
+  .alrow.alfocus { background: rgba(96,165,250,.10); border-radius: 10px; box-shadow: inset 3px 0 0 var(--lean); padding-left: 8px; }
   .mission { margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--good); border-radius: 12px; background: rgba(52,211,153,.06); line-height: 1.55; }
   .mission p { margin: 6px 0 0; color: var(--text); font-size: 14px; }
   .mission p + p { color: var(--muted); }

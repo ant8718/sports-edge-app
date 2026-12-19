@@ -108,6 +108,16 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       else console.log(`${name}: no value multi in stub, Hide not tested`);
       if (e4.length) fail(`${name} gv page errors: ${e4.join(' | ')}`);
       await p4.close(); }
+    // A phone alert whose pick has gone opens the bell on that alert; a settled alert goes to the bet in Results.
+    { const p5 = await c.newPage(), e5 = [];
+      p5.on('pageerror', e => e5.push(e.message));
+      await p5.addInitScript(() => localStorage.setItem('introSeen', '1'));
+      await p5.goto('http://app.test/#alert=good_value%3A90'); await p5.waitForTimeout(1800);
+      if (!(await p5.locator('#sheet .alfocus').count())) fail(`${name} alert tap: gone pick didn't open the bell on it`);
+      else if (!(await p5.locator('#sheet .alfocus').innerText()).toLowerCase().includes('gone')) fail(`${name} alert tap: no reason shown`);
+      await p5.screenshot({ path: path.join(out, `${name}_AlertGone.png`) });
+      if (e5.length) fail(`${name} alert tap errors: ${e5.join(' | ')}`);
+      await p5.close(); }
     // Signed out: the sign-in screen, with no sign-up button and a working password reset.
     { const p3 = await c.newPage(), e3 = [];
       p3.on('pageerror', e => e3.push(e.message));
