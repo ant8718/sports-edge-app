@@ -160,6 +160,10 @@ const priceAt = (r, b) => { const p = r.inputs && r.inputs.prices; return p ? (p
 const cashStake = b => (data.bonusOf && data.bonusOf[b.bet_id]) ? 0 : Number(b.stake);
 const BOOK_COL = { sportsbet: "#1d6ef0", pointsbetau: "#e3263b", ladbrokes_au: "#d9262c", neds: "#f47b20", tab: "#00a651", unibet: "#14805e", betr_au: "#7c3aed", playup: "#0ea5e9" };
 const bookCol = b => BOOK_COL[b] || "#8fa1bd";
+// Each bookie's own site. On iPhone this opens their app if it's installed. We never sign in for him.
+const BOOK_URL = { sportsbet: "https://www.sportsbet.com.au/", pointsbetau: "https://pointsbet.com.au/", ladbrokes_au: "https://www.ladbrokes.com.au/",
+  neds: "https://www.neds.com.au/", tab: "https://www.tab.com.au/", unibet: "https://www.unibet.com.au/", betr_au: "https://www.betr.com.au/", playup: "https://www.playup.com.au/" };
+const bookLink = (b, txt) => BOOK_URL[b] ? `<a class="openbk" href="${BOOK_URL[b]}" target="_blank" rel="noopener">${esc(txt || "Open " + bookName(b))} ↗</a>` : "";
 // Win chance ring.
 const ring = p => { if (p == null || isNaN(p)) return ""; const r = 19, c = 2 * Math.PI * r, col = p >= 0.6 ? "var(--good)" : p >= 0.4 ? "var(--lean)" : "var(--pick)";
   return `<div class="ring" title="Win chance"><svg width="46" height="46" viewBox="0 0 46 46"><circle cx="23" cy="23" r="${r}" stroke="#22304a" stroke-width="5" fill="none"/>
@@ -425,6 +429,7 @@ async function load() {
     Promise.resolve(sb.from("v_coverage").select("*")).then(r => r.error ? { data: [] } : r),
     Promise.resolve(sb.from("v_evening_test").select("*")).then(r => r.error ? { data: [] } : r),
     Promise.resolve(sb.from("v_alerts").select("*")).then(r => r.error ? { data: [] } : r),
+    Promise.resolve(sb.from("v_bet_legs").select("*").order("start_time")).then(r => r.error ? { data: [] } : r),
   ]);
   const err = q.find(r => r.error);
   // A failed refresh keeps what's on screen; only a first load with nothing to show says so (with a retry).
@@ -434,7 +439,7 @@ async function load() {
     const rt = $("#retry"); if (rt) rt.onclick = () => load();
     return;
   }
-  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal, learner, coverage, evening, alerts] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal, learner, coverage, evening, alerts, betLegs] = q.map(r => r.data);
   const acctOf = {}, bonusOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; bonusOf[a.bet_id] = !!a.bonus; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
@@ -479,7 +484,8 @@ async function load() {
   isAdmin = owner === true;
   $("#nav [data-tab=record]").hidden = !isAdmin;
   if (!isAdmin && tab === "record") tab = "today";
-  full = { alerts: alerts || [], evening: evening || [], coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [], soloOf };
+  const legsOf = {}; (betLegs || []).forEach(l => (legsOf[l.bet_id] = legsOf[l.bet_id] || []).push(l));
+  full = { legsOf, alerts: alerts || [], evening: evening || [], coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [], soloOf };
   const firstRun = !localStorage.getItem("introSeen");
   if (!firstRun) celebrate(results);   // no confetti over the intro
   refreshLive();
@@ -789,7 +795,7 @@ function recCard(r, withButton) {
       ${gv ? stakeAdvice(r) : ""}
       ${r.tier !== "WATCH" ? whyThis(r) : ""}
       ${r.tier === "WATCH" ? `<div class="muted" style="margin-top:8px">${esc(bookName(recBook(r)))} looks far above every other bookmaker. Usually a data error: check the price in its app first.</div>` : ""}
-      ${withButton && !logged ? `<div class="acts"><button class="${gv ? "primary" : "ghost"}" data-place="${r.rec_id}">I placed this bet</button><button class="ghost" data-dismiss="${r.rec_id}">Hide</button></div>` : ""}
+      ${withButton && !logged ? `<div class="acts"><button class="${gv ? "primary" : "ghost"}" data-place="${r.rec_id}">I placed this bet</button><button class="ghost" data-dismiss="${r.rec_id}">Hide</button></div>${gv ? `<div class="bkrow">${bookLink(bb)}</div>` : ""}` : ""}
     </div>
     ${withButton && logged ? `<div class="muted" style="margin-top:8px">You've logged this one.</div>` : ""}</div>`;
 }
@@ -1030,7 +1036,7 @@ function chalCard(sg, stake, attrs, label, bonus) {
   const ret = bonus ? stake * (sg.price - 1) : stake * sg.price;
   return `<div style="margin-top:8px">${sg.legs.map(l => `<div class="leg"><div>${pico(l)}${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.competition)} · ${esc(l.home_team)} v ${esc(l.away_team)} · ${esc(when(l.start_time))}</div></div><b>${odds(priceAt(l, sg.book) || l.sportsbet_price)}</b></div>`).join("")}</div>
     <div class="nums"><div><span>${esc(bookName(sg.book))}</span> <b>${odds(sg.price)}</b></div><div><span>Win chance</span> <b>${Math.round(sg.prob * 100)}%</b></div><div><span>${bonus ? "Bonus bet" : "Stake"}</span> <b>${money(stake)}</b></div><div><span>${bonus ? "Pays" : "Returns"}</span> <b>${money(ret)}</b></div></div>
-    <button class="ghost" style="width:100%;margin-top:12px" data-chal="${sg.legs.map(l => l.rec_id).join(",")}" data-book="${esc(sg.book)}" ${attrs}>${label}</button>`;
+    <button class="ghost" style="width:100%;margin-top:12px" data-chal="${sg.legs.map(l => l.rec_id).join(",")}" data-book="${esc(sg.book)}" ${attrs}>${label}</button><div class="bkrow">${bookLink(sg.book)}</div>`;
 }
 function renderChallenge(placed) {
   if (full.chal == null) return "";   // database not ready yet
@@ -1119,7 +1125,7 @@ function valueMultiCard() {
     ${m.legs.map((r, i) => `<div class="setrow"><div style="min-width:0"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}${data.soloOf[r.rec_id] ? " · you have this single" : ""}</div></div><b>${odds(m.prices[i])}</b></div>`).join("")}
     <div class="nums"><div><span>${esc(bookName(m.book))}</span> <b>${odds(m.p)}</b></div><div><span>Win chance</span> <b>${(m.prob * 100).toFixed(0)}%</b></div><div><span>Value</span> <b class="won">${pct(m.ev)}</b></div><div><span>Stake</span> <b>${money(m.stake)}</b></div></div>
     <div class="verdict bet"><b>BET ${money(m.stake)}</b> at ${esc(bookName(m.book))} if the combined price is still ${odds(m.p)} or better. Each leg pays at least its fair price, so together they pay more than the chance is worth. Wins about ${Math.round(m.prob * 100)} in 100, so expect plenty of losses.</div>
-    <div class="acts"><button class="primary" data-vmulti="${m.legs.map(r => r.rec_id).join(",")}" data-book="${esc(m.book)}" data-stake="${m.stake}">I placed this multi</button><button class="ghost" data-vmhide="${esc(vk)}" data-until="${esc(m.legs.map(r => r.start_time).sort()[0])}">Hide</button></div></div>`;
+    <div class="acts"><button class="primary" data-vmulti="${m.legs.map(r => r.rec_id).join(",")}" data-book="${esc(m.book)}" data-stake="${m.stake}">I placed this multi</button><button class="ghost" data-vmhide="${esc(vk)}" data-until="${esc(m.legs.map(r => r.start_time).sort()[0])}">Hide</button></div><div class="bkrow">${bookLink(m.book)}</div></div>`;
 }
 // Value multis he hid: kept on this phone, keyed by the legs, until the first game starts. A different multi still shows.
 const VMKEY = "hiddenVM";
@@ -1222,11 +1228,18 @@ function renderBets() {
   return h;
 }
 
+// Each leg of a settled bet: won, lost or void, and what happened (final score or the player's points).
+const LEGMARK = { won: '<b class="won">✓</b>', lost: '<b class="lost">✗</b>', void: '<b class="void">–</b>' };
+function legLines(id) {
+  const ls = (full.legsOf || {})[id] || [];
+  if (!ls.length) return "";
+  return `<div class="leglist">${ls.map(l => `<div>${LEGMARK[l.result] || '<b class="void">·</b>'} ${esc(l.selection)}${esc(lineTxt(l))}${l.actual ? `<span> · ${esc(l.actual)}</span>` : l.result ? "" : "<span> · result not in yet</span>"}</div>`).join("")}</div>`;
+}
 function settledHtml() {
   const tot = data.results.reduce((s, b) => s + Number(b.profit || 0), 0);
   let h = "";
   h += `<h2>Settled</h2>` + (data.results.length ? `<div class="card"><table><tr><th>Bet</th><th>Odds</th><th>Stake</th><th>Profit</th></tr>${data.results.slice(0, 40).map(b =>
-     `<tr data-settle="${esc(b.bet_id)}" style="cursor:pointer"><td>${esc(betTitle(b))}<div class="game">${esc(day(b.settled_at))} · tap to change</div></td><td>${odds(b.price)}</td><td>${money(b.stake)}${data.bonusOf[b.bet_id] ? '<div class="game">bonus</div>' : ""}</td><td class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}<div class="game">${RES[b.result] || b.result}</div></td></tr>`).join("")}
+     `<tr data-settle="${esc(b.bet_id)}" style="cursor:pointer"><td>${esc(betTitle(b))}${legLines(b.bet_id)}<div class="game">${esc(day(b.settled_at))} · tap to change</div></td><td>${odds(b.price)}</td><td>${money(b.stake)}${data.bonusOf[b.bet_id] ? '<div class="game">bonus</div>' : ""}</td><td class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}<div class="game">${RES[b.result] || b.result}</div></td></tr>`).join("")}
      <tr><td><b>Total</b></td><td></td><td>${money(data.results.reduce((s, b) => s + cashStake(b), 0))}</td><td class="${tot >= 0 ? "won" : "lost"}"><b>${tot > 0 ? "+" : ""}${money(tot)}</b></td></tr></table></div>`
     : `<div class="card empty">Nothing settled yet.</div>`);
   return h;
@@ -1512,6 +1525,7 @@ function accountsCard() {
         <div class="game" style="margin-top:4px">Bonus</div><div style="font-weight:700;font-size:15px;color:var(--lean)">${money(bonusAt(a.account))}</div></div>
       <div style="flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap;padding-left:46px">
         <button class="ghost small" style="width:auto;margin:0;padding:4px 9px;font-size:12px" data-bal="${esc(a.account)}">Update cash</button>
+        ${bookLink(a.account, "Open")}
         <button class="ghost small" style="width:auto;margin:0;padding:4px 9px;font-size:12px" data-bacct="${esc(a.account)}">Bonus bets</button>
         ${data.accts.length > 1 ? `<button class="ghost small" style="width:auto;margin:0;padding:4px 9px;font-size:12px" data-rm="${esc(a.account)}">Remove</button>` : ""}</div></div>`).join("")}
      <div class="acct"><div style="flex:1;font-weight:650">Total cash</div><div style="font-weight:750;font-size:17px">${money(tb)}</div></div>
