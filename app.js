@@ -434,6 +434,7 @@ async function load() {
     Promise.resolve(sb.from("v_evening_test").select("*")).then(r => r.error ? { data: [] } : r),
     Promise.resolve(sb.from("v_alerts").select("*")).then(r => r.error ? { data: [] } : r),
     Promise.resolve(sb.from("v_bet_legs").select("*").order("start_time")).then(r => r.error ? { data: [] } : r),
+    Promise.resolve(sb.from("v_news_flags").select("*")).then(r => r.error ? { data: [] } : r),
   ]);
   const err = q.find(r => r.error);
   // A failed refresh keeps what's on screen; only a first load with nothing to show says so (with a retry).
@@ -443,7 +444,7 @@ async function load() {
     const rt = $("#retry"); if (rt) rt.onclick = () => load();
     return;
   }
-  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal, learner, coverage, evening, alerts, betLegs] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal, learner, coverage, evening, alerts, betLegs, news] = q.map(r => r.data);
   const acctOf = {}, bonusOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; bonusOf[a.bet_id] = !!a.bonus; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
@@ -489,7 +490,11 @@ async function load() {
   $("#nav [data-tab=record]").hidden = !isAdmin;
   if (!isAdmin && tab === "record") tab = "today";
   const legsOf = {}; (betLegs || []).forEach(l => (legsOf[l.bet_id] = legsOf[l.bet_id] || []).push(l));
-  full = { legsOf, alerts: alerts || [], evening: evening || [], coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [], soloOf };
+  const newsRec = {}, newsLeg = {};   // late news (ESPN injury list) after our price: worst level wins
+  const rank = { out: 3, team: 2, doubt: 1 };
+  (news || []).forEach(f => { const m = f.rec_id != null ? newsRec : newsLeg, k = f.rec_id != null ? f.rec_id : f.leg_id;
+    if (!m[k] || rank[f.level] > rank[m[k].level]) m[k] = f; });
+  full = { newsRec, newsLeg, legsOf, alerts: alerts || [], evening: evening || [], coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [], soloOf };
   const firstRun = !localStorage.getItem("introSeen");
   if (!firstRun) celebrate(results);   // no confetti over the intro
   refreshLive();
@@ -758,6 +763,13 @@ function callOf(r, book) {
   if (r.tier === "WATCH") return `<div class="verdict"><b>CHECK FIRST</b> · this price is far above every other bookie. Usually a data error.</div>`;
   return "";
 }
+// Late news beats the numbers: the price was set before this news, so don't trust its stake.
+function newsCall(f, r) {
+  const head = f.level === "out" ? "PLAYER OUT" : f.level === "doubt" ? "CHECK FIRST · player doubtful" : "CHECK FIRST · late news";
+  const tail = f.level === "out" ? "This prop is off: the bookie usually voids it if he doesn't play." : `Our price was set before this news. Only bet if the price has${r.worth_it_at ? ` stayed at ${odds(r.worth_it_at)} or better and` : ""} you've checked the news.`;
+  return `<div class="verdict no"><b>${head}</b> · ${esc(f.note)} <span class="game">${esc(ago(f.reported_at))}</span><div style="margin-top:4px">${tail}</div></div>`;
+}
+const ago = t => { const m = Math.max(1, Math.round((Date.now() - new Date(t)) / 6e4)); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : day(t); };
 // How old a pick's price is, for the card footer.
 function ageTxt(t) {
   const m = (Date.now() - new Date(t).getTime()) / 6e4;
@@ -790,7 +802,7 @@ function recCard(r, withButton) {
       <div class="kv">${gv ? "Stake" : esc(bookName(bb))}<b>${gv ? money(r.suggested_stake) : "Fair " + odds(r.fair_price)}</b></div>
       ${gv ? `<div class="kv">Fair<b>${odds(r.fair_price)}</b></div>` : ""}
       <span class="badge ${r.ev >= 0 ? "up" : "down"}" style="margin-left:auto">${pct(r.ev)}</span></div>
-    ${callOf(r, bb)}
+    ${(full.newsRec || {})[r.rec_id] ? newsCall(full.newsRec[r.rec_id], r) : callOf(r, bb)}
     ${gv ? staleNote(r) : ""}
     <div class="row pcfoot">${tipIn(r.start_time)}${gv && withButton && !logged ? `<label class="gvt"><input type="checkbox" class="gvtick" value="${r.rec_id}"${gvTicked.has(String(r.rec_id)) ? " checked" : ""}>Multi</label>` : ""}<span class="age">${r.created_at ? ageTxt(r.created_at) : ""}</span><span class="more-t">Details</span></div>
     <div class="more">
@@ -2284,7 +2296,7 @@ function liveLegs(b) {
   return `${legs.length > 1 ? `<div class="progress">${states.map(x => `<span class="${x.st}"></span>`).join("")}</div>
     <div class="muted" style="font-size:12px">${lost ? `<b class="lost">Lost</b> · ${states.filter(x => x.st === "lost").length} leg${states.filter(x => x.st === "lost").length > 1 ? "s" : ""} can't win now. It settles when the games finish.` : `${won} of ${legs.length - nv} won${nv ? ` · ${nv} void (game off), the multi pays without ${nv > 1 ? "them" : "it"}` : ""}`}</div>` : ""}
     <div class="lglist" style="margin-top:6px">${legs.map((l, i) => `<div class="lg"><span class="st ${states[i].st}">${mark[states[i].st]}</span>
-      <div class="info">${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.away_team)} at ${esc(l.home_team)} · ${states[i].txt}</div></div><b>${odds(l.price)}</b></div>`).join("")}</div>`;
+      <div class="info">${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.away_team)} at ${esc(l.home_team)} · ${states[i].txt}</div>${(full.newsLeg || {})[l.leg_id] && states[i].st === "pending" ? `<div class="game lost">Late news: ${esc(full.newsLeg[l.leg_id].note)}</div>` : ""}</div><b>${odds(l.price)}</b></div>`).join("")}</div>`;
 }
 
 // ---------- small delights ----------

@@ -99,6 +99,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       p4.on('pageerror', e => e4.push(e.message));
       await p4.addInitScript(() => { globalThis.__GV2 = true; localStorage.setItem('introSeen', '1'); localStorage.removeItem('hiddenVM'); });
       await p4.goto('http://app.test/'); await p4.waitForTimeout(1500);
+      if (!(await p4.locator('main').innerText()).includes('CHECK FIRST · late news')) fail(`${name} late news: flag not shown on the card`);
       const ticks = p4.locator("main .gvtick");
       if ((await ticks.count()) < 2) fail(`${name} gv multi: tick boxes missing`);
       else if (!(await p4.locator('#gvmulti').isDisabled())) fail(`${name} gv multi: button on before ticks`);
