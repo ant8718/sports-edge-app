@@ -55,9 +55,9 @@
   .empty { color:var(--muted); text-align:center; padding:18px 8px; }
   details summary { color:var(--muted); cursor:pointer; padding:6px 0; }
   .card.done { border-color: rgba(52,211,153,.35); background: linear-gradient(160deg, rgba(52,211,153,.10), rgba(52,211,153,0) 55%), var(--card, #151c2c); }
-  .slides { display:flex; align-items:flex-start; transition:height .25s ease; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; -webkit-overflow-scrolling:touch; gap:0; }
+  .slides { display:flex; align-items:flex-start; transition:height .2s ease; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; touch-action:pan-x pan-y; scroll-snap-type:x mandatory; scrollbar-width:none; -webkit-overflow-scrolling:touch; gap:0; }
   .slides::-webkit-scrollbar { display:none; }
-  .slide { flex:0 0 100%; scroll-snap-align:start; min-width:0; padding-right:2px; }
+  .slide { flex:0 0 100%; scroll-snap-align:start; scroll-snap-stop:always; min-width:0; padding-right:2px; }
   .dots { display:flex; justify-content:center; gap:7px; margin-top:12px; }
   .dots i { width:7px; height:7px; border-radius:50%; background:rgba(255,255,255,.22); cursor:pointer; transition:width .2s, background .2s; }
   .dots i.on { width:20px; border-radius:4px; background:#34d399; }

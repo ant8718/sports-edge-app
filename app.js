@@ -689,8 +689,11 @@ function render() {
   const sbt = $("#seebets"); if (sbt) sbt.onclick = () => goTab("bets");
   const sl = $("#slides"); if (sl) { const dots = [...app.querySelectorAll("#sdots i")];
     // The card takes the height of the slide on show, so a short slide doesn't leave a gap.
-    const fit = i => { const s = sl.children[i]; if (s) sl.style.height = s.scrollHeight + "px"; };
-    sl.onscroll = () => { const i = Math.round(sl.scrollLeft / sl.clientWidth); dots.forEach((d, j) => d.classList.toggle("on", j === i)); fit(i); };
+    const fit = i => { const s = sl.children[i]; if (s) { sl.style.height = s.scrollHeight + "px"; sl.scrollTop = 0; } };
+    // One swipe = one slide (scroll-snap-stop). The height changes only once the slide has settled, so the card doesn't jump mid-swipe.
+    let settle;
+    sl.onscroll = () => { const i = Math.round(sl.scrollLeft / sl.clientWidth); dots.forEach((d, j) => d.classList.toggle("on", j === i));
+      clearTimeout(settle); settle = setTimeout(() => fit(Math.round(sl.scrollLeft / sl.clientWidth)), 140); };
     fit(Math.round(sl.scrollLeft / sl.clientWidth));
     dots.forEach((d, j) => d.onclick = () => sl.scrollTo({ left: j * sl.clientWidth, behavior: "smooth" })); }
   const other = $("#other"); if (other) other.onclick = () => pickSheet();
