@@ -978,22 +978,31 @@ function chalState() {
 const chalTarget = total => LADDER.find(m => m > total * 1.04) || GOAL;
 const chalNeed = s => (chalTarget(s.total) - s.banked) / s.pot;
 const valAt = (r, b) => { const p = priceAt(r, b); return p ? r.probability * p - 1 : -1; };
-// Best value way to hit the price: a single, or a 2-leg multi from different games at one bookmaker.
+// Best value way to hit the price: a single, or a multi of 2 to 4 legs from different games at one bookmaker.
 // Every leg must be at or above fair at that bookmaker. Overshooting the price is fine (it gets further up the ladder).
+// A pick already bet as a single isn't offered again as a single, but can be a leg in a multi (his rule).
 function chalSuggest(need, placed, opt = {}) {
   const lo = opt.lo || need * 0.93, hi = opt.hi || need * 1.6;
   const soon = Date.now() + 48 * 36e5, min = Date.now() + 10 * 6e4;
-  const pool = data.today.filter(r => r.tier !== "WATCH" && !placed(r) && r.probability > 0 && new Date(r.start_time) > min && new Date(r.start_time) < soon);
+  const pool = data.today.filter(r => r.tier !== "WATCH" && r.probability > 0 && new Date(r.start_time) > min && new Date(r.start_time) < soon);
   const books = b => !opt.book || b === opt.book;
   const opts = [];
-  for (const r of pool) for (const [b, p] of recPrices(r)) if (books(b) && p >= lo && p <= hi && valAt(r, b) >= 0) opts.push({ legs: [r], book: b, price: p, prob: r.probability });
-  const top = pool.filter(r => r.ev >= 0).sort((a, b) => b.ev - a.ev || b.probability - a.probability).slice(0, 40);
-  for (let i = 0; i < top.length; i++) for (let j = i + 1; j < top.length; j++) {
-    const a = top[i], c = top[j]; if (a.event_id && a.event_id === c.event_id) continue;
-    for (const [b] of recPrices(a)) { if (!books(b)) continue; const pa = priceAt(a, b), pc = priceAt(c, b); if (!pa || !pc || valAt(a, b) < 0 || valAt(c, b) < 0) continue;
-      const pr = pa * pc; if (pr >= lo && pr <= hi) opts.push({ legs: [a, c], book: b, price: pr, prob: a.probability * c.probability }); }
+  for (const r of pool) if (!placed(r)) for (const [b, p] of recPrices(r)) if (books(b) && p >= lo && p <= hi && valAt(r, b) >= 0) opts.push({ legs: [r], book: b, price: p, prob: r.probability });
+  const bookSet = new Set(); pool.forEach(r => recPrices(r).forEach(([b]) => books(b) && bookSet.add(b)));
+  for (const b of bookSet) {
+    const legs = pool.map(r => ({ r, p: priceAt(r, b) })).filter(x => x.p >= 1.2 && valAt(x.r, b) >= 0)
+      .sort((x, y) => y.r.probability * y.p - x.r.probability * x.p).slice(0, 20);
+    const walk = (from, chosen, price, prob) => {
+      if (chosen.length >= 2 && price >= lo && price <= hi) opts.push({ legs: chosen.map(x => x.r), book: b, price, prob });
+      if (chosen.length === 4 || price > hi) return;
+      for (let i = from; i < legs.length; i++) {
+        const x = legs[i]; if (chosen.some(c => c.r.event_id && c.r.event_id === x.r.event_id)) continue;
+        walk(i + 1, [...chosen, x], price * x.p, prob * x.r.probability);
+      }
+    };
+    walk(0, [], 1, 1);
   }
-  // Rank by expected return per $1 (a bonus bet by winnings only), with a small nudge towards singles.
+  // Rank by expected return per $1 (a bonus bet by winnings only), with a small nudge towards fewer legs.
   opts.forEach(o => { o.score = o.prob * (opt.bonus ? o.price - 1 : o.price) - (o.legs.length - 1) * 0.01; });
   return opts.sort((a, b) => b.score - a.score)[0] || null;
 }
