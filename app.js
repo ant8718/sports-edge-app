@@ -354,14 +354,31 @@ function alertFromUrl(url) {
   goAlert({ kind: v.slice(0, i), ref: v.slice(i + 1) });
   return true;
 }
+// iPhone can drop the service worker's message to a sleeping app, so the worker also leaves the alert's link in a cache.
+// The app takes it (once) when it wakes or loads.
+const STASH = "alert-stash";
+async function takeStash() {
+  if (!("caches" in window)) return null;
+  try {
+    const c = await caches.open(STASH), r = await c.match("./__alert");
+    if (!r) return null;
+    await c.delete("./__alert");
+    const d = await r.json();
+    return d && d.url && Date.now() - d.t < 15 * 60000 ? d.url : null;
+  } catch (e) { return null; }
+}
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", async e => {
-  if (e.data && e.data.type === "alert") { if (full) { await load(); alertFromUrl(e.data.url); } else pendingAlert = e.data.url; }
+  if (e.data && e.data.type === "alert") { await takeStash(); if (full) { await load(); alertFromUrl(e.data.url); } else pendingAlert = e.data.url; }
 });
 
 // Coming back to the app (from a phone alert, or after a while): fetch fresh data, so picks from alerts are there.
 let lastLoad = 0;
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && full && Date.now() - lastLoad > 60000) load();
+  if (document.visibilityState !== "visible") return;
+  takeStash().then(u => {
+    if (u) { if (full) load().then(() => alertFromUrl(u)); else pendingAlert = u; }
+    else if (full && Date.now() - lastLoad > 60000) load();
+  });
 });
 async function load() {
   lastLoad = Date.now();
@@ -449,6 +466,7 @@ async function load() {
   render();
   if (firstRun) introSheet(0);
   else if (pendingAlert) { const u = pendingAlert; pendingAlert = null; alertFromUrl(u); }
+  else takeStash().then(u => { if (u) alertFromUrl(u); });
 }
 
 function header() {
@@ -601,12 +619,27 @@ function render() {
   app.querySelectorAll("details.bonusd").forEach(d => d.ontoggle = () => { bopen[d.dataset.bk] = d.open;
   });
   const fld = app.querySelector("details.funlist"); if (fld) fld.ontoggle = () => { funListOpen = fld.open; };
+  const gm = $("#gvmulti");
+  if (gm) { const ids = () => [...gvTicked].filter(id => app.querySelector(`.gvtick[value="${id}"]`));
+    const upd = () => { const xs = ids().map(id => data.today.find(r => String(r.rec_id) === id)).filter(Boolean), n = xs.length;
+      const same = new Set(xs.map(r => r.event_id)).size < n;
+      gm.disabled = n < 2 || same;
+      gm.textContent = same ? "Two ticks are from the same game: untick one" : n < 2 ? "Tick 2 or more Good value picks for a multi" : `Make a ${n}-leg multi`; };
+    app.querySelectorAll(".gvtick").forEach(c => c.onchange = () => { c.checked ? gvTicked.add(c.value) : gvTicked.delete(c.value); upd(); });
+    upd();
+    gm.onclick = () => { const xs = ids(); if (xs.length < 2) return;
+      // A multi of good value legs: stake no more than the smallest leg's own stake.
+      const st = Math.min(...xs.map(id => Number((data.today.find(r => String(r.rec_id) === id) || {}).suggested_stake) || 0));
+      gvTicked.clear(); placeSheet(xs[0], { legs: xs.slice(1), stake: capStake(Math.max(MIN_STAKE, st)) || undefined }); }; }
   const fm = $("#funmulti");
   if (fm) { const ticked = () => [...app.querySelectorAll(".funtick:checked")].map(c => c.value);
     app.querySelectorAll(".funtick").forEach(c => c.onchange = () => { const n = ticked().length; fm.disabled = n < 2; fm.textContent = n < 2 ? "Tick 2 or more to make a multi" : `Make a ${n}-leg multi`; });
     fm.onclick = () => { const ids = ticked(); if (ids.length >= 2) placeSheet(ids[0], { legs: ids.slice(1), stake: 3 }); }; }
   app.querySelectorAll("[data-vmulti]").forEach(b => { const ids = b.dataset.vmulti.split(",");
     b.onclick = () => placeSheet(ids[0], { book: b.dataset.book, legs: ids.slice(1), stake: Number(b.dataset.stake) }); });
+  app.querySelectorAll("[data-vmhide]").forEach(b => b.onclick = () => {
+    const h = hiddenVM(); h[b.dataset.vmhide] = b.dataset.until || null; localStorage.setItem(VMKEY, JSON.stringify(h)); render(); toast("Value multi hidden"); });
+  const vms = $("#vmshow"); if (vms) vms.onclick = () => { localStorage.removeItem(VMKEY); render(); };
   app.querySelectorAll("[data-bonusmulti]").forEach(b => { const ids = b.dataset.bonusmulti.split(",");
     b.onclick = () => placeSheet(ids[0], { bonus: true, book: b.dataset.book, legs: ids.slice(1) }); });
   const sbt = $("#seebets"); if (sbt) sbt.onclick = () => goTab("bets");
@@ -713,6 +746,7 @@ function staleNote(r) {
   if (!(age >= 2)) return "";
   return `<div class="stale">Price checked ${age < 24 ? Math.floor(age) + " hours ago" : esc(when(r.created_at))}. Check it's still ${odds(r.worth_it_at)} or better before you bet. Below that, skip it.</div>`;
 }
+const gvTicked = new Set();   // Good value cards ticked for a multi (until saved)
 function recCard(r, withButton) {
   const prices = recPrices(r);
   const [bb, bp] = prices[0] || [recBook(r), r.sportsbet_price];
@@ -726,7 +760,7 @@ function recCard(r, withButton) {
       <span class="badge ${r.ev >= 0 ? "up" : "down"}" style="margin-left:auto">${pct(r.ev)}</span></div>
     ${callOf(r, bb)}
     ${gv ? staleNote(r) : ""}
-    <div class="row pcfoot">${tipIn(r.start_time)}<span class="age">${r.created_at ? ageTxt(r.created_at) : ""}</span><span class="more-t">Details</span></div>
+    <div class="row pcfoot">${tipIn(r.start_time)}${gv && withButton && !logged ? `<label class="gvt"><input type="checkbox" class="gvtick" value="${r.rec_id}"${gvTicked.has(String(r.rec_id)) ? " checked" : ""}>Multi</label>` : ""}<span class="age">${r.created_at ? ageTxt(r.created_at) : ""}</span><span class="more-t">Details</span></div>
     <div class="more">
       <div class="books">${(prices.length ? prices : [[bb, bp]]).map(([b, p], i) =>
         `<span class="book${i === 0 && prices.length > 1 ? " best" : ""}"><i style="background:${bookCol(b)}"></i>${esc(bookName(b))} <b>${odds(p)}</b></span>`).join("")}</div>
@@ -1048,13 +1082,24 @@ function valueMultiCard() {
   const m = valueMulti();
   if (!m) return `<div class="muted" style="margin:6px 0 4px;font-size:13px">No value multi today: no 2 or 3 picks at one bookmaker are each at or above their fair price.</div>`;
   if (!(m.stake > 0)) return `<div class="muted" style="margin:6px 0 4px;font-size:13px">There's a value multi today, but your loss limit is nearly used up, so no stake.</div>`;
+  const vk = vmKey(m);
+  if (hiddenVM()[vk] !== undefined) return `<div class="muted" style="margin:6px 0 4px;font-size:13px">Value multi hidden. <button class="ghost small" id="vmshow">Show again</button></div>`;
   const b0 = data.betOf[m.legs[0].rec_id];
   if (b0 && m.legs.every(r => data.betOf[r.rec_id] === b0) && !data.soloOf[m.legs[0].rec_id]) return `<div class="card muted">Placed. Today's value multi is under My bets.</div>`;
   return `<div class="card"><div class="row"><div class="sel">Value multi: ${m.legs.length} legs at ${odds(m.p)}${cad("Updates after each price scan")}</div><span class="tag GOOD_VALUE">MULTI</span></div>
     ${m.legs.map((r, i) => `<div class="setrow"><div style="min-width:0"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}${data.soloOf[r.rec_id] ? " · you have this single" : ""}</div></div><b>${odds(m.prices[i])}</b></div>`).join("")}
     <div class="nums"><div><span>${esc(bookName(m.book))}</span> <b>${odds(m.p)}</b></div><div><span>Win chance</span> <b>${(m.prob * 100).toFixed(0)}%</b></div><div><span>Value</span> <b class="won">${pct(m.ev)}</b></div><div><span>Stake</span> <b>${money(m.stake)}</b></div></div>
     <div class="verdict bet"><b>BET ${money(m.stake)}</b> at ${esc(bookName(m.book))} if the combined price is still ${odds(m.p)} or better. Each leg pays at least its fair price, so together they pay more than the chance is worth. Wins about ${Math.round(m.prob * 100)} in 100, so expect plenty of losses.</div>
-    <div class="acts"><button class="primary" data-vmulti="${m.legs.map(r => r.rec_id).join(",")}" data-book="${esc(m.book)}" data-stake="${m.stake}">I placed this multi</button></div></div>`;
+    <div class="acts"><button class="primary" data-vmulti="${m.legs.map(r => r.rec_id).join(",")}" data-book="${esc(m.book)}" data-stake="${m.stake}">I placed this multi</button><button class="ghost" data-vmhide="${esc(vk)}" data-until="${esc(m.legs.map(r => r.start_time).sort()[0])}">Hide</button></div></div>`;
+}
+// Value multis he hid: kept on this phone, keyed by the legs, until the first game starts. A different multi still shows.
+const VMKEY = "hiddenVM";
+const vmKey = m => m.legs.map(r => String(r.rec_id)).sort().join(",");
+function hiddenVM() {
+  let h = {}; try { h = JSON.parse(localStorage.getItem(VMKEY) || "{}"); } catch (e) {}
+  const now = Date.now(), out = {};
+  for (const [k, t] of Object.entries(h)) if (!t || new Date(t).getTime() > now) out[k] = t;
+  return out;
 }
 // Fun pick of the day: the closest-to-fair bet priced 1.50 to 3.50 in the next 30 hours (same rule as the engine's alert).
 function funPick(placed) {
@@ -1094,6 +1139,7 @@ function renderTodayInner() {
   let h = healthBanner() + `<h2>Good value${cad("Updates after each price scan")}</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Only these get a bet. The ring is the win chance. The green or red % is what each $1 returns over time at that price. A likely winner is only a good bet when the price pays more than its chance is worth.</div>` + clvWarn() + (good.length ? good.map(r => recCard(r, true)).join("")
     : placedGood ? doneCard(placed)
     : `<div class="card empty">${RADAR}${"Nothing good enough right now. Your bookmakers are at or below the fair price on everything checked. No bet is the right call."}</div>`);
+  if (good.filter(r => !data.betOf[r.rec_id]).length >= 2) h += `<button class="primary" style="width:100%;margin-top:4px" id="gvmulti" disabled>Tick 2 or more Good value picks for a multi</button>`;
   h += valueMultiCard();
   if (good.length) h += multiBtn("mkmulti");
   const lower = renderAnalysis(placed);

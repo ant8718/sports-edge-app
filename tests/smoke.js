@@ -80,6 +80,31 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       const rp = (await p2.locator('body').innerText()).toLowerCase();
       if (!rp.includes('admin only') || rp.includes('settled picks')) fail(`${name} non-owner: record page not blocked`);
       await p2.close(); }
+    // Good value cards: tick two to make a multi; the value multi can be hidden.
+    { const p4 = await c.newPage(), e4 = [];
+      p4.on('pageerror', e => e4.push(e.message));
+      await p4.addInitScript(() => { globalThis.__GV2 = true; localStorage.setItem('introSeen', '1'); localStorage.removeItem('hiddenVM'); });
+      await p4.goto('http://app.test/'); await p4.waitForTimeout(1500);
+      const ticks = p4.locator("main .gvtick");
+      if ((await ticks.count()) < 2) fail(`${name} gv multi: tick boxes missing`);
+      else if (!(await p4.locator('#gvmulti').isDisabled())) fail(`${name} gv multi: button on before ticks`);
+      else { await ticks.nth(0).check(); await ticks.nth(1).check(); await p4.waitForTimeout(150);
+        if ((await p4.locator('#gvmulti').innerText()) !== 'Make a 2-leg multi') fail(`${name} gv multi: ${await p4.locator('#gvmulti').innerText()}`);
+        if (await p4.locator('main .card.pc.open').count()) fail(`${name} gv multi: tick opened the card`);
+        await p4.screenshot({ path: path.join(out, `${name}_GvTicks.png`) });
+        await p4.click('#gvmulti'); await p4.waitForTimeout(400);
+        const mi = await p4.locator('#multinfo').innerText();
+        if (!mi.includes('2 legs')) fail(`${name} gv multi sheet: ${mi}`);
+        if (await p4.inputValue('#ps') !== '1.05') fail(`${name} gv multi stake: ${await p4.inputValue('#ps')}`);
+        await p4.click('#pno'); await p4.waitForTimeout(200); }
+      const vh = p4.locator('[data-vmhide]');
+      if (await vh.count()) { await vh.first().click(); await p4.waitForTimeout(400);
+        if (await p4.locator('[data-vmulti]').count()) fail(`${name} value multi: still shown after Hide`);
+        if (!(await p4.locator('#vmshow').count())) fail(`${name} value multi: no Show again`);
+        else { await p4.click('#vmshow'); await p4.waitForTimeout(300); if (!(await p4.locator('[data-vmulti]').count())) fail(`${name} value multi: Show again failed`); } }
+      else console.log(`${name}: no value multi in stub, Hide not tested`);
+      if (e4.length) fail(`${name} gv page errors: ${e4.join(' | ')}`);
+      await p4.close(); }
     // Signed out: the sign-in screen, with no sign-up button and a working password reset.
     { const p3 = await c.newPage(), e3 = [];
       p3.on('pageerror', e => e3.push(e.message));
