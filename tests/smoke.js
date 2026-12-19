@@ -90,6 +90,10 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       const yt = await p.locator('main').innerText();
       for (const w of ['Desmond Bane Under 21.5 pts · 24 pts', 'Adelaide 36ers 98-91 Perth Wildcats']) if (!yt.includes(w)) fail(`${name} settled legs: "${w}" missing`);
       if ((await p.locator('details.setg').count()) < 1) fail(`${name} settled: no groups`);
+      if (!yt.includes('One leg failed: your bet return is due.')) fail(`${name} bet return: due line missing on B8`);
+      else { await p.locator('[data-betret="B8"]').click(); await p.waitForTimeout(300);
+        if (await p.inputValue('#bamt') !== '5.00' || !(await p.inputValue('#bnote')).includes('B8')) fail(`${name} bet return: bonus form not prefilled`);
+        await p.click('#bclose'); await p.waitForTimeout(200); }
       await p.locator('[data-settle="B8"]').click(); await p.waitForTimeout(300);
       const am = await p.locator('#sheet').innerText();
       if (!am.includes('Amend') || am.includes('Won\n') || await p.locator('#sheet [data-r="won"]').count()) fail(`${name} amend: won/lost offered on an auto-settled bet`);
@@ -185,7 +189,16 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (n < 1) fail(`${name} fun list: no picks`);
       if (n >= 2) { await p.locator('.funtick').nth(0).check(); await p.locator('.funtick').nth(1).check(); await p.waitForTimeout(100);
         if (await p.locator('#funmulti').isDisabled()) fail(`${name} fun list: multi button still off`); }
+      if (n >= 2) { const ft = await p.locator('details.funlist').innerText();
+        if (!ft.includes('Fun multi:')) console.log(`${name} fun list: no same-bookie fun multi in this stub (needs 2 picks from different games at one bookie)`);
+        else { await p.locator('[data-fmulti]').click(); await p.waitForTimeout(400);
+          if (!(await p.locator('#bretw').isVisible())) fail(`${name} fun multi: bet return tick not shown on a multi`);
+          await p.click('#pno'); await p.waitForTimeout(200); } }
       await p.screenshot({ path: path.join(out, `${name}_FunList.png`) }); }
+    // Good value card: the bookie link shows without opening Details.
+    { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
+      const gv = p.locator('.card.pc.hot').first();
+      if (await gv.count() && !(await gv.locator('a.openbk').first().isVisible())) fail(`${name} GV card: bookie link hidden on the closed card`); }
     // Build a multi: recommended picks listed to tick, Next opens the log sheet as a multi.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
       if (!(await p.locator('#mkmulti').count())) fail(`${name} build multi: no button`);

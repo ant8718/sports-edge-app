@@ -25,6 +25,7 @@ const D = {
  v_scoreboard_comp:[{competition:"NBA",tier:"PICK",settled:12,win_rate:0.5,flat_pl:-1.1,avg_clv:0.002},{competition:"NBL",tier:"PICK",settled:8,win_rate:0.62,flat_pl:0.3,avg_clv:0.006}],
  v_bet_comp:[{bet_id:"BET-20261216-03",competition:"NBA"},{bet_id:"BET-20261216-02",competition:"NBL"}],
  bet_legs:[], v_shadow:[{competition:"NBL",probability:0.7,p_model:0.65,result:"won",start_time:new Date(now-20*H).toISOString()}],
+ bet_return_events:[{bet_id:"B8",kind:"covered"}],
  v_news_flags:[{rec_id:51,leg_id:null,level:"team",note:"Bryce Cotton (Perth Wildcats) ruled out after our price. Hamstring.",reported_at:new Date(now-H).toISOString()}],
  v_bet_legs:[{bet_id:"B8",leg_id:91,market:"h2h",selection:"Adelaide 36ers",line:null,price:1.5,result:"won",actual:"Adelaide 36ers 98-91 Perth Wildcats",start_time:new Date(now-9*24*H).toISOString()},{bet_id:"B8",leg_id:92,market:"player_points",selection:"Desmond Bane Under",line:21.5,price:1.9,result:"lost",actual:"24 pts",start_time:new Date(now-9*24*H).toISOString()}],
  v_open_legs:[{bet_id:"BET-PBX",leg_id:1,market:"h2h",selection:"Detroit Pistons",line:null,price:1.53,event_id:"e1",home_team:"Detroit Pistons",away_team:"Phoenix Suns",start_time:new Date(now-2*H).toISOString(),competition:"NBA",competition_id:"basketball_nba",espn_id:"401",home_score:null,away_score:null},

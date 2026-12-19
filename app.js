@@ -163,7 +163,11 @@ const bookCol = b => BOOK_COL[b] || "#8fa1bd";
 // Each bookie's own site. On iPhone this opens their app if it's installed. We never sign in for him.
 const BOOK_URL = { sportsbet: "https://www.sportsbet.com.au/", pointsbetau: "https://pointsbet.com.au/", ladbrokes_au: "https://www.ladbrokes.com.au/",
   neds: "https://www.neds.com.au/", tab: "https://www.tab.com.au/", unibet: "https://www.unibet.com.au/", betr_au: "https://www.betr.com.au/", playup: "https://www.playup.com.au/" };
-const bookLink = (b, txt) => BOOK_URL[b] ? `<a class="openbk" href="${BOOK_URL[b]}" target="_blank" rel="noopener">${esc(txt || "Open " + bookName(b))} ↗</a>` : "";
+// From the home-screen app, iPhone opens links in a sheet on top of the app; x-safari-https opens Safari itself (iOS 17+),
+// so he can switch between the app and the bookie. Falls back to a new tab elsewhere.
+const IOS_APP = navigator.standalone === true;
+const bookHref = b => IOS_APP ? BOOK_URL[b].replace(/^https:/, "x-safari-https:") : BOOK_URL[b];
+const bookLink = (b, txt) => BOOK_URL[b] ? `<a class="openbk" href="${bookHref(b)}" target="_blank" rel="noopener">${esc(txt || "Open " + bookName(b))} ↗</a>` : "";
 // Win chance ring.
 const ring = p => { if (p == null || isNaN(p)) return ""; const r = 19, c = 2 * Math.PI * r, col = p >= 0.6 ? "var(--good)" : p >= 0.4 ? "var(--lean)" : "var(--pick)";
   return `<div class="ring" title="Win chance"><svg width="46" height="46" viewBox="0 0 46 46"><circle cx="23" cy="23" r="${r}" stroke="#22304a" stroke-width="5" fill="none"/>
@@ -435,6 +439,7 @@ async function load() {
     Promise.resolve(sb.from("v_alerts").select("*")).then(r => r.error ? { data: [] } : r),
     Promise.resolve(sb.from("v_bet_legs").select("*").order("start_time")).then(r => r.error ? { data: [] } : r),
     Promise.resolve(sb.from("v_news_flags").select("*")).then(r => r.error ? { data: [] } : r),
+    Promise.resolve(sb.from("bet_return_events").select("*")).then(r => r.error ? { data: [] } : r),
   ]);
   const err = q.find(r => r.error);
   // A failed refresh keeps what's on screen; only a first load with nothing to show says so (with a retry).
@@ -444,7 +449,7 @@ async function load() {
     const rt = $("#retry"); if (rt) rt.onclick = () => load();
     return;
   }
-  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal, learner, coverage, evening, alerts, betLegs, news] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal, learner, coverage, evening, alerts, betLegs, news, betRet] = q.map(r => r.data);
   const acctOf = {}, bonusOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; bonusOf[a.bet_id] = !!a.bonus; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
@@ -494,7 +499,8 @@ async function load() {
   const rank = { out: 3, team: 2, doubt: 1 };
   (news || []).forEach(f => { const m = f.rec_id != null ? newsRec : newsLeg, k = f.rec_id != null ? f.rec_id : f.leg_id;
     if (!m[k] || rank[f.level] > rank[m[k].level]) m[k] = f; });
-  full = { newsRec, newsLeg, legsOf, alerts: alerts || [], evening: evening || [], coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [], soloOf };
+  const betReturn = {}; (betRet || []).forEach(e => { (betReturn[e.bet_id] = betReturn[e.bet_id] || {})[e.kind] = true; });
+  full = { betReturn, newsRec, newsLeg, legsOf, alerts: alerts || [], evening: evening || [], coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [], soloOf };
   const firstRun = !localStorage.getItem("introSeen");
   if (!firstRun) celebrate(results);   // no confetti over the intro
   refreshLive();
@@ -645,6 +651,8 @@ function render() {
   app.querySelectorAll("[data-bonus]").forEach(b => b.onclick = () => placeSheet(b.dataset.bonus, { bonus: true, book: b.dataset.book }));
   app.querySelectorAll("details.setg").forEach(d => d.ontoggle = () => { setOpen[d.dataset.gk] = d.open; });
   app.querySelectorAll("[data-settle]").forEach(b => b.onclick = () => settleSheet(b.dataset.settle));
+  app.querySelectorAll("[data-betret]").forEach(b => b.onclick = () => { const x = data.results.find(r => r.bet_id === b.dataset.betret);
+    if (x) bonusSheet(true, data.acctOf[x.bet_id] || "sportsbet", { amount: Number(x.stake), note: "Bet return " + x.bet_id, betId: x.bet_id }); });
   const pbBtn = $("#placepb"); if (pbBtn) pbBtn.onclick = () => placeSheet("pb");
   app.querySelectorAll("[data-fun]").forEach(b => b.onclick = () => placeSheet(b.dataset.fun, { stake: 3 }));
   app.querySelectorAll("[data-bonuspb]").forEach(b => b.onclick = () => placeSheet("pb", { bonus: true }));
@@ -671,7 +679,7 @@ function render() {
   if (fm) { const ticked = () => [...app.querySelectorAll(".funtick:checked")].map(c => c.value);
     app.querySelectorAll(".funtick").forEach(c => c.onchange = () => { const n = ticked().length; fm.disabled = n < 2; fm.textContent = n < 2 ? "Tick 2 or more to make a multi" : `Make a ${n}-leg multi`; });
     fm.onclick = () => { const ids = ticked(); if (ids.length >= 2) placeSheet(ids[0], { legs: ids.slice(1), stake: 3 }); }; }
-  app.querySelectorAll("[data-vmulti]").forEach(b => { const ids = b.dataset.vmulti.split(",");
+  app.querySelectorAll("[data-vmulti],[data-fmulti]").forEach(b => { const ids = (b.dataset.vmulti || b.dataset.fmulti).split(",");
     b.onclick = () => placeSheet(ids[0], { book: b.dataset.book, legs: ids.slice(1), stake: Number(b.dataset.stake) }); });
   app.querySelectorAll("[data-vmhide]").forEach(b => b.onclick = () => {
     const h = hiddenVM(); h[b.dataset.vmhide] = b.dataset.until || null; localStorage.setItem(VMKEY, JSON.stringify(h)); render(); toast("Value multi hidden"); });
@@ -803,6 +811,7 @@ function recCard(r, withButton) {
       <span class="badge ${r.ev >= 0 ? "up" : "down"}" style="margin-left:auto">${pct(r.ev)}</span></div>
     ${(full.newsRec || {})[r.rec_id] ? newsCall(full.newsRec[r.rec_id], r) : callOf(r, bb)}
     ${gv ? staleNote(r) : ""}
+    ${gv && withButton && !logged && BOOK_URL[bb] ? `<div class="bkrow">${bookLink(bb)}</div>` : ""}
     <div class="row pcfoot">${tipIn(r.start_time)}${gv && withButton && !logged ? `<label class="gvt"><input type="checkbox" class="gvtick" value="${r.rec_id}"${gvTicked.has(String(r.rec_id)) ? " checked" : ""}>Multi</label>` : ""}<span class="age">${r.created_at ? ageTxt(r.created_at) : ""}</span><span class="more-t">Details</span></div>
     <div class="more">
       <div class="books">${(prices.length ? prices : [[bb, bp]]).map(([b, p], i) =>
@@ -812,7 +821,7 @@ function recCard(r, withButton) {
       ${gv ? stakeAdvice(r) : ""}
       ${r.tier !== "WATCH" ? whyThis(r) : ""}
       ${r.tier === "WATCH" ? `<div class="muted" style="margin-top:8px">${esc(bookName(recBook(r)))} looks far above every other bookmaker. Usually a data error: check the price in its app first.</div>` : ""}
-      ${withButton && !logged ? `<div class="acts"><button class="${gv ? "primary" : "ghost"}" data-place="${r.rec_id}">I placed this bet</button><button class="ghost" data-dismiss="${r.rec_id}">Hide</button></div>${gv ? `<div class="bkrow">${bookLink(bb)}</div>` : ""}` : ""}
+      ${withButton && !logged ? `<div class="acts"><button class="${gv ? "primary" : "ghost"}" data-place="${r.rec_id}">I placed this bet</button><button class="ghost" data-dismiss="${r.rec_id}">Hide</button></div>` : ""}
     </div>
     ${withButton && logged ? `<div class="muted" style="margin-top:8px">You've logged this one.</div>` : ""}</div>`;
 }
@@ -1103,9 +1112,10 @@ function renderChallenge(placed) {
 }
 // Value multi of the day: 2-3 legs from different games at one bookmaker, every leg at or above its fair price,
 // together worth at least +3% with a 15%+ win chance. Legs he has already bet as singles can be reused.
+// A 3-leg multi at Sportsbet comes first when one qualifies, because Sportsbet's bet-return offers need 3+ legs.
 function valueMulti() {
   const now = Date.now(), until = now + 36 * 36e5;
-  let best = null;
+  let best = null, best3 = null;
   for (const a of data.accts || []) {
     const book = a.account;
     const legs = data.today.filter(r => r.tier !== "WATCH" && r.probability > 0 && !hiddenSports().includes(r.competition)
@@ -1116,13 +1126,16 @@ function valueMulti() {
       if (new Set(ls.map(x => x.r.event_id)).size < ls.length) return;
       const p = ls.reduce((m, x) => m * x.p, 1), prob = ls.reduce((m, x) => m * x.r.probability, 1), ev = prob * p - 1;
       if (ev < 0.03 || prob < 0.15) return;
-      if (!best || ev > best.ev || (ev === best.ev && prob > best.prob)) best = { legs: ls.map(x => x.r), prices: ls.map(x => x.p), book, p, prob, ev };
+      const m = { legs: ls.map(x => x.r), prices: ls.map(x => x.p), book, p, prob, ev };
+      if (!best || ev > best.ev || (ev === best.ev && prob > best.prob)) best = m;
+      if (book === "sportsbet" && ls.length === 3 && (!best3 || ev > best3.ev)) best3 = m;
     };
     for (let i = 0; i < legs.length; i++) for (let j = i + 1; j < legs.length; j++) {
       tryM([legs[i], legs[j]]);
       for (let k = j + 1; k < legs.length; k++) tryM([legs[i], legs[j], legs[k]]);
     }
   }
+  if (best3) best = best3;
   if (best) {
     const bal = data.bank ? Number(data.bank.balance) : 0;
     const [mult] = STYLES[P.stake_style] || STYLES.standard;
@@ -1141,7 +1154,7 @@ function valueMultiCard() {
   return `<div class="card"><div class="row"><div class="sel">Value multi: ${m.legs.length} legs at ${odds(m.p)}${cad("Updates after each price scan")}</div><span class="tag GOOD_VALUE">MULTI</span></div>
     ${m.legs.map((r, i) => `<div class="setrow"><div style="min-width:0"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}${data.soloOf[r.rec_id] ? " · you have this single" : ""}</div></div><b>${odds(m.prices[i])}</b></div>`).join("")}
     <div class="nums"><div><span>${esc(bookName(m.book))}</span> <b>${odds(m.p)}</b></div><div><span>Win chance</span> <b>${(m.prob * 100).toFixed(0)}%</b></div><div><span>Value</span> <b class="won">${pct(m.ev)}</b></div><div><span>Stake</span> <b>${money(m.stake)}</b></div></div>
-    <div class="verdict bet"><b>BET ${money(m.stake)}</b> at ${esc(bookName(m.book))} if the combined price is still ${odds(m.p)} or better. Each leg pays at least its fair price, so together they pay more than the chance is worth. Wins about ${Math.round(m.prob * 100)} in 100, so expect plenty of losses.</div>
+    <div class="verdict bet"><b>BET ${money(m.stake)}</b> at ${esc(bookName(m.book))} if the combined price is still ${odds(m.p)} or better. Each leg pays at least its fair price, so together they pay more than the chance is worth. Wins about ${Math.round(m.prob * 100)} in 100, so expect plenty of losses.${m.legs.length === 3 && m.book === "sportsbet" ? " Three legs, so it counts for Sportsbet bet-return offers if you have one." : ""}</div>
     <div class="acts"><button class="primary" data-vmulti="${m.legs.map(r => r.rec_id).join(",")}" data-book="${esc(m.book)}" data-stake="${m.stake}">I placed this multi</button><button class="ghost" data-vmhide="${esc(vk)}" data-until="${esc(m.legs.map(r => r.start_time).sort()[0])}">Hide</button></div><div class="bkrow">${bookLink(m.book)}</div></div>`;
 }
 // Value multis he hid: kept on this phone, keyed by the legs, until the first game starts. A different multi still shows.
@@ -1154,6 +1167,26 @@ function hiddenVM() {
   return out;
 }
 // Fun pick of the day: the closest-to-fair bet priced 1.50 to 3.50 in the next 30 hours (same rule as the engine's alert).
+// Fun multi: unused fun picks at one bookmaker he has, different games, up to 3 legs.
+// Prefers 3 legs at Sportsbet (its bet-return offers need 3+ legs), then the most legs, then the best value.
+function funMulti(fl) {
+  let best = null;
+  for (const a of data.accts || []) {
+    const book = a.account;
+    const xs = fl.filter(r => !data.betOf[r.rec_id]).map(r => ({ r, p: Number(priceAt(r, book)) })).filter(x => x.p >= 1.3)
+      .sort((x, y) => y.r.probability * y.p - x.r.probability * x.p);
+    const legs = [], games = new Set();
+    for (const x of xs) { if (legs.length >= 3) break; if (games.has(x.r.event_id)) continue; games.add(x.r.event_id); legs.push(x); }
+    if (legs.length < 2) continue;
+    const p = legs.reduce((m, x) => m * x.p, 1), prob = legs.reduce((m, x) => m * x.r.probability, 1);
+    const m = { legs: legs.map(x => x.r), prices: legs.map(x => x.p), book, p, prob, ev: prob * p - 1 };
+    const score = x => [x.legs.length === 3 && x.book === "sportsbet" ? 1 : 0, x.legs.length, x.ev];
+    const [a1, b1] = [score(m), best ? score(best) : null];
+    if (!best || a1[0] > b1[0] || (a1[0] === b1[0] && (a1[1] > b1[1] || (a1[1] === b1[1] && a1[2] > b1[2])))) best = m;
+  }
+  if (best) best.stake = capStake(3);
+  return best;
+}
 function funPick(placed) {
   const until = Date.now() + 30 * 36e5;
   const xs = data.today.filter(r => (r.tier === "LEAN" || r.tier === "PICK") && new Date(r.start_time).getTime() < until
@@ -1206,6 +1239,12 @@ function renderTodayInner() {
     const nPlaced = fl.filter(used).length;
     fun += `<details class="funlist card pb"${funListOpen ? " open" : ""}><summary><div class="row" style="width:100%"><div class="sel">Fun picks: ${fl.length} today${cad("Once a day")}${nPlaced ? ` · ${nPlaced} placed` : ""}</div><span class="tag POWERBALL">FUN</span></div>
       <div class="game" style="margin-top:2px">The closest-to-fair bets at 1.50 to 3.50, picked once each morning. $3 or less each.</div></summary>
+      ${(() => { const fm = funMulti(fl); if (!fm || !(fm.stake > 0)) return "";
+        return `<div class="card" style="margin:8px 0;background:var(--bg2,rgba(255,255,255,.03))"><div class="sel">Fun multi: ${fm.legs.length} legs at ${esc(bookName(fm.book))}, about ${odds(fm.p)}</div>
+          ${fm.legs.map((r, i) => `<div class="leg"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}<div class="game">${esc(r.competition)} · ${esc(when(r.start_time))}</div></div><b>${odds(fm.prices[i])}</b></div>`).join("")}
+          <div class="game" style="margin-top:6px">Wins about ${Math.round(fm.prob * 100)} in 100 · ${fm.ev >= 0 ? "about break-even" : `loses about ${Math.round(-fm.ev * 100)}c per $1`}. All legs at one bookie, so it's one bet.${fm.legs.length === 3 && fm.book === "sportsbet" ? " Three legs, so it counts for Sportsbet bet-return offers." : ""}</div>
+          <button class="ghost" style="width:100%;margin-top:10px" data-fmulti="${fm.legs.map(r => r.rec_id).join(",")}" data-book="${esc(fm.book)}" data-stake="${fm.stake}">I placed this fun multi (${money(fm.stake)})</button>
+          <div class="bkrow">${bookLink(fm.book)}</div></div>`; })()}
       ${fl.map(r => { const [fb, fpr] = recPrices(r)[0] || [recBook(r), r.sportsbet_price]; const done = used(r), inMulti = done && !data.soloOf[r.rec_id];
         return `<div class="setrow" data-rec="${r.rec_id}"><label style="display:flex;gap:10px;align-items:center;margin:0;min-width:0;flex:1">${done ? "" : `<input type="checkbox" class="funtick" value="${r.rec_id}" style="width:auto;margin:0">`}<div style="min-width:0">
           <div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div>
@@ -1282,7 +1321,19 @@ function setKey(t, by = setBy()) {
   const today = sydToday(), yest = new Date(Date.parse(today + "T12:00:00Z") - 864e5).toISOString().slice(0, 10);
   return [ymd, ymd === today ? "Today" : ymd === yest ? "Yesterday" : d.toLocaleDateString("en-AU", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" })];
 }
-const setRow = b => `<tr data-bet="${esc(b.bet_id)}"><td>${esc(betTitle(b))}${legLines(b.bet_id)}<div class="game">${esc(day(b.settled_at))} <button class="ghost small amend" data-settle="${esc(b.bet_id)}">Amend</button></div></td><td>${odds(b.price)}</td><td>${money(b.stake)}${data.bonusOf[b.bet_id] ? '<div class="game">bonus</div>' : ""}</td><td class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}<div class="game">${RES[b.result] || b.result}</div></td></tr>`;
+// Bet return: a covered multi that lost on exactly one leg (or a typed-in one with no legs to check) earns a bonus bet.
+function betReturnDue(b) {
+  const br = (full.betReturn || {})[b.bet_id];
+  if (!br || !br.covered || b.result !== "lost") return null;
+  const ls = (full.legsOf || {})[b.bet_id] || [];
+  const lost = ls.filter(l => l.result === "lost").length;
+  if (ls.length && lost !== 1) return null;
+  return { claimed: !!br.claimed, sure: ls.length > 0 };
+}
+const betRetLine = b => { const d = betReturnDue(b); if (!d) return "";
+  return d.claimed ? `<div class="game">Bet return: bonus bet added</div>`
+    : `<div class="game" style="color:var(--lean)">${d.sure ? "One leg failed: your bet return is due." : "Bet return ticked: if just one leg failed, add the bonus bet."} <button class="ghost small" data-betret="${esc(b.bet_id)}">Add bonus bet</button></div>`; };
+const setRow = b => `<tr data-bet="${esc(b.bet_id)}"><td>${esc(betTitle(b))}${legLines(b.bet_id)}${betRetLine(b)}<div class="game">${esc(day(b.settled_at))} <button class="ghost small amend" data-settle="${esc(b.bet_id)}">Amend</button></div></td><td>${odds(b.price)}</td><td>${money(b.stake)}${data.bonusOf[b.bet_id] ? '<div class="game">bonus</div>' : ""}</td><td class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}<div class="game">${RES[b.result] || b.result}</div></td></tr>`;
 function settledHtml() {
   let h = `<h2>Settled</h2>`;
   const list = data.results.filter(r => inPeriod(r.settled_at));
@@ -1817,10 +1868,14 @@ function placeSheet(id, opt = {}) {
     <label>Paid with</label><div style="display:flex;gap:6px"><button class="${opt.bonus ? "ghost" : "primary"} small" style="width:auto;margin:0" id="paycash">Cash</button><button class="${opt.bonus ? "primary" : "ghost"} small" style="width:auto;margin:0" id="paybonus">Bonus bet</button></div>
     <input type="checkbox" id="pbonus" hidden${opt.bonus ? " checked" : ""}>
     <div id="pbwrap"></div>
+    <label id="bretw" style="display:none;gap:10px;align-items:center;margin-top:12px"><input type="checkbox" id="bret" style="width:auto;margin:0"><span>Bet return ticked<span class="muted" style="display:block;font-size:13px">The bookie's offer (Sportsbet has one) that gives a bonus bet back if just one leg fails.</span></span></label>
     <button class="primary" id="pgo">Save bet</button><button class="ghost" style="width:100%;margin-top:8px" id="pno">Cancel</button><div class="err" id="perr"></div>`);
   $("#pno").onclick = closeSheet;
-  // Multi: tick other picks as legs; the price fills in as the product at the chosen account.
   let multi = false;
+  // Bet return only applies to multis.
+  const showRet = () => { const m = id === "pb" || multi || (!id && $("#pt") && $("#pt").value !== "single"); $("#bretw").style.display = m ? "flex" : "none"; if (!m) $("#bret").checked = false; };
+  if ($("#pt")) $("#pt").addEventListener("change", showRet);
+  // Multi: tick other picks as legs; the price fills in as the product at the chosen account.
   const book = () => ($("#pa") ? $("#pa").value : acct);
   const extraLegs = () => [...document.querySelectorAll("#legbox input:checked")].map(c => findRec(c.value));
   const refill = () => {
@@ -1865,7 +1920,7 @@ function placeSheet(id, opt = {}) {
       const hint = $("#leghint"); if (hint) hint.textContent = t ? (shown ? "" : `Nothing found for "${t}".`) : (shown ? "Recommended picks are listed. Search to add anything else." : "No other recommended picks right now. Search to add any line."); };
     $("#legq").oninput = legFilter; legFilter();
     const setType = m => { multi = m; $("#tsingle").className = (m ? "ghost" : "primary") + " small"; $("#tmulti").className = (m ? "primary" : "ghost") + " small";
-      $("#legwrap").style.display = m ? "block" : "none"; refill(); };
+      $("#legwrap").style.display = m ? "block" : "none"; refill(); showRet(); };
     $("#tsingle").onclick = () => setType(false); $("#tmulti").onclick = () => setType(true);
     if (opt.legs && opt.legs.length) {
       opt.legs.forEach(id => { const c = document.querySelector(`#legbox input[value="${id}"]`); if (c) c.checked = true; });
@@ -1873,6 +1928,7 @@ function placeSheet(id, opt = {}) {
     }
   }
   if ($("#pa") && r) $("#pa").onchange = refill;
+  showRet();
   const sugg = parseFloat(stake) || 0;
   const nudge = () => {
     const v = parseFloat($("#ps").value) || 0;
@@ -1917,6 +1973,7 @@ function placeSheet(id, opt = {}) {
     const { data: bid, error } = await sb.rpc("log_bet", args);
     if (error) { $("#pgo").disabled = false; return ($("#perr").textContent = error.message); }
     if (usedId) await sb.rpc("close_bonus", { p_bonus_id: Number(usedId), p_kind: "used", p_bet_id: bid });
+    if ($("#bret").checked) await sb.from("bet_return_events").insert({ bet_id: bid, kind: "covered" });
     if (opt.challenge) await sb.rpc("add_challenge_bet", { p_bet_id: bid, p_run: opt.challenge.run, p_step: opt.challenge.step });
     await savedGo(bid, (args.p_rec_ids || []).map(findRec), args.p_bet_type);
   };
@@ -2060,7 +2117,7 @@ function settingsSheet() {
 }
 
 // Bonus bets he holds: add (bookmaker, amount, expiry, note) and remove. Using one on a bet ticks it off automatically.
-function bonusSheet(addOpen, acct) {
+function bonusSheet(addOpen, acct, pre) {
   const held = (full.bonusHeld || []).filter(c => !acct || c.account === acct);
   const accts = full.accts || [];
   openSheet(`<div class="row"><div class="sel">${acct ? esc(bookName(acct)) + " bonus bets" : "Your bonus bets"}</div><button class="ghost small" style="width:auto;margin:0" id="bclose">Done</button></div>
@@ -2071,10 +2128,10 @@ function bonusSheet(addOpen, acct) {
     <div id="badd"${addOpen || !held.length ? "" : " hidden"}>
       <div class="sh">Add a bonus bet</div>
       <label>Bookmaker</label><select id="bacct">${accts.map(a => `<option value="${a.account}"${a.account === acct ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>
-      <label>Amount ($)</label><input id="bamt" inputmode="decimal" placeholder="e.g. 25">
+      <label>Amount ($)</label><input id="bamt" inputmode="decimal" placeholder="e.g. 25" value="${pre ? esc(pre.amount.toFixed(2)) : ""}">${pre ? `<div class="muted" style="margin-top:4px;font-size:13px">Filled in with your stake. Check the amount the bookie actually gave you (offers often cap it).</div>` : ""}
       <div class="muted" style="margin-top:4px;font-size:13px">Split into smaller bonus bets? Add each one on its own. For example, $100 given as 4 x $25 is four bonus bets of $25, so each can be used on a different bet.</div>
       <label>Expires on (check the bookie's app)</label><input id="bexp" type="date" min="${sydToday()}">
-      <label>Note (optional)</label><input id="bnote" placeholder="e.g. bet return on a multi">
+      <label>Note (optional)</label><input id="bnote" placeholder="e.g. bet return on a multi" value="${pre ? esc(pre.note) : ""}">
       <button class="primary" id="bgo">Add bonus bet</button></div>
     ${addOpen || !held.length ? "" : `<button class="ghost" style="width:100%;margin-top:12px" id="bshow">Add a bonus bet</button>`}
     <div class="err" id="berr"></div>`);
@@ -2086,6 +2143,7 @@ function bonusSheet(addOpen, acct) {
     $("#bgo").disabled = true;
     const { error } = await sb.rpc("add_bonus", { p_account: $("#bacct").value, p_amount: amt, p_expires: $("#bexp").value || null, p_note: $("#bnote").value.trim() || null });
     if (error) { $("#bgo").disabled = false; return ($("#berr").textContent = error.message); }
+    if (pre && pre.betId) await sb.from("bet_return_events").insert({ bet_id: pre.betId, kind: "claimed" });
     await load(); toast("Bonus bet added"); bonusSheet(false, acct);
   };
   document.querySelectorAll("#sheet [data-brm]").forEach(b => b.onclick = async () => {
