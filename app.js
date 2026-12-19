@@ -359,7 +359,11 @@ function goAlert(a) {
     return scrollTo(k === "powerball" ? () => { const b = $("#placepb"); return b && b.closest(".card"); }
       : () => app.querySelector("details.funlist"));
   }
-  if (k === "settled") { goTab("results"); return scrollTo(`tr[data-settle="${String(a.ref).replace(/"/g, "")}"]`, true); }
+  if (k === "settled") {   // open the drop-down that holds the bet, then go to it
+    const b = data.results.find(x => x.bet_id === a.ref);
+    if (b) setOpen[setBy + setKey(b.settled_at)[0]] = true;
+    goTab("results"); return scrollTo(`tr[data-bet="${String(a.ref).replace(/"/g, "")}"]`, true);
+  }
   if (k === "health" && isAdmin) return goTab("record");
   goTab("today");
 }
@@ -1251,7 +1255,7 @@ function setKey(t) {
   const today = sydToday(), yest = new Date(Date.parse(today + "T12:00:00Z") - 864e5).toISOString().slice(0, 10);
   return [ymd, ymd === today ? "Today" : ymd === yest ? "Yesterday" : d.toLocaleDateString("en-AU", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" })];
 }
-const setRow = b => `<tr><td>${esc(betTitle(b))}${legLines(b.bet_id)}<div class="game">${esc(day(b.settled_at))} <button class="ghost small amend" data-settle="${esc(b.bet_id)}">Amend</button></div></td><td>${odds(b.price)}</td><td>${money(b.stake)}${data.bonusOf[b.bet_id] ? '<div class="game">bonus</div>' : ""}</td><td class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}<div class="game">${RES[b.result] || b.result}</div></td></tr>`;
+const setRow = b => `<tr data-bet="${esc(b.bet_id)}"><td>${esc(betTitle(b))}${legLines(b.bet_id)}<div class="game">${esc(day(b.settled_at))} <button class="ghost small amend" data-settle="${esc(b.bet_id)}">Amend</button></div></td><td>${odds(b.price)}</td><td>${money(b.stake)}${data.bonusOf[b.bet_id] ? '<div class="game">bonus</div>' : ""}</td><td class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}<div class="game">${RES[b.result] || b.result}</div></td></tr>`;
 function settledHtml() {
   let h = `<h2>Settled</h2>`;
   if (!data.results.length) return h + `<div class="card empty">Nothing settled yet.</div>`;

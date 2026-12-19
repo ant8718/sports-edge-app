@@ -127,6 +127,9 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (!(await p5.locator('#sheet .alfocus').count())) fail(`${name} alert tap: gone pick didn't open the bell on it`);
       else if (!(await p5.locator('#sheet .alfocus').innerText()).toLowerCase().includes('gone')) fail(`${name} alert tap: no reason shown`);
       await p5.screenshot({ path: path.join(out, `${name}_AlertGone.png`) });
+      await p5.goto('http://app.test/?r=2#alert=settled%3AB8'); await p5.waitForTimeout(1800);
+      if (!(await p5.locator('tr[data-bet="B8"]').isVisible())) fail(`${name} settled alert: bet not shown`);
+      await p5.screenshot({ path: path.join(out, `${name}_AlertSettled.png`) });
       if (e5.length) fail(`${name} alert tap errors: ${e5.join(' | ')}`);
       await p5.close(); }
     // Signed out: the sign-in screen, with no sign-up button and a working password reset.
