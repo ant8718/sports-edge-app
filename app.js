@@ -2098,6 +2098,9 @@ function introSheet(i) {
 
 function aboutSheet() {
   openSheet(`<div class="sel">How Sports Edge works</div>
+    <div class="mission"><b>What Sports Edge is for</b>
+    <p>Sports Edge finds bets where the bookmaker's price pays more than the real chance is worth. It compares your bookies with the sharpest prices in the market and with our own models. It tells you when to bet, how much, and when to skip. It tracks every pick, win or lose, and a learning system checks the results every day so the app keeps getting sharper.</p>
+    <p>Most days the right call is no bet. Bet only what you can afford to lose.</p></div>
     <div class="muted" style="line-height:1.55;margin-top:8px">
     <p><b>The goal:</b> grow your balance slowly by only betting when your bookie pays more than a bet is really worth.</p>
     <p><b>Fair price:</b> several times a day the engine compares your bookies' prices with sharp bookmakers like Pinnacle and Betfair, removes their margin, and works out each bet's real chance of winning.</p>
@@ -2110,6 +2113,7 @@ function aboutSheet() {
       <li><b>CHECK FIRST</b>: one bookie is far above all the others. Usually a data error.</li></ul>
     <p><b>Likely to win isn't the same as a good bet.</b> The ring shows how often a pick wins. The green or red % shows what each $1 returns over time at that price. Only the second one decides whether to bet.</p>
     <p><b>Our analysis:</b> what our own models think, under Research. Shown so you can follow them, with no stake until a model beats the market over 50+ results.</p>
+    <p><b>The learning system:</b> every morning, after the night's games are settled, it checks how our win chances compared with what actually happened, for each market and each of our models. It tests any adjustment on recent results it didn't learn from. A change only counts as proven when it clearly beats leaving things as they are, and it moves in small steps. Until then, it watches and doesn't touch your prices.</p>
     <p><b>Power Ball:</b> one fun 5 to 6 leg multi a day for a small stake. It loses on average and wins about 1 in 25.</p>
     <p><b>Player points:</b> an NBA model built from minutes played and scoring rates, checked at 10 AM after the injury news.</p>
     <p><b>Scoreboard:</b> every pick is settled, bet or not, so you can see whether the model actually beats the bookies over time.</p>

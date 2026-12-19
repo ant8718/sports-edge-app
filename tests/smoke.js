@@ -75,6 +75,9 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (await p2.locator('nav >> text=Admin').isVisible()) fail(`${name} non-owner: Admin tab shown`);
       if (!(await p2.locator('nav >> text=Results').isVisible())) fail(`${name} non-owner: nav missing`);
       await p2.click('#about'); await p2.waitForTimeout(300);
+      { const ab = (await p2.locator('#sheet').innerText()).toLowerCase();
+        for (const w of ['what sports edge is for', 'most days the right call is no bet', 'the learning system']) if (!ab.includes(w)) fail(`${name} about: "${w}" missing`);
+        await p2.locator('#sheet').screenshot({ path: path.join(out, `${name}_About.png`) }); }
       if ((await p2.locator('#sheet').innerText()).toLowerCase().includes('track record')) fail(`${name} non-owner: track record link shown`);
       await p2.goto('http://app.test/record.html'); await p2.waitForTimeout(1200);
       const rp = (await p2.locator('body').innerText()).toLowerCase();
