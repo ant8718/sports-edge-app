@@ -634,6 +634,8 @@ function render() {
       document.addEventListener("pointermove", mm); document.addEventListener("pointerup", mu); });
   });
   app.querySelectorAll("[data-bonus]").forEach(b => b.onclick = () => placeSheet(b.dataset.bonus, { bonus: true, book: b.dataset.book }));
+  app.querySelectorAll("[data-setby]").forEach(b => b.onclick = () => { setBy = b.dataset.setby; render(); });
+  app.querySelectorAll("details.setg").forEach(d => d.ontoggle = () => { setOpen[d.dataset.gk] = d.open; });
   app.querySelectorAll("[data-settle]").forEach(b => b.onclick = () => settleSheet(b.dataset.settle));
   const pbBtn = $("#placepb"); if (pbBtn) pbBtn.onclick = () => placeSheet("pb");
   app.querySelectorAll("[data-fun]").forEach(b => b.onclick = () => placeSheet(b.dataset.fun, { stake: 3 }));
@@ -1233,15 +1235,40 @@ const LEGMARK = { won: '<b class="won">✓</b>', lost: '<b class="lost">✗</b>'
 function legLines(id) {
   const ls = (full.legsOf || {})[id] || [];
   if (!ls.length) return "";
-  return `<div class="leglist">${ls.map(l => `<div>${LEGMARK[l.result] || '<b class="void">·</b>'} ${esc(l.selection)}${esc(lineTxt(l))}${l.actual ? `<span> · ${esc(l.actual)}</span>` : l.result ? "" : "<span> · checking</span>"}</div>`).join("")}</div>`;
+  return `<div class="leglist">${ls.map(l => `<div>${LEGMARK[l.result] || '<b class="void">·</b>'} ${esc(l.selection)}${esc(lineTxt(l))}${l.actual ? `<span> · ${esc(l.actual)}</span>` : l.result ? "" : `<span> · ${new Date(l.start_time) > new Date() ? "starts " + esc(when(l.start_time)) : Date.now() - new Date(l.start_time) < 4 * 36e5 ? "in play" : "waiting for the result"}</span>`}</div>`).join("")}</div>`;
 }
+// Settled bets in drop-downs by day, week, month or year (Sydney time), newest first; the newest group starts open.
+let setBy = "day";
+const setOpen = {};
+function setKey(t) {
+  const d = new Date(t), ymd = d.toLocaleDateString("en-CA", { timeZone: TZ });
+  if (setBy === "year") return [ymd.slice(0, 4), ymd.slice(0, 4)];
+  if (setBy === "month") return [ymd.slice(0, 7), d.toLocaleDateString("en-AU", { timeZone: TZ, month: "long", year: "numeric" })];
+  if (setBy === "week") {   // week starting Monday
+    const x = new Date(ymd + "T12:00:00Z"), mon = new Date(x.getTime() - ((x.getUTCDay() + 6) % 7) * 864e5);
+    return [mon.toISOString().slice(0, 10), "Week of " + mon.toLocaleDateString("en-AU", { day: "numeric", month: "short", timeZone: "UTC" })];
+  }
+  const today = sydToday(), yest = new Date(Date.parse(today + "T12:00:00Z") - 864e5).toISOString().slice(0, 10);
+  return [ymd, ymd === today ? "Today" : ymd === yest ? "Yesterday" : d.toLocaleDateString("en-AU", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" })];
+}
+const setRow = b => `<tr><td>${esc(betTitle(b))}${legLines(b.bet_id)}<div class="game">${esc(day(b.settled_at))} <button class="ghost small amend" data-settle="${esc(b.bet_id)}">Amend</button></div></td><td>${odds(b.price)}</td><td>${money(b.stake)}${data.bonusOf[b.bet_id] ? '<div class="game">bonus</div>' : ""}</td><td class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}<div class="game">${RES[b.result] || b.result}</div></td></tr>`;
 function settledHtml() {
-  const tot = data.results.reduce((s, b) => s + Number(b.profit || 0), 0);
-  let h = "";
-  h += `<h2>Settled</h2>` + (data.results.length ? `<div class="card"><table><tr><th>Bet</th><th>Odds</th><th>Stake</th><th>Profit</th></tr>${data.results.slice(0, 40).map(b =>
-     `<tr><td>${esc(betTitle(b))}${legLines(b.bet_id)}<div class="game">${esc(day(b.settled_at))} <button class="ghost small amend" data-settle="${esc(b.bet_id)}">Amend</button></div></td><td>${odds(b.price)}</td><td>${money(b.stake)}${data.bonusOf[b.bet_id] ? '<div class="game">bonus</div>' : ""}</td><td class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}<div class="game">${RES[b.result] || b.result}</div></td></tr>`).join("")}
-     <tr><td><b>Total</b></td><td></td><td>${money(data.results.reduce((s, b) => s + cashStake(b), 0))}</td><td class="${tot >= 0 ? "won" : "lost"}"><b>${tot > 0 ? "+" : ""}${money(tot)}</b></td></tr></table></div>`
-    : `<div class="card empty">Nothing settled yet.</div>`);
+  let h = `<h2>Settled</h2>`;
+  if (!data.results.length) return h + `<div class="card empty">Nothing settled yet.</div>`;
+  const groups = [];
+  for (const b of data.results) {
+    const [k, label] = setKey(b.settled_at);
+    let g = groups.find(x => x.k === k); if (!g) groups.push(g = { k, label, bets: [] });
+    g.bets.push(b);
+  }
+  h += `<div class="segc" style="margin-bottom:8px">${[["day", "Day"], ["week", "Week"], ["month", "Month"], ["year", "Year"]].map(([k, t]) => `<button class="${setBy === k ? "on" : ""}" data-setby="${k}">${t}</button>`).join("")}</div>`;
+  h += groups.map((g, i) => {
+    const net = g.bets.reduce((x, b) => x + Number(b.profit || 0), 0), won = g.bets.filter(b => Number(b.profit) > 0).length;
+    const open = setOpen[setBy + g.k] ?? i === 0;
+    return `<details class="card setg" data-gk="${esc(setBy + g.k)}"${open ? " open" : ""}><summary><b>${esc(g.label)}</b> <span class="muted">${g.bets.length} bet${g.bets.length === 1 ? "" : "s"} · ${won} won</span> <b class="${net > 0 ? "won" : net < 0 ? "lost" : ""}" style="margin-left:auto">${net > 0 ? "+" : net < 0 ? "-" : ""}${money(Math.abs(net))}</b></summary>
+      <table style="margin-top:8px"><tr><th>Bet</th><th>Odds</th><th>Stake</th><th>Profit</th></tr>${g.bets.map(setRow).join("")}
+      <tr><td><b>Total</b></td><td></td><td>${money(g.bets.reduce((x, b) => x + cashStake(b), 0))}</td><td class="${net >= 0 ? "won" : "lost"}"><b>${net > 0 ? "+" : ""}${money(net)}</b></td></tr></table></details>`;
+  }).join("");
   return h;
 }
 
