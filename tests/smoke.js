@@ -85,7 +85,8 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       await p2.close(); }
     // Amend a settled bet: an auto-settled one (has legs) offers only Void and Cashed out.
     { await p.click('nav >> text=Results'); await p.waitForTimeout(800);
-      await p.click('[data-setby="year"]'); await p.waitForTimeout(300);
+      if (await p.locator('[data-setby]').count()) fail(`${name} settled: separate grouping tabs still shown`);
+      await p.evaluate(() => document.querySelectorAll('details.setg').forEach(d => d.open = true)); await p.waitForTimeout(200);
       const yt = await p.locator('main').innerText();
       for (const w of ['Desmond Bane Under 21.5 pts · 24 pts', 'Adelaide 36ers 98-91 Perth Wildcats']) if (!yt.includes(w)) fail(`${name} settled legs: "${w}" missing`);
       if ((await p.locator('details.setg').count()) < 1) fail(`${name} settled: no groups`);
