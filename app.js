@@ -397,9 +397,9 @@ async function load() {
     sb.from("v_account_balance").select("*").order("account"),
     sb.from("v_bet_account").select("*"),
     sb.from("v_scoreboard_comp").select("*"),
-    sb.from("v_rec_record").select("*").order("start_time", { ascending: false }).limit(1500),
+    Promise.resolve(sb.from("v_rec_record").select("*").order("start_time", { ascending: false }).limit(1500)).then(r => r.error ? { data: [] } : r),
     sb.from("v_open_legs").select("*").order("start_time"),
-    sb.from("v_shadow").select("*").limit(3000),
+    Promise.resolve(sb.from("v_shadow").select("*").limit(3000)).then(r => r.error ? { data: [] } : r),
     sb.from("v_prefs").select("*").maybeSingle(),
     sb.from("v_health").select("*").maybeSingle(),
     sb.from("v_credits").select("*").maybeSingle(),
@@ -413,7 +413,13 @@ async function load() {
     Promise.resolve(sb.from("v_alerts").select("*")).then(r => r.error ? { data: [] } : r),
   ]);
   const err = q.find(r => r.error);
-  if (err) { app.innerHTML = `<div class="empty">Couldn't load: ${esc(err.error.message)}</div>`; return; }
+  // A failed refresh keeps what's on screen; only a first load with nothing to show says so (with a retry).
+  if (err) {
+    if (full) { toast("Couldn't refresh just now. Showing the last update."); return; }
+    app.innerHTML = `<div class="empty">Couldn't load your data. Check your connection and try again.<div class="muted" style="font-size:12px;margin-top:6px">${esc(err.error.message)}</div><button class="primary" style="margin-top:12px" id="retry">Try again</button></div>`;
+    const rt = $("#retry"); if (rt) rt.onclick = () => load();
+    return;
+  }
   const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal, learner, coverage, evening, alerts] = q.map(r => r.data);
   const acctOf = {}, bonusOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; bonusOf[a.bet_id] = !!a.bonus; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
