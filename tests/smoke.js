@@ -191,7 +191,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
         if (await p.locator('#funmulti').isDisabled()) fail(`${name} fun list: multi button still off`); }
       if (n >= 2) { const ft = await p.locator('details.funlist').innerText();
         if (!ft.includes('Fun multi:')) console.log(`${name} fun list: no same-bookie fun multi in this stub (needs 2 picks from different games at one bookie)`);
-        else { await p.locator('[data-fmulti]').click(); await p.waitForTimeout(400);
+        else { await p.locator('details.funlist [data-fmulti]').first().click(); await p.waitForTimeout(400);
           if (!(await p.locator('#bretw').isVisible())) fail(`${name} fun multi: bet return tick not shown on a multi`);
           await p.click('#pno'); await p.waitForTimeout(200); } }
       await p.screenshot({ path: path.join(out, `${name}_FunList.png`) }); }
@@ -229,7 +229,10 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (await p.locator('#sheetbg').isVisible()) fail(`${name} save: sheet still open`);
       if (!(await p.locator('main .card.pc.hot').count())) { if (!(await p.locator('main .card.done').count())) fail(`${name} save: no done card`);
         else { await p.locator('main .card.done').evaluate(e => e.scrollIntoView({ block: 'start' })); await p.evaluate(() => document.getElementById('app').scrollBy(0, -60)); await p.waitForTimeout(300); await p.screenshot({ path: path.join(out, `${name}_Done.png`) });
-          if ((await p.locator('#sdots i').count()) !== 4) fail(`${name} done card: not 4 slides`);
+          const nd = await p.locator('#sdots i').count(), dt = await p.locator('main .card.done').innerText();
+          if (nd < 4) fail(`${name} done card: only ${nd} slides`);
+          if (nd > 4 && !dt.includes('not placed yet') && !dt.includes('Not placed yet')) fail(`${name} done card: extra slide isn't the fun multi or challenge`);
+          console.log(`${name} done card: ${nd} slides${dt.includes('$5 to $1,000') ? ' (challenge step)' : ''}${dt.includes('Fun multi') ? ' (fun multi)' : ''}`);
           await p.locator('#sdots i').nth(2).click(); await p.waitForTimeout(700);
           if (!(await p.locator('#sdots i').nth(2).getAttribute('class') || '').includes('on')) fail(`${name} done card: dot didn't move`);
           await p.screenshot({ path: path.join(out, `${name}_Done3.png`) }); } }

@@ -688,7 +688,10 @@ function render() {
     b.onclick = () => placeSheet(ids[0], { bonus: true, book: b.dataset.book, legs: ids.slice(1) }); });
   const sbt = $("#seebets"); if (sbt) sbt.onclick = () => goTab("bets");
   const sl = $("#slides"); if (sl) { const dots = [...app.querySelectorAll("#sdots i")];
-    sl.onscroll = () => { const i = Math.round(sl.scrollLeft / sl.clientWidth); dots.forEach((d, j) => d.classList.toggle("on", j === i)); };
+    // The card takes the height of the slide on show, so a short slide doesn't leave a gap.
+    const fit = i => { const s = sl.children[i]; if (s) sl.style.height = s.scrollHeight + "px"; };
+    sl.onscroll = () => { const i = Math.round(sl.scrollLeft / sl.clientWidth); dots.forEach((d, j) => d.classList.toggle("on", j === i)); fit(i); };
+    fit(Math.round(sl.scrollLeft / sl.clientWidth));
     dots.forEach((d, j) => d.onclick = () => sl.scrollTo({ left: j * sl.clientWidth, behavior: "smooth" })); }
   const other = $("#other"); if (other) other.onclick = () => pickSheet();
   ["mkmulti", "mkmulti2"].forEach(id => { const b = $("#" + id); if (b) b.onclick = () => pickSheet({ multi: true }); });
@@ -1064,6 +1067,17 @@ function chalCard(sg, stake, attrs, label, bonus) {
     <div class="nums"><div><span>${esc(bookName(sg.book))}</span> <b>${odds(sg.price)}</b></div><div><span>Win chance</span> <b>${Math.round(sg.prob * 100)}%</b></div><div><span>${bonus ? "Bonus bet" : "Stake"}</span> <b>${money(stake)}</b></div><div><span>${bonus ? "Pays" : "Returns"}</span> <b>${money(ret)}</b></div></div>
     <button class="ghost" style="width:100%;margin-top:12px" data-chal="${sg.legs.map(l => l.rec_id).join(",")}" data-book="${esc(sg.book)}" ${attrs}>${label}</button><div class="bkrow">${bookLink(sg.book)}</div>`;
 }
+// The next challenge step, if one is waiting to be placed (for the swipe card on Today).
+function chalSlide(placed) {
+  if (full.chal == null) return "";
+  const { live } = chalState();
+  if (live.status === "open" || (data.limit && Number(data.limit.used) >= Number(data.limit.limit_amount))) return "";
+  const sg = chalSuggest(chalNeed(live), placed);
+  if (!sg) return "";
+  const target = chalTarget(live.total);
+  return `<div class="sel">$5 to $1,000 · step ${live.step}</div><div class="game">Turn ${money(live.pot)} into ${money(target - live.banked)}. Not placed yet.</div>`
+    + chalCard(sg, live.pot, `data-stake="${live.pot}" data-run="${live.run}" data-step="${live.step}"`, "I placed it");
+}
 function renderChallenge(placed) {
   if (full.chal == null) return "";   // database not ready yet
   const { live, hist } = chalState();
@@ -1123,7 +1137,7 @@ function valueMulti() {
       .map(r => ({ r, p: Number(priceAt(r, book)) })).filter(x => x.p >= 1.3 && x.p <= 3.5 && x.r.probability * x.p >= 1)
       .sort((x, y) => y.r.probability * y.p - x.r.probability * x.p).slice(0, 15);
     const tryM = ls => {
-      if (new Set(ls.map(x => x.r.event_id)).size < ls.length) return;
+      if (new Set(ls.map(x => gameOf(x.r))).size < ls.length) return;
       const p = ls.reduce((m, x) => m * x.p, 1), prob = ls.reduce((m, x) => m * x.r.probability, 1), ev = prob * p - 1;
       if (ev < 0.03 || prob < 0.15) return;
       const m = { legs: ls.map(x => x.r), prices: ls.map(x => x.p), book, p, prob, ev };
@@ -1167,6 +1181,8 @@ function hiddenVM() {
   return out;
 }
 // Fun pick of the day: the closest-to-fair bet priced 1.50 to 3.50 in the next 30 hours (same rule as the engine's alert).
+// One game, whatever the market (props and game lines can carry different ids).
+const gameOf = r => `${r.home_team}|${r.away_team}|${String(r.start_time).slice(0, 10)}`;
 // Fun multi: unused fun picks at one bookmaker he has, different games, up to 3 legs.
 // Prefers 3 legs at Sportsbet (its bet-return offers need 3+ legs), then the most legs, then the best value.
 function funMulti(fl) {
@@ -1176,7 +1192,8 @@ function funMulti(fl) {
     const xs = fl.filter(r => !data.betOf[r.rec_id]).map(r => ({ r, p: Number(priceAt(r, book)) })).filter(x => x.p >= 1.3)
       .sort((x, y) => y.r.probability * y.p - x.r.probability * x.p);
     const legs = [], games = new Set();
-    for (const x of xs) { if (legs.length >= 3) break; if (games.has(x.r.event_id)) continue; games.add(x.r.event_id); legs.push(x); }
+    for (const x of xs) { const g = gameOf(x.r);
+      if (legs.length >= 3) break; if (games.has(g)) continue; games.add(g); legs.push(x); }
     if (legs.length < 2) continue;
     const p = legs.reduce((m, x) => m * x.p, 1), prob = legs.reduce((m, x) => m * x.r.probability, 1);
     const m = { legs: legs.map(x => x.r), prices: legs.map(x => x.p), book, p, prob, ev: prob * p - 1 };
@@ -1186,6 +1203,14 @@ function funMulti(fl) {
   }
   if (best) best.stake = capStake(3);
   return best;
+}
+function funMultiHtml(fm, bare) {
+  if (!fm || !(fm.stake > 0)) return "";
+  return `<div${bare ? "" : ` class="card" style="margin:8px 0;background:var(--bg2,rgba(255,255,255,.03))"`}><div class="sel">Fun multi: ${fm.legs.length} legs at ${esc(bookName(fm.book))}, about ${odds(fm.p)}</div>
+          ${fm.legs.map((r, i) => `<div class="leg"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}<div class="game">${esc(r.competition)} · ${esc(when(r.start_time))}</div></div><b>${odds(fm.prices[i])}</b></div>`).join("")}
+          <div class="game" style="margin-top:6px">Wins about ${Math.round(fm.prob * 100)} in 100 · ${fm.ev >= 0 ? "about break-even" : `loses about ${Math.round(-fm.ev * 100)}c per $1`}. All legs at one bookie, so it's one bet.${fm.legs.length === 3 && fm.book === "sportsbet" ? " Three legs, so it counts for Sportsbet bet-return offers." : ""}</div>
+          <button class="ghost" style="width:100%;margin-top:10px" data-fmulti="${fm.legs.map(r => r.rec_id).join(",")}" data-book="${esc(fm.book)}" data-stake="${fm.stake}">I placed this fun multi (${money(fm.stake)})</button>
+          <div class="bkrow">${bookLink(fm.book)}</div></div>`;
 }
 function funPick(placed) {
   const until = Date.now() + 30 * 36e5;
@@ -1239,12 +1264,7 @@ function renderTodayInner() {
     const nPlaced = fl.filter(used).length;
     fun += `<details class="funlist card pb"${funListOpen ? " open" : ""}><summary><div class="row" style="width:100%"><div class="sel">Fun picks: ${fl.length} today${cad("Once a day")}${nPlaced ? ` · ${nPlaced} placed` : ""}</div><span class="tag POWERBALL">FUN</span></div>
       <div class="game" style="margin-top:2px">The closest-to-fair bets at 1.50 to 3.50, picked once each morning. $3 or less each.</div></summary>
-      ${(() => { const fm = funMulti(fl); if (!fm || !(fm.stake > 0)) return "";
-        return `<div class="card" style="margin:8px 0;background:var(--bg2,rgba(255,255,255,.03))"><div class="sel">Fun multi: ${fm.legs.length} legs at ${esc(bookName(fm.book))}, about ${odds(fm.p)}</div>
-          ${fm.legs.map((r, i) => `<div class="leg"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}<div class="game">${esc(r.competition)} · ${esc(when(r.start_time))}</div></div><b>${odds(fm.prices[i])}</b></div>`).join("")}
-          <div class="game" style="margin-top:6px">Wins about ${Math.round(fm.prob * 100)} in 100 · ${fm.ev >= 0 ? "about break-even" : `loses about ${Math.round(-fm.ev * 100)}c per $1`}. All legs at one bookie, so it's one bet.${fm.legs.length === 3 && fm.book === "sportsbet" ? " Three legs, so it counts for Sportsbet bet-return offers." : ""}</div>
-          <button class="ghost" style="width:100%;margin-top:10px" data-fmulti="${fm.legs.map(r => r.rec_id).join(",")}" data-book="${esc(fm.book)}" data-stake="${fm.stake}">I placed this fun multi (${money(fm.stake)})</button>
-          <div class="bkrow">${bookLink(fm.book)}</div></div>`; })()}
+      ${funMultiHtml(funMulti(fl))}
       ${fl.map(r => { const [fb, fpr] = recPrices(r)[0] || [recBook(r), r.sportsbet_price]; const done = used(r), inMulti = done && !data.soloOf[r.rec_id];
         return `<div class="setrow" data-rec="${r.rec_id}"><label style="display:flex;gap:10px;align-items:center;margin:0;min-width:0;flex:1">${done ? "" : `<input type="checkbox" class="funtick" value="${r.rec_id}" style="width:auto;margin:0">`}<div style="min-width:0">
           <div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div>
@@ -2219,7 +2239,11 @@ function doneCard(placed) {
   const L = data.limit, lim = L && L.limit_amount != null ? Number(L.limit_amount) : null, used = L ? Number(L.used || 0) : 0, mpl = L ? Number(L.month_pl || 0) : 0;
   const s4 = `<div class="sel">This month</div><div class="big2 ${mpl >= 0 ? "won" : "lost"}">${mpl >= 0 ? "+" : ""}${money(mpl)}</div>
     ${lim != null ? `<div class="lbar"><i style="width:${Math.min(100, used / lim * 100)}%"></i></div><div class="game">Loss limit: ${money(Math.max(0, lim - used))} of ${money(lim)} left. Stakes never go over what's left.</div>` : `<div class="game">No loss limit set. You can set one in My account.</div>`}`;
-  const slides = [s1, s2, s3, s4];
+  // Fun multi and the challenge step stay in the swipe until placed, so they aren't missed in the closed section below.
+  const fm = funMulti(funList());
+  const sFun = fm && fm.stake > 0 ? `<div class="game" style="color:var(--lean)">Not placed yet</div>${funMultiHtml(fm, true)}` : "";
+  const sChal = chalSlide(placed);
+  const slides = [s1, sChal, sFun, s2, s3, s4].filter(Boolean);
   return `<div class="card done"><div class="slides" id="slides">${slides.map(x => `<div class="slide">${x}</div>`).join("")}</div>
     <div class="dots" id="sdots">${slides.map((_, i) => `<i${i ? "" : ' class="on"'}></i>`).join("")}</div>
     <button class="ghost" style="width:100%;margin-top:10px" id="seebets">See my bets</button></div>`;
