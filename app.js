@@ -721,7 +721,7 @@ function render() {
     app.querySelectorAll(".funtick").forEach(c => c.onchange = () => { const n = ticked().length; fm.disabled = n < 2; fm.textContent = n < 2 ? "Tick 2 or more to make a multi" : `Make a ${n}-leg multi`; });
     fm.onclick = () => { const ids = ticked(); if (ids.length >= 2) placeSheet(ids[0], { legs: ids.slice(1), stake: 3 }); }; }
   app.querySelectorAll("[data-vmulti],[data-fmulti]").forEach(b => { const ids = (b.dataset.vmulti || b.dataset.fmulti).split(",");
-    b.onclick = () => placeSheet(ids[0], { book: b.dataset.book, legs: ids.slice(1), stake: Number(b.dataset.stake) }); });
+    b.onclick = () => placeSheet(ids[0], { book: b.dataset.book, legs: ids.slice(1), stake: Number(b.dataset.stake), kind: b.dataset.vmulti ? "value multi" : "fun multi" }); });
   app.querySelectorAll("[data-vmhide]").forEach(b => b.onclick = () => {
     const h = hiddenVM(); h[b.dataset.vmhide] = b.dataset.until || null; localStorage.setItem(VMKEY, JSON.stringify(h)); render(); toast("Value multi hidden"); });
   const vms = $("#vmshow"); if (vms) vms.onclick = () => { localStorage.removeItem(VMKEY); render(); };
@@ -1225,6 +1225,8 @@ function multiPlaced(legs) {
   const by = {}; (data.openLegs || []).forEach(l => { (by[l.bet_id] = by[l.bet_id] || new Set()).add(sideKey(l)); });
   return (Object.entries(by).find(([, set]) => set.size >= 2 && legs.every(r => set.has(sideKey(r)))) || [])[0] || null;
 }
+// Which suggestion a multi came from (tagged when logged from the card; BET-20261220-08 predates the tag).
+const multiKind = b => b.bet_id === "BET-20261220-08" ? "value multi" : (String(b.notes || "").split(" || ")[1] || "").trim();
 // Value multis he hid: kept on this phone, keyed by the legs, until the first game starts. A different multi still shows.
 const VMKEY = "hiddenVM";
 const vmKey = m => m.legs.map(r => String(r.rec_id)).sort().join(",");
@@ -1852,7 +1854,8 @@ function renderResults() {
      ${rs.length ? "" : `<div class="muted" style="margin-top:8px">No settled bets in this period.</div>`}
      </div>`;
   // Where the money goes: singles, multis and Power Ball for the chosen period (bonus stakes not counted as cash).
-  const KINDS = [["Singles", b => b.bet_type === "single"], ["Multis", b => b.bet_type === "multi" || b.bet_type === "same_game_multi"], ["Power Ball", b => b.bet_type === "powerball"]];
+  const KINDS = [["Singles", b => b.bet_type === "single"], ["Multis", b => b.bet_type === "multi" || b.bet_type === "same_game_multi"],
+    ["· value multis", b => multiKind(b) === "value multi"], ["· fun multis", b => multiKind(b) === "fun multi"], ["Power Ball", b => b.bet_type === "powerball"]];
   const kr = KINDS.map(([t, f]) => { const x = rs.filter(f); return [t, x.length, x.filter(b => Number(b.profit) > 0).length, x.reduce((a, b) => a + cashStake(b), 0), x.reduce((a, b) => a + Number(b.profit || 0), 0)]; }).filter(k => k[1]);
   if (kr.length > 1) h += `<h2>By bet type</h2><div class="card"><table><tr><th></th><th>Bets</th><th>Won</th><th>Staked</th><th>Profit</th></tr>${kr.map(([t, n, w, st, pl]) =>
     `<tr><td>${t}</td><td>${n}</td><td>${w}</td><td>${money(st)}</td><td class="${pl >= 0 ? "won" : "lost"}"><b>${pl > 0 ? "+" : pl < 0 ? "-" : ""}${money(Math.abs(pl))}</b></td></tr>`).join("")}</table>
@@ -2132,7 +2135,7 @@ function placeSheet(id, opt = {}) {
       const all = [r, ...legsX];
       const sameGame = new Set(all.map(x => x.event_id)).size < all.length;
       multiArgs = { p_bet_type: sameGame ? "same_game_multi" : "multi", p_rec_ids: all.map(x => x.rec_id),
-        p_description: all.map(x => `${x.selection}${lineTxt(x)}`).join(" + "), p_competition: null };
+        p_description: all.map(x => `${x.selection}${lineTxt(x)}`).join(" + ") + (opt.kind ? " || " + opt.kind : ""), p_competition: null };
     }
     const args = { p_stake: s, p_price: p,
       p_bet_type: id === "pb" ? "powerball" : (id ? "single" : $("#pt").value),
