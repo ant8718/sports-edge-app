@@ -107,6 +107,14 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (!(await p.locator('#sheet [data-r="void"]').count())) fail(`${name} amend: no void`);
       await p.click('#sno'); await p.waitForTimeout(200); }
     // Good value cards: tick two to make a multi; the value multi can be hidden.
+      { const p6 = await c.newPage(); await p6.addInitScript(() => { globalThis.__PBPLACED = true; localStorage.setItem('introSeen', '1'); });
+        await p6.goto('http://app.test/'); await p6.waitForTimeout(1800);
+        const fs = p6.locator('details.funsec > summary'); if (await fs.count()) { await fs.first().click(); await p6.waitForTimeout(200); }
+        const pp = p6.locator('details.pbplaced');
+        if (!(await pp.count())) fail(`${name} placed Power Ball: no expandable card`);
+        else { await pp.locator('summary').click(); await p6.waitForTimeout(250);
+          const t = await pp.innerText(); if (!t.includes('Detroit Pistons') || !t.includes('Returns')) fail(`${name} placed Power Ball: legs not shown`); }
+        await p6.close(); }
     { const p4 = await c.newPage(), e4 = [];
       p4.on('pageerror', e => e4.push(e.message));
       await p4.addInitScript(() => { globalThis.__GV2 = true; localStorage.setItem('introSeen', '1'); localStorage.removeItem('hiddenVM'); });

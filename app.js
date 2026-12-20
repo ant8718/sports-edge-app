@@ -681,6 +681,7 @@ function render() {
   app.querySelectorAll("[data-bonuspb]").forEach(b => b.onclick = () => placeSheet("pb", { bonus: true }));
   const an = app.querySelector("details.an"); if (an) an.ontoggle = () => { anOpen = an.open; };
   const fs = app.querySelector("details.funsec"); if (fs) fs.ontoggle = () => { funOpen = fs.open; };
+  const pd = app.querySelector("details.pbplaced"); if (pd) pd.ontoggle = () => { pbOpen = pd.open; };
   const anm = $("#anmore"); if (anm) anm.onclick = () => { anShown += 10; anOpen = true; render(); };
   app.querySelectorAll("[data-bday]").forEach(b => b.onclick = () => { bday = b.dataset.bday; render(); });
   app.querySelectorAll("details.bonusd").forEach(d => d.ontoggle = () => { bopen[d.dataset.bk] = d.open;
@@ -901,7 +902,7 @@ function bonusPicks(placed, book) {
     out.push({ pb: true, book, p: Number(x.combined_price), prob: Number(x.true_prob), keep: x.true_prob * (x.combined_price - 1) });
   return out.sort((a, b) => b.keep - a.keep);
 }
-let bday = "week", funOpen = false, funListOpen = false, weeklyOpen = false;
+let bday = "week", funOpen = false, funListOpen = false, weeklyOpen = false, pbOpen = false;
 // Today's fun picks: chosen once per day (Sydney) and kept, so placing one doesn't bring up a new one.
 // Up to 5 of the closest-to-fair bets priced 1.50 to 3.50 in the next 30 hours. Matched to the latest scan by game, market and side.
 function funList() {
@@ -1292,7 +1293,7 @@ function renderTodayInner() {
     // A fun pick counts as used once it's in any bet of his: a single or a multi made from this list.
     const used = r => data.betOf[r.rec_id];
     const nPlaced = fl.filter(used).length;
-    fun += `<details class="funlist card pb"${funListOpen ? " open" : ""}><summary><div class="row" style="width:100%"><div class="sel">Fun picks: ${fl.length} today${cad("Once a day")}${nPlaced ? ` · ${nPlaced} placed` : ""}</div><span class="tag POWERBALL">FUN</span></div>
+    fun += `<details class="funlist card pb"${funListOpen ? " open" : ""}><summary><div class="row" style="width:100%"><div class="sel">Fun picks: ${fl.length} today${nPlaced ? ` · ${nPlaced} placed` : ""}${cad("Once a day")}</div><span class="tag POWERBALL">FUN</span></div>
       <div class="game" style="margin-top:2px">The closest-to-fair bets at 1.50 to 3.50, picked once each morning. $3 or less each.</div></summary>
       ${funMultiHtml(funMulti(fl))}
       ${fl.map(r => { const [fb, fpr] = recPrices(r)[0] || [recBook(r), r.sportsbet_price]; const done = used(r), inMulti = done && !data.soloOf[r.rec_id];
@@ -1304,7 +1305,13 @@ function renderTodayInner() {
       <div class="muted" style="margin-top:6px;font-size:13px">A multi of fun picks loses a bit more on average than the singles, because each leg's bookie margin multiplies. Keep it small.</div>` : ""}</details>`;
   }
   if (data.pb.length && data.pb.some(r => data.betOf[r.rec_id])) {
-    fun += `<div class="card muted">Placed. Today's Power Ball is under My bets.</div>`;
+    // Placed: tap to see the bet itself, with each leg's live status (same as My bets).
+    const pbb = (data.open || []).find(b => b.bet_id === data.betOf[data.pb.find(r => data.betOf[r.rec_id]).rec_id]);
+    fun += pbb ? `<details class="card pb pbplaced"${pbOpen ? " open" : ""}><summary><div class="sel">Power Ball placed ✓</div>
+        <div class="game">${money(pbb.stake)} at ${odds(pbb.price)}${data.bonusOf[pbb.bet_id] ? " (bonus bet)" : ""} · tap to follow the legs</div></summary>
+        ${liveLegs(pbb) || legList(pbb)}
+        <div class="nums"><div><span>${data.bonusOf[pbb.bet_id] ? "Bonus bet" : "Stake"}</span> <b>${money(pbb.stake)}</b></div><div><span>Odds</span> <b>${odds(pbb.price)}</b></div><div><span>${data.bonusOf[pbb.bet_id] ? "Pays if it wins" : "Returns"}</span> <b>${money(data.bonusOf[pbb.bet_id] ? pbb.stake * (pbb.price - 1) : pbb.stake * pbb.price)}</b></div></div></details>`
+      : `<div class="card muted">Placed. Today's Power Ball is in Results.</div>`;
   } else if (data.pb.length) {
     const p = data.pb[0];
     const ev = p.combined_price * p.true_prob - 1;
