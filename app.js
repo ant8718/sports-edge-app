@@ -341,7 +341,7 @@ function alertLive(a) {
   if (k === "good_value") { const r = alertRec(a); return !!r && !data.soloOf[r.rec_id]; }
   if (k === "powerball") return data.pb.length > 0 && !data.pb.some(r => data.betOf[r.rec_id]) && Date.now() - new Date(a.sent_at || 0).getTime() < 36 * 36e5;
   if (k === "funpick") return funList().some(r => !data.betOf[r.rec_id]);
-  return k === "settled" || k === "quiet" || (k === "health" && isAdmin);
+  return k === "settled" || k === "quiet" || k === "weekly" || (k === "health" && isAdmin);
 }
 function goTab(t) { const b = $(`#nav [data-tab=${t}]`); sport = "all"; if (tab !== t && b) b.click(); else render(); }
 function goAlert(a) {
@@ -372,6 +372,7 @@ function goAlert(a) {
     if (b) { if (!inPeriod(b.settled_at)) period = "all"; setOpen[setBy() + setKey(b.settled_at)[0]] = true; }
     goTab("results"); return scrollTo(`tr[data-bet="${String(a.ref).replace(/"/g, "")}"]`, true);
   }
+  if (k === "weekly") { weeklyOpen = true; goTab("results"); return scrollTo("#weekly"); }
   if (k === "health" && isAdmin) return goTab("record");
   goTab("today");
 }
@@ -733,6 +734,8 @@ on("alimit", limitSheet); on("asettings", settingsSheet); app.querySelectorAll("
   app.querySelectorAll("[data-bacct]").forEach(b => b.onclick = () => bonusSheet(false, b.dataset.bacct));
   app.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => removeAccountSheet(b.dataset.rm));
   app.querySelectorAll("[data-period]").forEach(b => b.onclick = () => { period = b.dataset.period; render(); });
+  const wk = $("#weekly"); if (wk) wk.ontoggle = () => { weeklyOpen = wk.open; };
+  const wl = $("#wklearn"); if (wl) wl.onclick = e => { e.preventDefault(); goTab("record"); };
   app.querySelectorAll("[data-rtier]").forEach(b => b.onclick = () => { rtier = b.dataset.rtier; render(); });
   const ab = $("#about"); if (ab) ab.onclick = e => { e.preventDefault(); aboutSheet(); };
   const st = $("#settings"); if (st) st.onclick = settingsSheet;
@@ -898,7 +901,7 @@ function bonusPicks(placed, book) {
     out.push({ pb: true, book, p: Number(x.combined_price), prob: Number(x.true_prob), keep: x.true_prob * (x.combined_price - 1) });
   return out.sort((a, b) => b.keep - a.keep);
 }
-let bday = "week", funOpen = false, funListOpen = false;
+let bday = "week", funOpen = false, funListOpen = false, weeklyOpen = false;
 // Today's fun picks: chosen once per day (Sydney) and kept, so placing one doesn't bring up a new one.
 // Up to 5 of the closest-to-fair bets priced 1.50 to 3.50 in the next 30 hours. Matched to the latest scan by game, market and side.
 function funList() {
@@ -1655,6 +1658,71 @@ function profitChart(rs) {
     <div class="legend"><span>${xs.length} bets</span><span>Now <b class="${run >= 0 ? "won" : "lost"}">${run > 0 ? "+" : ""}${money(run)}</b></span><span>Best ${money(mx)}</span><span>Lowest ${money(mn)}</span></div>`;
 }
 // Won and lost per week (Monday start), last 8 weeks.
+// ---------- Weekly summary (top of Results): bets, picks, learning, one takeaway. Worked out here from loaded data: free. ----------
+const wkOf = t => { const d = new Date(new Date(t).toLocaleString("en-US", { timeZone: TZ })); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
+function weekStats(w) {
+  const bets = (full.results || []).filter(r => wkOf(r.settled_at) === w);
+  const kind = f => { const x = bets.filter(f); return { n: x.length, w: x.filter(b => Number(b.profit) > 0).length, st: x.reduce((a, b) => a + cashStake(b), 0), pl: x.reduce((a, b) => a + Number(b.profit || 0), 0) }; };
+  const sp = {}; bets.forEach(b => { const c = full.compOf[b.bet_id] || "Other"; sp[c] = (sp[c] || 0) + Number(b.profit || 0); });
+  const picks = (full.record || []).filter(r => wkOf(r.start_time) === w && (r.result === "won" || r.result === "lost"));
+  const gv = picks.filter(r => r.tier === "GOOD_VALUE");
+  const cl = gv.filter(r => r.close_prob > 0 && r.close_gap_min != null && Number(r.close_gap_min) <= 45).map(r => r.price * r.close_prob - 1);
+  return { w, bets, sp, all: kind(() => true), singles: kind(b => b.bet_type === "single"), multis: kind(b => b.bet_type === "multi" || b.bet_type === "same_game_multi"),
+    pb: kind(b => b.bet_type === "powerball"), picks: picks.length, won: picks.filter(r => r.result === "won").length, exp: picks.reduce((a, r) => a + Number(r.probability || 0), 0),
+    gv: gv.length, gvWon: gv.filter(r => r.result === "won").length, gvRoi: gv.length ? gv.reduce((a, r) => a + Number(r.flat_pl || 0), 0) / gv.length : null,
+    clvN: cl.length, clv: cl.length ? cl.reduce((a, b) => a + b, 0) / cl.length : null };
+}
+function weekTakeaway(s) {
+  const m = s.multis, sg = s.singles;
+  if (m.n && m.pl < -5 && sg.pl >= m.pl) return `Multis cost you ${money(-m.pl)} this week${sg.n ? `, while singles made ${sg.pl >= 0 ? "+" : "-"}${money(Math.abs(sg.pl))}` : ""}. Keep multis to $5 and lean on singles.`;
+  if (s.clvN >= 10 && s.clv < 0) return "Our good value picks didn't beat the closing price this week. Treat them as unproven and keep stakes small.";
+  if (s.clvN >= 10 && s.clv > 0) return "Our good value picks beat the closing price: the best early sign of a real edge. Still early days.";
+  if (!s.bets.length) return "No bets settled. Most days no bet is the right call.";
+  if (s.all.pl > 0) return "A winning week. A week is a small sample, so stick to the plan and the stakes.";
+  return "A losing week. A week is a small sample: keep to the suggested stakes and your loss limit.";
+}
+function weekLearning() {
+  const L = full.learner || [];
+  if (!L.length) return "The learning system hasn't run yet.";
+  const last = L.reduce((a, r) => (r.run_at > a ? r.run_at : a), "");
+  const pass = L.filter(r => r.passed);
+  return `Checked ${L.length} thing${L.length === 1 ? "" : "s"} (last ${esc(when(last))}). ` + (pass.length
+    ? `Proven: ${pass.map(r => esc(String(r.component).replace(/^team:/, "team strength "))).join(", ")}. Prices only use it once you OK it.`
+    : "Nothing proven yet: it needs more results before it changes anything. Prices stay on the sharp market.");
+}
+function weeklyCard() {
+  if (!full) return "";
+  const cur = wkOf(Date.now()), prev = wkOf(Date.now() - 7 * 864e5);
+  const S = { [cur]: weekStats(cur), [prev]: weekStats(prev) }, has = x => x.bets.length || x.picks;
+  const sydDay = new Date(new Date().toLocaleString("en-US", { timeZone: TZ })).getDay();   // Mon=1
+  // Monday to Wednesday: last week's summary (it's new). From Thursday: this week so far.
+  let s = [1, 2, 3].includes(sydDay) && has(S[prev]) ? S[prev] : has(S[cur]) ? S[cur] : S[prev];
+  if (!has(s)) return "";
+  const rng = w => { const a = new Date(w), b = new Date(w + 6 * 864e5), o = { day: "numeric", month: "short" };
+    return `${a.toLocaleDateString("en-AU", { day: "numeric" })}–${b.toLocaleDateString("en-AU", o)}`; };
+  const sgn = v => `${v > 0 ? "+" : v < 0 ? "-" : ""}${money(Math.abs(v))}`;
+  const cls = v => v >= 0 ? "won" : "lost";
+  const title = s.w === cur ? `This week so far · ${rng(s.w)}` : `Last week · ${rng(s.w)}`;
+  const row = (t, k) => k.n ? `<tr><td>${t}</td><td>${k.w} of ${k.n}</td><td>${money(k.st)}</td><td class="${cls(k.pl)}"><b>${sgn(k.pl)}</b></td></tr>` : "";
+  const sports = Object.entries(s.sp).sort((a, b) => b[1] - a[1]);
+  const early = s.gv < 30 ? ` <span class="muted">(early days: ${s.gv} settled)</span>` : "";
+  // Earlier weeks: one line each, newest first.
+  const past = [...Array(8)].map((_, i) => wkOf(Date.now() - (i + 1) * 7 * 864e5)).filter(w => w < s.w).map(weekStats).filter(has).slice(0, 6);
+  return `<details class="card weekly" id="weekly"${weeklyOpen ? " open" : ""}><summary>
+      <div class="sel">${esc(title)}</div>
+      <div style="margin-top:6px">${esc(weekTakeaway(s))}</div>
+      <div class="nums" style="margin-top:8px"><div><span>Bets</span> <b>${s.all.n}</b></div><div><span>Won</span> <b>${s.all.w}</b></div><div><span>Profit</span> <b class="${cls(s.all.pl)}">${sgn(s.all.pl)}</b></div>
+        <div><span>Good value</span> <b>${s.gv ? `${s.gvWon} of ${s.gv}` : "-"}</b></div></div></summary>
+    <h3 class="wkh">Your bets</h3>${s.bets.length ? `<table><tr><th></th><th>Won</th><th>Staked</th><th>Profit</th></tr>${row("Singles", s.singles)}${row("Multis", s.multis)}${row("Power Ball", s.pb)}</table>
+      ${sports.length > 1 ? `<div class="game" style="margin-top:6px">By sport: ${sports.map(([c, v]) => `${esc(c)} <span class="${cls(v)}">${sgn(v)}</span>`).join(" · ")}</div>` : ""}` : `<div class="muted">No bets settled.</div>`}
+    <h3 class="wkh">Our picks</h3><div>${s.gv ? `Good value: ${s.gvWon} of ${s.gv} won, ${s.gvRoi >= 0 ? "+" : ""}${(s.gvRoi * 100).toFixed(1)}% return on $1 each.${early}` : "No good value picks settled."}</div>
+      <div class="game" style="margin-top:4px">${s.clvN ? `Against the closing price (${s.clvN} checked): <span class="${cls(s.clv)}">${pct(s.clv)}</span>. Beating the close over time is the real test of an edge.` : "No closing prices to compare yet."}</div>
+      ${s.picks ? `<div class="game" style="margin-top:4px">All ${s.picks} picks: ${s.won} won against about ${Math.round(s.exp)} expected. ${Math.abs(s.won - s.exp) <= Math.max(3, Math.sqrt(s.exp)) ? "Our win chances look about right." : s.won > s.exp ? "More won than our chances said." : "Fewer won than our chances said."}</div>` : ""}
+    <h3 class="wkh">Learning</h3><div class="game">${weekLearning()}${isAdmin ? ` <a href="#" id="wklearn">Details in Admin</a>` : ""}</div>
+    ${past.length ? `<details class="wkpast"><summary>Earlier weeks</summary><table><tr><th></th><th>Bets</th><th>Profit</th><th>Good value</th></tr>${past.map(x =>
+      `<tr><td>${rng(x.w)}</td><td>${x.all.w} of ${x.all.n}</td><td class="${cls(x.all.pl)}">${sgn(x.all.pl)}</td><td>${x.gv ? `${x.gvWon} of ${x.gv}` : "-"}</td></tr>`).join("")}</table></details>` : ""}
+  </details>`;
+}
 function weekBars() {
   const wk = t => { const d = new Date(new Date(t).toLocaleString("en-US", { timeZone: TZ })); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
   const now = wk(Date.now()), weeks = [...Array(8)].map((_, i) => now - (7 - i) * 7 * 864e5);
@@ -1731,7 +1799,7 @@ function renderResults() {
   const lost = rs.filter(r => r.result === "lost").length;
   const pb = rs.filter(r => r.bet_type === "powerball");
   const pbPl = pb.reduce((s, r) => s + Number(r.profit || 0), 0);
-  let h = `${seg("data-period", opts, period, 16)}
+  let h = `${seg("data-period", opts, period, 16)}${weeklyCard()}
    <h2>Your bets: ${esc(label.toLowerCase())}${sport === "all" ? "" : " · " + esc(sport)}</h2><div class="card"><div class="nums" style="margin-top:0">
      <div><span>Settled</span> <b>${rs.length}</b></div><div><span>Won</span> <b>${won}</b></div><div><span>Lost</span> <b>${lost}</b></div><div><span>Staked</span> <b>${money(staked)}</b></div>
      <div><span>Profit</span> <b class="${pl >= 0 ? "won" : "lost"}">${money(pl)}</b></div><div><span>ROI</span> <b>${staked ? pct(pl / staked) : "-"}</b></div></div>

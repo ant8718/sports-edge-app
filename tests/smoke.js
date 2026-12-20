@@ -89,6 +89,12 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       await p.evaluate(() => document.querySelectorAll('details.setg').forEach(d => d.open = true)); await p.waitForTimeout(200);
       const yt = await p.locator('main').innerText();
       if (!yt.includes('BY BET TYPE') && !yt.includes('By bet type')) fail(`${name} results: no bet type split`);
+      if (!(await p.locator('#weekly').count())) fail(`${name} results: no weekly summary`);
+      else { await p.locator('#weekly > summary').click(); await p.waitForTimeout(200);
+        const wt = await p.locator('#weekly').innerText();
+        if (!wt.includes('Your bets') || !wt.includes('Learning')) fail(`${name} weekly: sections missing`);
+        await p.screenshot({ path: path.join(out, `${name}_Weekly.png`) });
+        await p.locator('#weekly > summary').click(); await p.waitForTimeout(150); }
       for (const w of ['Desmond Bane Under 21.5 pts · 24 pts', 'Adelaide 36ers 98-91 Perth Wildcats']) if (!yt.includes(w)) fail(`${name} settled legs: "${w}" missing`);
       if ((await p.locator('details.setg').count()) < 1) fail(`${name} settled: no groups`);
       if (!yt.includes('One leg failed: your bet return is due.')) fail(`${name} bet return: due line missing on B8`);
