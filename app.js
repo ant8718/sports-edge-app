@@ -346,9 +346,13 @@ function alertLive(a) {
 function goTab(t) { const b = $(`#nav [data-tab=${t}]`); sport = "all"; if (tab !== t && b) b.click(); else render(); }
 function goAlert(a) {
   const k = a.kind;
-  const scrollTo = (sel, open) => setTimeout(() => { const c = typeof sel === "string" ? app.querySelector(sel) : sel();
+  const find = sel => typeof sel === "string" ? app.querySelector(sel) : sel();
+  const scrollTo = (sel, open) => { setTimeout(() => { const c = find(sel);
     if (c) { if (open && c.classList.contains("card")) c.classList.add("open"); c.scrollIntoView({ behavior: "smooth", block: "center" });
       c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash"); } }, 120);
+    // Check again once things settle: if a refresh redrew the page, open it and bring it back into view.
+    setTimeout(() => { const c = find(sel); if (!c) return; if (open && c.classList.contains("card")) c.classList.add("open");
+      const r = c.getBoundingClientRect(); if (r.top < 60 || r.bottom > innerHeight - 70) c.scrollIntoView({ behavior: "smooth", block: "center" }); }, 900); };
   if (k === "good_value") {
     const r = alertRec(a);
     if (!r) return alertsSheet(a);
@@ -393,8 +397,18 @@ async function takeStash() {
     return d && d.url && Date.now() - d.t < 15 * 60000 ? d.url : null;
   } catch (e) { return null; }
 }
+// One way in for a tapped alert, whichever signal arrives first (message, stash on wake, or the link itself).
+// The same alert is acted on once, and only after fresh data has loaded, so a later refresh can't undo it.
+let lastAlert = { u: "", t: 0 };
+async function handleAlert(u) {
+  if (!u || (u === lastAlert.u && Date.now() - lastAlert.t < 15000)) return;
+  lastAlert = { u, t: Date.now() };
+  if (!full) { pendingAlert = u; return; }
+  await load();
+  alertFromUrl(u);
+}
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", async e => {
-  if (e.data && e.data.type === "alert") { await takeStash(); if (full) { await load(); alertFromUrl(e.data.url); } else pendingAlert = e.data.url; }
+  if (e.data && e.data.type === "alert") { await takeStash(); handleAlert(e.data.url); }
 });
 
 // Coming back to the app (from a phone alert, or after a while): fetch fresh data, so picks from alerts are there.
@@ -402,11 +416,19 @@ let lastLoad = 0;
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   takeStash().then(u => {
-    if (u) { if (full) load().then(() => alertFromUrl(u)); else pendingAlert = u; }
+    if (u) handleAlert(u);
     else if (full && Date.now() - lastLoad > 60000) load();
   });
 });
-async function load() {
+// Loads run one at a time: a refresh asked for during another runs once, right after it (so saves still see fresh data).
+// Two refreshes at once used to re-render after an alert had opened its item.
+let loading = null, queued = null;
+function load() {
+  if (loading) return queued || (queued = loading.catch(() => {}).then(() => { queued = null; return load(); }));
+  loading = loadNow().finally(() => { loading = null; });
+  return loading;
+}
+async function loadNow() {
   lastLoad = Date.now();
   const nowIso = new Date().toISOString();
   const q = await Promise.all([
@@ -506,8 +528,8 @@ async function load() {
   refreshLive();
   render();
   if (firstRun) introSheet(0);
-  else if (pendingAlert) { const u = pendingAlert; pendingAlert = null; alertFromUrl(u); }
-  else takeStash().then(u => { if (u) alertFromUrl(u); });
+  else if (pendingAlert) { const u = pendingAlert; pendingAlert = null; lastAlert = { u, t: Date.now() }; setTimeout(() => alertFromUrl(u)); }
+  else takeStash().then(u => { if (u) handleAlert(u); });
 }
 
 function header() {
