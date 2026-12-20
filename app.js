@@ -1097,7 +1097,9 @@ function renderChallenge(placed) {
   if (lim) body = `<div class="muted" style="margin-top:8px">Paused: you've reached your loss limit for the month.</div>`;
   else if (live.status === "open") {
     const ob = live.bets[live.bets.length - 1], bon = data.bonusOf && data.bonusOf[ob.bet_id];
-    body = `<div class="muted" style="margin-top:8px">Step ${live.step}: ${money(ob.stake)}${bon ? " bonus bet" : ""} at ${odds(ob.price)} is running (${esc(ob.notes || "")}). Win and it ${bon ? "pays" : "returns"} ${money(bon ? ob.stake * (ob.price - 1) : ob.stake * ob.price)}.</div>`;
+    body = `<div class="muted" style="margin-top:8px">Step ${live.step}: ${money(ob.stake)}${bon ? " bonus bet" : ""} at ${odds(ob.price)} is running (${esc(ob.notes || "")}). Win and it ${bon ? "pays" : "returns"} ${money(bon ? ob.stake * (ob.price - 1) : ob.stake * ob.price)}.</div>`
+      // Each leg with its live score and status until the bet settles (same as My bets).
+      + (() => { const b = (data.open || []).find(x => x.bet_id === ob.bet_id); return b ? `<div style="margin-top:8px">${liveLegs(b) || legList(b)}</div>` : ""; })();
   } else {
     const sg = chalSuggest(chalNeed(live), placed);
     const attrs = `data-stake="${live.pot}" data-run="${live.run}" data-step="${live.step}"`;
@@ -1714,6 +1716,12 @@ function renderResults() {
      ${pb.length ? `<div class="muted" style="margin-top:8px">Power Ball: ${pb.length} settled, <span class="${pbPl >= 0 ? "won" : "lost"}">${money(pbPl)}</span></div>` : ""}
      ${rs.length ? "" : `<div class="muted" style="margin-top:8px">No settled bets in this period.</div>`}
      </div>`;
+  // Where the money goes: singles, multis and Power Ball for the chosen period (bonus stakes not counted as cash).
+  const KINDS = [["Singles", b => b.bet_type === "single"], ["Multis", b => b.bet_type === "multi" || b.bet_type === "same_game_multi"], ["Power Ball", b => b.bet_type === "powerball"]];
+  const kr = KINDS.map(([t, f]) => { const x = rs.filter(f); return [t, x.length, x.filter(b => Number(b.profit) > 0).length, x.reduce((a, b) => a + cashStake(b), 0), x.reduce((a, b) => a + Number(b.profit || 0), 0)]; }).filter(k => k[1]);
+  if (kr.length > 1) h += `<h2>By bet type</h2><div class="card"><table><tr><th></th><th>Bets</th><th>Won</th><th>Staked</th><th>Profit</th></tr>${kr.map(([t, n, w, st, pl]) =>
+    `<tr><td>${t}</td><td>${n}</td><td>${w}</td><td>${money(st)}</td><td class="${pl >= 0 ? "won" : "lost"}"><b>${pl > 0 ? "+" : pl < 0 ? "-" : ""}${money(Math.abs(pl))}</b></td></tr>`).join("")}</table>
+    <div class="muted" style="margin-top:8px;font-size:13px">A multi multiplies each bookie's margin, so it loses more often than it feels. Keep multis small.</div></div>`;
   h += `<h2>Profit over time</h2><div class="card">${profitChart(rs)}</div>`;
   h += `<h2>Week by week</h2><div class="card">${weekBars()}</div>`;
   // Winnings, losses and net for this week, month and year (bonus bets count their winnings only).
