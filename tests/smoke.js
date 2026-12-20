@@ -329,6 +329,21 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     await p.reload(); await p.waitForTimeout(1500);
     if (!(await p.locator('main').innerText()).toLowerCase().includes("didn't finish")) fail(`${name} health: failed update not flagged`);
     await p.screenshot({ path: path.join(out, `${name}_Health.png`) });
+    // Line you got: a pick with a line shows it in the log sheet, and a changed line is sent with the bet.
+    { await p.click('nav >> text=Today'); await p.waitForTimeout(600);
+      if (!(await p.locator('details.funsec[open]').count())) { await p.click('details.funsec > summary'); await p.waitForTimeout(200); }
+      if (!(await p.locator('details.funlist[open]').count()) && await p.locator('details.funlist > summary').count()) { await p.click('details.funlist > summary'); await p.waitForTimeout(200); }
+      const btns = p.locator('[data-fun]'); let found = false;
+      for (let i = 0; i < await btns.count() && !found; i++) {
+        await btns.nth(i).scrollIntoViewIfNeeded(); await btns.nth(i).click(); await p.waitForTimeout(300);
+        if (await p.locator('.pline').count()) { found = true;
+          const v = Number(await p.locator('.pline').first().inputValue()); await p.locator('.pline').first().fill(String(v + 1));
+          await p.click('#pgo'); await p.waitForTimeout(600);
+          const a = await p.evaluate(() => globalThis.__lastBet);
+          if (!a || !a.p_lines || Object.values(a.p_lines)[0] !== v + 1) fail(`${name} line you got: not sent (${JSON.stringify(a && a.p_lines)})`);
+        } else await p.click('#pno');
+        await p.waitForTimeout(300); }
+      if (!found) console.log(`${name} line you got: no fun pick with a line in the stub (skipped)`); }
     // Power Ball log sheet: legs can be unticked and the price follows the ticked legs.
     await p.click('nav >> text=Today'); await p.waitForTimeout(600);
     if (!(await p.locator('details.funsec[open]').count())) { await p.click('details.funsec > summary'); await p.waitForTimeout(200); }

@@ -53,4 +53,4 @@ function q(name){ const o={_d:D[name],select(){return o},not(){return o},neq(){r
   maybeSingle(){return Promise.resolve({data:o._d,error:null})}, then(r){return Promise.resolve({data:o._d,error:null}).then(r)}}; return o;}
 export function createClient(){ return {
   auth:{getSession:async()=>({data:{session:globalThis.__NOAUTH?null:{user:{}}}}),resetPasswordForEmail:async()=>({error:null}),onAuthStateChange(){},signOut:async()=>{},updateUser:async()=>({error:null})},
-  rpc:async(n,a)=>{ if(n==="log_bet"&&a&&a.p_rec_ids) a.p_rec_ids.forEach(id=>{ D.bet_legs.push({rec_id:id,bet_id:"BET-X"}); }); return {data:n==="is_owner"?globalThis.__OWNER!==false:n==="claim_owner"?true:n==="take_break"?new Date(now+7*24*H).toISOString():n==="set_pref"?null:"BET-X",error:null}; }, from:q }; }
+  rpc:async(n,a)=>{ if(n==="log_bet") globalThis.__lastBet=a; if(n==="log_bet"&&a&&a.p_rec_ids) a.p_rec_ids.forEach(id=>{ D.bet_legs.push({rec_id:id,bet_id:"BET-X"}); }); return {data:n==="is_owner"?globalThis.__OWNER!==false:n==="claim_owner"?true:n==="take_break"?new Date(now+7*24*H).toISOString():n==="set_pref"?null:"BET-X",error:null}; }, from:q }; }

@@ -2055,6 +2055,7 @@ function placeSheet(id, opt = {}) {
     ${data.accts.length > 1 ? `<label>Account</label><select id="pa">${data.accts.map(a => `<option value="${a.account}"${a.account === acct ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>` : ""}
     ${id === "pb" ? `<label>Legs you placed</label><div class="muted" style="font-size:13px">Untick any leg you couldn't get on (for example, the game had started).</div>${legs.map(l => { const st = new Date(l.start_time) <= new Date();
       return `<label class="leg" style="display:flex;gap:10px;align-items:center;margin:0"><input type="checkbox" class="pbleg" value="${l.rec_id}" style="width:auto;margin:0"${st ? "" : " checked"}><div style="flex:1">${esc(l.selection)}<div class="game">${esc(l.competition)} · ${esc(l.home_team || "")}${l.home_team ? " v " + esc(l.away_team) + " · " : ""}${st ? '<span class="lost">started</span>' : esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></label>`; }).join("")}` : ""}
+    ${r ? `<div id="plines"></div>` : ""}
     <label>Odds you got</label><input id="pp" inputmode="decimal" value="${esc(price)}">
     <label>Stake ($)</label><input id="ps" inputmode="decimal" value="${esc(opt.bonus ? "" : opt.stake ? Number(opt.stake).toFixed(2) : stake)}"><div class="muted" id="pnudge" style="margin-top:6px"></div>
     <label>Paid with</label><div style="display:flex;gap:6px"><button class="${opt.bonus ? "ghost" : "primary"} small" style="width:auto;margin:0" id="paycash">Cash</button><button class="${opt.bonus ? "primary" : "ghost"} small" style="width:auto;margin:0" id="paybonus">Bonus bet</button></div>
@@ -2077,7 +2078,18 @@ function placeSheet(id, opt = {}) {
   // Multi: tick other picks as legs; the price fills in as the product at the chosen account.
   const book = () => ($("#pa") ? $("#pa").value : acct);
   const extraLegs = () => [...document.querySelectorAll("#legbox input:checked")].map(c => findRec(c.value));
+  // The line he actually got, per leg with a line (totals, spreads, player points): the bookie may have moved it.
+  const lineLegs = () => [r, ...(multi ? extraLegs() : [])].filter(x => x && x.line != null);
+  const drawLines = () => {
+    const w = $("#plines"); if (!w) return;
+    const keep = {}; document.querySelectorAll(".pline").forEach(i => { keep[i.dataset.rec] = i.value; });
+    const ls = lineLegs();
+    w.innerHTML = ls.length ? `<label>Line you got</label><div class="muted" style="font-size:13px">Change it if your bookie's line moved. Your bet settles on this line.</div>` +
+      ls.map(x => `<div class="setrow" style="gap:10px"><div style="min-width:0;flex:1">${esc(x.selection)}<div class="game">${esc(x.home_team)} v ${esc(x.away_team)}</div></div><input class="pline" data-rec="${x.rec_id}" inputmode="decimal" style="width:90px;margin:0" value="${esc(keep[x.rec_id] ?? String(x.line))}"></div>`).join("") : "";
+  };
+  const lineOf = x => { const i = document.querySelector(`.pline[data-rec="${x.rec_id}"]`); const v = i ? Number(String(i.value).replace(",", ".")) : NaN; return isFinite(v) && i.value !== "" ? v : x.line; };
   const refill = () => {
+    drawLines();
     if (!r) return;
     let p = priceAt(r, book());
     let prob = Number(r.probability) || 0;
@@ -2127,6 +2139,7 @@ function placeSheet(id, opt = {}) {
     }
   }
   if ($("#pa") && r) $("#pa").onchange = refill;
+  if (r) drawLines();
   showRet();
   const sugg = parseFloat(stake) || 0;
   const nudge = () => {
@@ -2168,12 +2181,19 @@ function placeSheet(id, opt = {}) {
       multiArgs = { p_bet_type: sameGame ? "same_game_multi" : "multi", p_rec_ids: all.map(x => x.rec_id),
         p_description: all.map(x => `${x.selection}${lineTxt(x)}`).join(" + ") + (opt.kind ? " || " + opt.kind : ""), p_competition: null };
     }
+    const lines = {}; if (r) for (const x of lineLegs()) { const v = lineOf(x); if (v !== x.line && Number(v) !== Number(x.line)) lines[x.rec_id] = v; }
+    if (r && Object.keys(lines).length) {
+      const fix = x => lines[x.rec_id] != null ? { ...x, line: lines[x.rec_id] } : x;
+      if (multiArgs) multiArgs.p_description = [r, ...legsX].map(x => `${x.selection}${lineTxt(fix(x))}`).join(" + ") + (opt.kind ? " || " + opt.kind : "");
+      else desc = `${r.home_team} v ${r.away_team} | ${mkt(r.market)} | ${r.selection}${lineTxt(fix(r))}`;
+    }
     const args = { p_stake: s, p_price: p,
       p_bet_type: id === "pb" ? "powerball" : (id ? "single" : $("#pt").value),
       p_rec_ids: id === "pb" ? pbTicked().map(l => l.rec_id) : (id ? [Number(id)] : null),
       p_description: id === "pb" ? "POWERBALL: " + pbTicked().map(l => `${l.selection} ${odds(l.sportsbet_price)}`).join(" + ") : id ? desc : $("#pd").value.trim() || "Bet",
       p_competition: id ? null : $("#pc").value,
-      p_account: $("#pa") ? $("#pa").value : acct, p_bonus: bonusBet, ...(multiArgs || {}) };
+      p_account: $("#pa") ? $("#pa").value : acct, p_bonus: bonusBet, ...(multiArgs || {}),
+      ...(Object.keys(lines).length ? { p_lines: lines } : {}) };
     $("#pgo").disabled = true;
     const usedId = bonusBet && $("#pbid") ? $("#pbid").value : "";
     const { data: bid, error } = await sb.rpc("log_bet", args);
