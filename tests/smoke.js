@@ -107,6 +107,10 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (!(await p.locator('#sheet [data-r="void"]').count())) fail(`${name} amend: no void`);
       await p.click('#sno'); await p.waitForTimeout(200); }
     // Good value cards: tick two to make a multi; the value multi can be hidden.
+      { const p7 = await c.newPage(); await p7.addInitScript(() => { globalThis.__RECENT = true; localStorage.setItem('introSeen', '1'); localStorage.setItem('alertsSeen', '2000'); });
+        await p7.goto('http://app.test/?r=2'); await p7.waitForTimeout(4500);
+        if (!(await p7.locator('tr[data-bet="B8"]').isVisible())) fail(`${name} recent alert fallback: did not open the settled bet (tab ${await p7.evaluate(() => document.querySelector('#nav .on, #nav [aria-current]')?.dataset.tab)}, sheet ${await p7.locator('#sheet').isVisible()}, seen ${await p7.evaluate(() => localStorage.getItem('alertsSeen'))})`);
+        await p7.close(); }
       { const p6 = await c.newPage(); await p6.addInitScript(() => { globalThis.__PBPLACED = true; localStorage.setItem('introSeen', '1'); });
         await p6.goto('http://app.test/'); await p6.waitForTimeout(1800);
         const fs = p6.locator('details.funsec > summary'); if (await fs.count()) { await fs.first().click(); await p6.waitForTimeout(200); }

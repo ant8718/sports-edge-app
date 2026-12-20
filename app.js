@@ -414,12 +414,29 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("mess
 
 // Coming back to the app (from a phone alert, or after a while): fetch fresh data, so picks from alerts are there.
 let lastLoad = 0;
-document.addEventListener("visibilitychange", () => {
+// iPhone often shows the app before the worker has stored the tapped alert, so look a few times over ~3 seconds.
+const waitStash = async () => { for (const ms of [0, 300, 700, 1200]) { if (ms) await new Promise(r => setTimeout(r, ms)); const u = await takeStash(); if (u) return u; } return null; };
+// Fallback when no link arrives at all: an alert sent in the last 20 minutes that hasn't been seen here.
+// One such alert: go to it. More than one: open the bell. Opening the app by hand soon after an alert does the same, which is fine.
+let wokeAt = Date.now();
+function recentAlertFallback() {
+  if (!full || Date.now() - wokeAt > 30000 || Date.now() - lastAlert.t < 30000) return;
+  wokeAt = 0;
+  const seen = localStorage.getItem("alertsSeen") || "", since = new Date(Date.now() - 20 * 60000).toISOString();
+  const xs = (full.alerts || []).filter(a => a.sent_at > seen && a.sent_at > since);
+  if (!xs.length) return;
+  localStorage.setItem("alertsSeen", full.alerts[0].sent_at);
+  lastAlert = { u: "fallback", t: Date.now() };
+  if (xs.length === 1 && alertLive(xs[0])) goAlert(xs[0]); else alertsSheet(xs.length === 1 ? xs[0] : undefined);
+}
+document.addEventListener("visibilitychange", async () => {
   if (document.visibilityState !== "visible") return;
-  takeStash().then(u => {
-    if (u) handleAlert(u);
-    else if (full && Date.now() - lastLoad > 60000) load();
-  });
+  wokeAt = Date.now();
+  const u = await waitStash();
+  if (u) return handleAlert(u);
+  if (!full) return;
+  if (Date.now() - lastLoad > 20000) await load();
+  recentAlertFallback();
 });
 // Loads run one at a time: a refresh asked for during another runs once, right after it (so saves still see fresh data).
 // Two refreshes at once used to re-render after an alert had opened its item.
@@ -530,7 +547,7 @@ async function loadNow() {
   render();
   if (firstRun) introSheet(0);
   else if (pendingAlert) { const u = pendingAlert; pendingAlert = null; lastAlert = { u, t: Date.now() }; setTimeout(() => alertFromUrl(u)); }
-  else takeStash().then(u => { if (u) handleAlert(u); });
+  else if (wokeAt && Date.now() - wokeAt < 30000) waitStash().then(u => { if (u) handleAlert(u); else recentAlertFallback(); });
 }
 
 function header() {
