@@ -1375,7 +1375,9 @@ function renderTodayInner() {
     fun += `<div class="card pb"><div class="row"><div class="sel">${data.pb.length}-leg multi at ${odds(p.combined_price)}${cad("Can change after each price scan")}</div><span class="tag POWERBALL">POWER BALL</span></div>
       <div class="nums"><div><span>True win chance</span> <b>${(p.true_prob * 100).toFixed(1)}% (1 in ${Math.round(1 / p.true_prob)})</b></div>
       <div><span>Suggested</span> <b>${money(p.suggested_stake)}</b></div><div><span>Value</span> <b class="${ev >= 0 ? "won" : "lost"}">${pct(ev)}</b></div></div>
-      <div style="margin-top:10px">${data.pb.map(l => `<div class="leg"><div>${pico(l)}${esc(l.selection)}<div class="game">${esc(l.competition)} · ${esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></div>`).join("")}</div>
+      <div style="margin-top:10px">${data.pb.map(l => { const st = new Date(l.start_time) <= new Date();
+        return `<div class="leg"><div>${pico(l)}${esc(l.selection)}<div class="game">${esc(l.competition)} · ${st ? '<span class="lost">started: leave this leg out</span>' : esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></div>`; }).join("")}</div>
+      ${data.pb.some(l => new Date(l.start_time) <= new Date()) ? `<div class="muted" style="margin-top:6px">A leg has started. Place the rest as one multi; when you log it, untick the started leg and type the price your bookie shows.</div>` : ""}
       <div class="muted">Place it at ${esc(bookName(data.pb[0].book))}, all legs in one multi. It may price the multi a little differently: use the price it shows.</div>
       <button class="ghost" style="width:100%;margin-top:12px" id="placepb">I placed the Power Ball</button></div>`;
   }
@@ -2051,6 +2053,8 @@ function placeSheet(id, opt = {}) {
       <div id="legwrap" style="display:none"><input id="legq" placeholder="Search player, team or game" style="margin-top:8px">
       <div id="legbox" style="max-height:260px;overflow:auto;margin-top:8px"></div><div class="muted" id="multinfo" style="margin-top:6px"></div></div>` : ""}
     ${data.accts.length > 1 ? `<label>Account</label><select id="pa">${data.accts.map(a => `<option value="${a.account}"${a.account === acct ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>` : ""}
+    ${id === "pb" ? `<label>Legs you placed</label><div class="muted" style="font-size:13px">Untick any leg you couldn't get on (for example, the game had started).</div>${legs.map(l => { const st = new Date(l.start_time) <= new Date();
+      return `<label class="leg" style="display:flex;gap:10px;align-items:center;margin:0"><input type="checkbox" class="pbleg" value="${l.rec_id}" style="width:auto;margin:0"${st ? "" : " checked"}><div style="flex:1">${esc(l.selection)}<div class="game">${esc(l.competition)} · ${st ? '<span class="lost">started</span>' : esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></label>`; }).join("")}` : ""}
     <label>Odds you got</label><input id="pp" inputmode="decimal" value="${esc(price)}">
     <label>Stake ($)</label><input id="ps" inputmode="decimal" value="${esc(opt.bonus ? "" : opt.stake ? Number(opt.stake).toFixed(2) : stake)}"><div class="muted" id="pnudge" style="margin-top:6px"></div>
     <label>Paid with</label><div style="display:flex;gap:6px"><button class="${opt.bonus ? "ghost" : "primary"} small" style="width:auto;margin:0" id="paycash">Cash</button><button class="${opt.bonus ? "primary" : "ghost"} small" style="width:auto;margin:0" id="paybonus">Bonus bet</button></div>
@@ -2059,6 +2063,13 @@ function placeSheet(id, opt = {}) {
     <label id="bretw" style="display:none;gap:10px;align-items:center;margin-top:12px"><input type="checkbox" id="bret" style="width:auto;margin:0"><span>Bet return ticked<span class="muted" style="display:block;font-size:13px">The bookie's offer (Sportsbet has one) that gives a bonus bet back if just one leg fails.</span></span></label>
     <button class="primary" id="pgo">Save bet</button><button class="ghost" style="width:100%;margin-top:8px" id="pno">Cancel</button><div class="err" id="perr"></div>`);
   $("#pno").onclick = closeSheet;
+  // Power Ball: only the ticked legs are logged; the price is their product until he types the bookie's.
+  const pbTicked = () => id === "pb" ? legs.filter(l => document.querySelector(`.pbleg[value="${l.rec_id}"]`)?.checked) : [];
+  if (id === "pb") {
+    const pbRefill = () => { const t = pbTicked(); $("#pp").value = t.length ? odds(t.reduce((m, l) => m * Number(l.sportsbet_price), 1)) : ""; };
+    document.querySelectorAll(".pbleg").forEach(c => c.onchange = pbRefill);
+    if (legs.some(l => new Date(l.start_time) <= new Date())) pbRefill();
+  }
   let multi = false, nudgeOn = false;
   // Bet return only applies to multis.
   const showRet = () => { const m = id === "pb" || multi || (!id && $("#pt") && $("#pt").value !== "single"); $("#bretw").style.display = m ? "flex" : "none"; if (!m) $("#bret").checked = false; };
@@ -2147,6 +2158,7 @@ function placeSheet(id, opt = {}) {
     const bal = data.bank ? Number(data.bank.balance) : 0;
     const bonusBet = $("#pbonus").checked;
     if (!bonusBet && bal && s > bal * 0.2 && !confirm(`That's more than 20% of your balance (${money(bal * 0.2)}). Save anyway?`)) return;
+    if (id === "pb" && pbTicked().length < 2) return ($("#perr").textContent = "Tick the legs you placed (at least 2).");
     const legsX = r && multi ? extraLegs() : [];
     let multiArgs = null;
     if (r && multi && !legsX.length) return ($("#perr").textContent = "Tick at least one more leg, or choose Single.");
@@ -2158,8 +2170,8 @@ function placeSheet(id, opt = {}) {
     }
     const args = { p_stake: s, p_price: p,
       p_bet_type: id === "pb" ? "powerball" : (id ? "single" : $("#pt").value),
-      p_rec_ids: id === "pb" ? legs.map(l => l.rec_id) : (id ? [Number(id)] : null),
-      p_description: id ? desc : $("#pd").value.trim() || "Bet",
+      p_rec_ids: id === "pb" ? pbTicked().map(l => l.rec_id) : (id ? [Number(id)] : null),
+      p_description: id === "pb" ? "POWERBALL: " + pbTicked().map(l => `${l.selection} ${odds(l.sportsbet_price)}`).join(" + ") : id ? desc : $("#pd").value.trim() || "Bet",
       p_competition: id ? null : $("#pc").value,
       p_account: $("#pa") ? $("#pa").value : acct, p_bonus: bonusBet, ...(multiArgs || {}) };
     $("#pgo").disabled = true;

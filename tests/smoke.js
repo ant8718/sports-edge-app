@@ -329,6 +329,16 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     await p.reload(); await p.waitForTimeout(1500);
     if (!(await p.locator('main').innerText()).toLowerCase().includes("didn't finish")) fail(`${name} health: failed update not flagged`);
     await p.screenshot({ path: path.join(out, `${name}_Health.png`) });
+    // Power Ball log sheet: legs can be unticked and the price follows the ticked legs.
+    await p.click('nav >> text=Today'); await p.waitForTimeout(600);
+    if (!(await p.locator('details.funsec[open]').count())) { await p.click('details.funsec > summary'); await p.waitForTimeout(200); }
+    if (await p.locator('#placepb').count()) {
+      await p.locator('#placepb').scrollIntoViewIfNeeded(); await p.click('#placepb'); await p.waitForTimeout(300);
+      const nl = await p.locator('.pbleg').count(); if (nl < 2) fail(`${name} power ball: ${nl} legs in log sheet`);
+      const before = await p.inputValue('#pp'); await p.locator('.pbleg').first().uncheck(); await p.waitForTimeout(100);
+      if ((await p.inputValue('#pp')) === before) fail(`${name} power ball: price didn't follow the legs`);
+      await p.click('#pno'); await p.waitForTimeout(300);
+    } else fail(`${name} power ball: no I placed button`);
     // Our analysis: opens, shows both chances and reasons.
     await p.click('nav >> text=Admin'); await p.waitForTimeout(600);
     await p.click('details.an > summary'); await p.waitForTimeout(300);
