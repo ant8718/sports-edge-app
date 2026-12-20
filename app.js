@@ -2456,7 +2456,11 @@ async function refreshLive() {
   const due = legs.filter(l => new Date(l.start_time) < now + 15 * 60000 && ESPN[l.competition_id]);
   if (!due.length) return;
   const days = {};
-  due.forEach(l => { const d = new Date(new Date(l.start_time).getTime() - 8 * 3600e3).toISOString().slice(0, 10).replace(/-/g, ""); (days[l.competition_id + "|" + d] = 1); });
+  // ESPN files games under the US Eastern date (an NBL game at 5 PM Sydney is 1 AM ET, the same day as Sydney's).
+  // Ask for the Eastern date and, as before, the start less 8 hours, in case ESPN files it a day earlier.
+  const etDay = t => new Date(t).toLocaleDateString("en-CA", { timeZone: "America/New_York" }).replace(/-/g, "");
+  due.forEach(l => { const t = new Date(l.start_time).getTime();
+    [etDay(t), new Date(t - 8 * 3600e3).toISOString().slice(0, 10).replace(/-/g, "")].forEach(d => { days[l.competition_id + "|" + d] = 1; }); });
   try {
     for (const key of Object.keys(days)) {
       const [comp, d] = key.split("|");
