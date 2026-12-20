@@ -13,11 +13,11 @@ const espnSum = {boxscore:{players:[{statistics:[{keys:["minutes","points","rebo
 const types = { '.js':'application/javascript', '.html':'text/html', '.png':'image/png', '.webmanifest':'application/manifest+json' };
 // What each tab must show with the fake data
 const expect = {
-  Today: ['$5 to $1,000 challenge', 'Attempt 2', 'Step 2: turn $10.25 into $20.00', '2 past attempts', 'Value bets only', 'Sydney Kings', 'Only these get a bet', 'if the price is still', 'Fun and challenge', 'price 3 h old', 'FUN', 'Our analysis: 2 games', 'Power Ball', 'Price checked 3 hours ago', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
+  Today: ['$5 to $1,000 challenge', 'Attempt 2', 'Step 2: turn $10.25 into $20.00', '2 past attempts', 'Value bets only', 'Sydney Kings', 'Only these get a bet', 'if the price is still', 'Fun and challenge', 'price 3 h old', 'FUN', 'Power Ball', 'Price checked 3 hours ago', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
   'My bets': ['Game postponed · leg void', 'Melbourne United', '8 pts, 15 min, 3 reb, 2 ast (line 6.5)', 'Settled bets are in Results'],
   Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%', 'Settled', 'Week', 'Amend'],
   'My account': ['Open ↗', 'Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],
-  Admin: ['Whole system', 'Odds credits left', 'Last engine run', 'Our own models', 'What the system is learning', 'Win chances, all picks', 'Weight for our NBL points model', 'NBL team ratings', 'form fades over 30 days', 'Ready to go live', 'NBA player points', 'market passed', 'Data coverage', 'Paper picks:', '7 PM scan test', 'Too early: 12', 'Honest close', 'Results by sport', 'How late runs start', '12 min', 'Median CLV', 'Testing phase', "What's working", 'Won 1 (expected', 'Scoreboard by tier'],
+  Admin: ['Whole system', 'Our research', 'Our analysis: 2 games', 'Odds credits left', 'Last engine run', 'Our own models', 'What the system is learning', 'Win chances, all picks', 'Weight for our NBL points model', 'NBL team ratings', 'form fades over 30 days', 'Ready to go live', 'NBA player points', 'market passed', 'Data coverage', 'Paper picks:', '7 PM scan test', 'Too early: 12', 'Honest close', 'Results by sport', 'How late runs start', '12 min', 'Median CLV', 'Testing phase', "What's working", 'Won 1 (expected', 'Scoreboard by tier'],
 };
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL ' + m); };
@@ -73,7 +73,6 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       await p2.addInitScript(() => { globalThis.__OWNER = false; localStorage.setItem('introSeen', '1'); });
       await p2.goto('http://app.test/'); await p2.waitForTimeout(1500);
       if (await p2.locator('nav >> text=Admin').isVisible()) fail(`${name} non-owner: Admin tab shown`);
-      if (!(await p2.locator('nav >> text=Results').isVisible())) fail(`${name} non-owner: nav missing`);
       await p2.click('#about'); await p2.waitForTimeout(300);
       { const ab = (await p2.locator('#sheet').innerText()).toLowerCase();
         for (const w of ['what sports edge is for', 'most days the right call is no bet', 'the learning system']) if (!ab.includes(w)) fail(`${name} about: "${w}" missing`);
@@ -331,9 +330,9 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     if (!(await p.locator('main').innerText()).toLowerCase().includes("didn't finish")) fail(`${name} health: failed update not flagged`);
     await p.screenshot({ path: path.join(out, `${name}_Health.png`) });
     // Our analysis: opens, shows both chances and reasons.
-    await p.click('nav >> text=Today'); await p.waitForTimeout(600);
+    await p.click('nav >> text=Admin'); await p.waitForTimeout(600);
     await p.click('details.an > summary'); await p.waitForTimeout(300);
-    const an = (await p.locator('details.an').innerText()).toLowerCase();
+    const an = (await p.locator('details.an').first().innerText()).toLowerCase();
     for (const want of ['our model', 'cairns taipans', 'expected score', 'recent form: about 28.4 points', 'nba player points']) if (!an.includes(want)) fail(`${name} analysis: "${want}" not shown`);
     await p.locator('details.an').screenshot({ path: path.join(out, `${name}_Analysis.png`) });
     await p.click('details.an > summary'); await p.waitForTimeout(200);

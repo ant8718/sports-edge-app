@@ -697,7 +697,8 @@ function render() {
   app.querySelectorAll("[data-fun]").forEach(b => b.onclick = () => placeSheet(b.dataset.fun, { stake: 3 }));
   app.querySelectorAll("[data-bonuspb]").forEach(b => b.onclick = () => placeSheet("pb", { bonus: true }));
   const an = app.querySelector("details.an"); if (an) an.ontoggle = () => { anOpen = an.open; };
-  const fs = app.querySelector("details.funsec"); if (fs) fs.ontoggle = () => { funOpen = fs.open; };
+  const fs = app.querySelector("details.funsec:not(.ressec)"); if (fs) fs.ontoggle = () => { funOpen = fs.open; };
+  const rsx = app.querySelector("details.ressec"); if (rsx) rsx.ontoggle = () => { resOpen = rsx.open; };
   app.querySelectorAll("details[data-bs]").forEach(d => d.ontoggle = () => { betOpenState[d.dataset.bs] = d.open; });
   const anm = $("#anmore"); if (anm) anm.onclick = () => { anShown += 10; anOpen = true; render(); };
   app.querySelectorAll("[data-bday]").forEach(b => b.onclick = () => { bday = b.dataset.bday; render(); });
@@ -919,7 +920,7 @@ function bonusPicks(placed, book) {
     out.push({ pb: true, book, p: Number(x.combined_price), prob: Number(x.true_prob), keep: x.true_prob * (x.combined_price - 1) });
   return out.sort((a, b) => b.keep - a.keep);
 }
-let bday = "week", funOpen = false, funListOpen = false, weeklyOpen = false, pbOpen = false;
+let bday = "week", resOpen = false, funOpen = false, funListOpen = false, weeklyOpen = false, pbOpen = false;
 // Today's fun picks: chosen once per day (Sydney) and kept, so placing one doesn't bring up a new one.
 // Up to 5 of the closest-to-fair bets priced 1.50 to 3.50 in the next 30 hours. Matched to the latest scan by game, market and side.
 function funList() {
@@ -1322,9 +1323,8 @@ function renderTodayInner() {
   if (good.filter(r => !data.betOf[r.rec_id]).length >= 2) h += `<button class="primary" style="width:100%;margin-top:4px" id="gvmulti" disabled>Tick 2 or more Good value picks for a multi</button>`;
   h += valueMultiCard();
   if (good.length) h += multiBtn("mkmulti");
-  const lower = renderAnalysis(placed);
   h += renderBonus(placed);
-  h += `<h2>Research${cad("Updates after each price scan")}</h2>` + lower;
+
   // Fun bets: their own section at the end, kept apart from the value picks and the edge record.
   let fun = "";
   const fl = funList();
@@ -1657,6 +1657,8 @@ function renderRecord() {
       <div class="muted" style="margin-top:8px">Whether you bet them or not. "Expected" is how many our chances said should win. Winning more than expected means the model is underrating; fewer means it's too confident.</div></div>`;
   h += sportCard(rs);
   h += scoreboardCard();
+  // Our research (moved off Today 20/12, his call: Today is only what to bet). Proven models feed Good value instead.
+  { const ra = renderAnalysis(r => data.soloOf[r.rec_id]); if (ra) h += `<h2>Our research</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Where our own models rate a side above the market. No stake until a model beats the market over 50+ results; then its picks show on Today as Good value.</div>` + ra; }
   h += `<h2>Our own models</h2><div class="card">${shadowCard()}</div>`;
   h += learnerCard();
   h += `<h2>Is the model honest?</h2><div class="card">${calibration(decided)}</div>`;
@@ -2456,7 +2458,7 @@ function aboutSheet() {
       <li><b class="lost">DON'T BET</b>: below fair. The bookie has the edge, so it loses slowly over time, however likely it looks to win.</li>
       <li><b>CHECK FIRST</b>: one bookie is far above all the others. Usually a data error.</li></ul>
     <p><b>Likely to win isn't the same as a good bet.</b> The ring shows how often a pick wins. The green or red % shows what each $1 returns over time at that price. Only the second one decides whether to bet.</p>
-    <p><b>Our analysis:</b> what our own models think, under Research. Shown so you can follow them, with no stake until a model beats the market over 50+ results.</p>
+    <p><b>Our analysis:</b> what our own models think, shown to the admin under Our research. Once a model is proven, its picks show on Today as Good value. Shown so you can follow them, with no stake until a model beats the market over 50+ results.</p>
     <p><b>The learning system:</b> every morning, after the night's games are settled, it checks how our win chances compared with what actually happened, for each market and each of our models. It tests any adjustment on recent results it didn't learn from. A change only counts as proven when it clearly beats leaving things as they are, and it moves in small steps. Until then, it watches and doesn't touch your prices.</p>
     <p><b>Power Ball:</b> one fun 5 to 6 leg multi a day for a small stake. It loses on average and wins about 1 in 25.</p>
     <p><b>Player points:</b> an NBA model built from minutes played and scoring rates, checked at 10 AM after the injury news.</p>
