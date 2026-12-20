@@ -2421,7 +2421,11 @@ function legState(l) {
     txt = bits.join(", ") + ` (line ${line})` + gap + (g.detail && !done ? ` · ${fin.as}-${fin.hs} ${g.detail}` : "");
   }
   if (ok === null) return { st: done ? "pending" : "live", txt };
-  return done ? { st: ok ? "won" : "lost", txt } : { st: "live", txt: (ok ? "Winning · " : "Behind · ") + txt };
+  // Mid-game, all square on this leg's own terms (scores tied, or exactly on the line) is "Level", not "Behind".
+  const level = l.market === "h2h" ? sel !== "Draw" && fin.hs === fin.as
+    : l.market === "spreads" ? (homeSel ? fin.hs + line === fin.as : awaySel && fin.as + line === fin.hs)
+    : l.market === "totals" ? fin.hs + fin.as === line : false;
+  return done ? { st: ok ? "won" : "lost", txt } : { st: "live", txt: (level ? "Level · " : ok ? "Winning · " : "Behind · ") + txt };
 }
 function liveLegs(b) {
   const legs = data.openLegs.filter(l => l.bet_id === b.bet_id);
