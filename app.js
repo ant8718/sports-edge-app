@@ -1211,13 +1211,19 @@ function valueMultiCard() {
   if (!(m.stake > 0)) return `<div class="muted" style="margin:6px 0 4px;font-size:13px">There's a value multi today, but your loss limit is nearly used up, so no stake.</div>`;
   const vk = vmKey(m);
   if (hiddenVM()[vk] !== undefined) return `<div class="muted" style="margin:6px 0 4px;font-size:13px">Value multi hidden. <button class="ghost small" id="vmshow">Show again</button></div>`;
-  const b0 = data.betOf[m.legs[0].rec_id];
-  if (b0 && m.legs.every(r => data.betOf[r.rec_id] === b0) && !data.soloOf[m.legs[0].rec_id]) return `<div class="card muted">Placed. Today's value multi is under My bets.</div>`;
+  const vb = multiPlaced(m.legs);
+  if (vb) { const b = betById(vb); return b ? betStatusCard(b, "Value multi", "vmbet", "") : `<div class="card muted">Placed. Today's value multi is under My bets.</div>`; }
   return `<div class="card"><div class="row"><div class="sel">Value multi: ${m.legs.length} legs at ${odds(m.p)}${cad("Updates after each price scan")}</div><span class="tag GOOD_VALUE">MULTI</span></div>
     ${m.legs.map((r, i) => `<div class="setrow"><div style="min-width:0"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}${data.soloOf[r.rec_id] ? " · you have this single" : ""}</div></div><b>${odds(m.prices[i])}</b></div>`).join("")}
     <div class="nums"><div><span>${esc(bookName(m.book))}</span> <b>${odds(m.p)}</b></div><div><span>Win chance</span> <b>${(m.prob * 100).toFixed(0)}%</b></div><div><span>Value</span> <b class="won">${pct(m.ev)}</b></div><div><span>Stake</span> <b>${money(m.stake)}</b></div></div>
     <div class="verdict bet"><b>BET ${money(m.stake)}</b> at ${esc(bookName(m.book))} if the combined price is still ${odds(m.p)} or better. Each leg pays at least its fair price, so together they pay more than the chance is worth. Wins about ${Math.round(m.prob * 100)} in 100, so expect plenty of losses.${m.legs.length === 3 && m.book === "sportsbet" ? " Three legs, so it counts for Sportsbet bet-return offers if you have one." : ""}</div>
     <div class="acts"><button class="primary" data-vmulti="${m.legs.map(r => r.rec_id).join(",")}" data-book="${esc(m.book)}" data-stake="${m.stake}">I placed this multi</button><button class="ghost" data-vmhide="${esc(vk)}" data-until="${esc(m.legs.map(r => r.start_time).sort()[0])}">Hide</button></div><div class="bkrow">${bookLink(m.book)}</div></div>`;
+}
+// Placed already: an open bet with 2+ legs holds every leg of this multi (by game, market and side, so a leg he
+// also has as a single, or a later scan's new pick id, still counts).
+function multiPlaced(legs) {
+  const by = {}; (data.openLegs || []).forEach(l => { (by[l.bet_id] = by[l.bet_id] || new Set()).add(sideKey(l)); });
+  return (Object.entries(by).find(([, set]) => set.size >= 2 && legs.every(r => set.has(sideKey(r)))) || [])[0] || null;
 }
 // Value multis he hid: kept on this phone, keyed by the legs, until the first game starts. A different multi still shows.
 const VMKEY = "hiddenVM";
