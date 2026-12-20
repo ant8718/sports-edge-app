@@ -698,7 +698,7 @@ function render() {
   app.querySelectorAll("[data-bonuspb]").forEach(b => b.onclick = () => placeSheet("pb", { bonus: true }));
   const an = app.querySelector("details.an"); if (an) an.ontoggle = () => { anOpen = an.open; };
   const fs = app.querySelector("details.funsec"); if (fs) fs.ontoggle = () => { funOpen = fs.open; };
-  const pd = app.querySelector("details.pbplaced"); if (pd) pd.ontoggle = () => { pbOpen = pd.open; };
+  app.querySelectorAll("details[data-bs]").forEach(d => d.ontoggle = () => { betOpenState[d.dataset.bs] = d.open; });
   const anm = $("#anmore"); if (anm) anm.onclick = () => { anShown += 10; anOpen = true; render(); };
   app.querySelectorAll("[data-bday]").forEach(b => b.onclick = () => { bday = b.dataset.bday; render(); });
   app.querySelectorAll("details.bonusd").forEach(d => d.ontoggle = () => { bopen[d.dataset.bk] = d.open;
@@ -766,7 +766,7 @@ on("alimit", limitSheet); on("asettings", settingsSheet); app.querySelectorAll("
     rf.textContent = "Refreshing…"; rf.disabled = true;
     if (navigator.serviceWorker) { const r = await navigator.serviceWorker.getRegistration(); if (r) r.update(); }
     await load();
-    toast("Up to date. Prices update at 6 AM, NBA and player points at 10 AM, NBL at 4:30 PM, soccer at 10:30 PM.");
+    toast("Up to date. Prices update at 6 AM, player points at 10 AM, and each sport again shortly before its first game.");
   };
 }
 
@@ -1287,6 +1287,20 @@ function renderToday() {
   try { return renderTodayInner() + (nHid ? `<button class="ghost small" style="width:100%;margin-top:8px" id="unhide">${nHid} hidden card${nHid === 1 ? "" : "s"} · Show again</button>` : ""); }
   finally { data.today = all; }
 }
+// A bet from the fun section, found among open or settled bets (not filtered by sport).
+const betById = id => id && ((full.open || []).find(b => b.bet_id === id) || (full.results || []).find(b => b.bet_id === id));
+// Status card for a placed fun bet or Power Ball: running (tap for live legs) or won / lost / void with each leg's result.
+const betOpenState = {};
+function betStatusCard(b, label, cls, next) {
+  const bon = data.bonusOf[b.bet_id], open = !b.result;
+  const pays = bon ? b.stake * (b.price - 1) : b.stake * b.price;
+  const head = open ? `${label} placed ✓` : b.result === "won" ? `${label} won ✓` : b.result === "lost" ? `${label} lost` : `${label} ${RES[b.result] || b.result}`;
+  const sub = open ? `${money(b.stake)}${bon ? " bonus bet" : ""} at ${odds(b.price)} · tap to follow the legs`
+    : `${money(b.stake)}${bon ? " bonus bet" : ""} at ${odds(b.price)} · <span class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}</span> · settled ${esc(when(b.settled_at))}`;
+  const body = open ? (liveLegs(b) || legList(b)) + `<div class="nums"><div><span>${bon ? "Bonus bet" : "Stake"}</span> <b>${money(b.stake)}</b></div><div><span>Odds</span> <b>${odds(b.price)}</b></div><div><span>${bon ? "Pays if it wins" : "Returns"}</span> <b>${money(pays)}</b></div></div>`
+    : (legLines(b.bet_id) || legList(b)) + `<div class="muted" style="margin-top:8px">It's also in Results.</div>`;
+  return `<details class="card pb ${cls}" data-bs="${esc(b.bet_id)}"${betOpenState[b.bet_id] ? " open" : ""}><summary><div class="sel">${head}</div><div class="game">${sub}</div></summary>${body}${next ? `<div class="muted" style="margin-top:8px">${next}</div>` : ""}</details>`;
+}
 function renderTodayInner() {
   const placed = r => data.soloOf[r.rec_id];   // bet as a single: hide it as a single
   const good = data.today.filter(r => r.tier === "GOOD_VALUE" && !placed(r));
@@ -1320,15 +1334,16 @@ function renderTodayInner() {
           ${done ? `<span class="won" style="white-space:nowrap">✓ ${inMulti ? "In a multi" : "Placed"}</span>` : `<button class="ghost small" style="width:auto;margin:0" data-fun="${r.rec_id}">I placed it</button>`}</div>`; }).join("")}
       ${fl.filter(r => !used(r)).length >= 2 ? `<button class="ghost" style="width:100%;margin-top:10px" id="funmulti" disabled>Tick 2 or more to make a multi</button>
       <div class="muted" style="margin-top:6px;font-size:13px">A multi of fun picks loses a bit more on average than the singles, because each leg's bookie margin multiplies. Keep it small.</div>` : ""}</details>`;
+    // Each bet made from today's fun picks: live legs while running, won or lost once settled.
+    const fbets = [...new Set(fl.filter(used).map(r => data.betOf[r.rec_id]))].map(betById).filter(Boolean);
+    fun += fbets.map(b => betStatusCard(b, (legsOf(b) || []).length > 1 ? "Fun multi" : "Fun pick", "funbet", "")).join("");
+    if (nPlaced) fun += `<div class="muted" style="margin:-2px 0 10px;font-size:13px">New fun picks: tomorrow morning, after the 6 AM scan.</div>`;
   }
   if (data.pb.length && data.pb.some(r => data.betOf[r.rec_id])) {
-    // Placed: tap to see the bet itself, with each leg's live status (same as My bets).
-    const pbb = (data.open || []).find(b => b.bet_id === data.betOf[data.pb.find(r => data.betOf[r.rec_id]).rec_id]);
-    fun += pbb ? `<details class="card pb pbplaced"${pbOpen ? " open" : ""}><summary><div class="sel">Power Ball placed ✓</div>
-        <div class="game">${money(pbb.stake)} at ${odds(pbb.price)}${data.bonusOf[pbb.bet_id] ? " (bonus bet)" : ""} · tap to follow the legs</div></summary>
-        ${liveLegs(pbb) || legList(pbb)}
-        <div class="nums"><div><span>${data.bonusOf[pbb.bet_id] ? "Bonus bet" : "Stake"}</span> <b>${money(pbb.stake)}</b></div><div><span>Odds</span> <b>${odds(pbb.price)}</b></div><div><span>${data.bonusOf[pbb.bet_id] ? "Pays if it wins" : "Returns"}</span> <b>${money(data.bonusOf[pbb.bet_id] ? pbb.stake * (pbb.price - 1) : pbb.stake * pbb.price)}</b></div></div></details>`
-      : `<div class="card muted">Placed. Today's Power Ball is in Results.</div>`;
+    // Placed: follow it here until the day ends; live legs while running, the result once settled.
+    const pbb = betById(data.betOf[data.pb.find(r => data.betOf[r.rec_id]).rec_id]);
+    fun += pbb ? betStatusCard(pbb, "Power Ball", "pbplaced", "Next Power Ball: after tomorrow's 6 AM scan.")
+      : `<div class="card muted">Power Ball placed. Next one: after tomorrow's 6 AM scan.</div>`;
   } else if (data.pb.length) {
     const p = data.pb[0];
     const ev = p.combined_price * p.true_prob - 1;
@@ -2337,7 +2352,8 @@ const LOGO = (px) => `<svg class="logo" width="${px}" height="${px}" viewBox="0 
   <path d="M330 432 L362 352 L394 432"/><path d="M344 404 H380"/><path d="M452 370 C444 352 412 350 410 372 C408 392 452 392 450 414 C448 436 414 440 404 424"/></g></svg>`;
 // Calm scanning radar for days with nothing worth betting.
 // Next price scan (Sydney time; GitHub usually starts runs 30-40 minutes late).
-const SCANS = [[6, 0, "all sports"], [10, 0, "NBA"], [16, 30, "NBL"], [19, 0, "tomorrow's games"], [22, 30, "soccer"]];
+// Since 20/12 each sport is also re-priced at the last run before its first game (pre-start checks), so these are the fixed ones.
+const SCANS = [[6, 0, "all sports"], [10, 0, "NBA player points"], [19, 0, "tomorrow's games"]];
 function nextScan() {
   const now = new Date(new Date().toLocaleString("en-US", { timeZone: TZ }));
   const m = now.getHours() * 60 + now.getMinutes();
