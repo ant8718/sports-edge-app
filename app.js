@@ -1281,7 +1281,7 @@ function funMulti(fl) {
 function funMultiHtml(fm, bare) {
   if (!fm || !(fm.stake > 0)) return "";
   return `<div${bare ? "" : ` class="card" style="margin:8px 0;background:var(--bg2,rgba(255,255,255,.03))"`}><div class="sel">Fun multi: ${fm.legs.length} legs at ${esc(bookName(fm.book))}, about ${odds(fm.p)}</div>
-          ${fm.legs.map((r, i) => `<div class="leg"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}<div class="game">${esc(r.competition)} · ${esc(when(r.start_time))}</div></div><b>${odds(fm.prices[i])}</b></div>`).join("")}
+          ${fm.legs.map((r, i) => `<div class="leg"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}<div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div></div><b>${odds(fm.prices[i])}</b></div>`).join("")}
           <div class="game" style="margin-top:6px">Wins about ${Math.round(fm.prob * 100)} in 100 · ${fm.ev >= 0 ? "about break-even" : `loses about ${Math.round(-fm.ev * 100)}c per $1`}. All legs at one bookie, so it's one bet.${fm.legs.length === 3 && fm.book === "sportsbet" ? " Three legs, so it counts for Sportsbet bet-return offers." : ""}</div>
           <button class="ghost" style="width:100%;margin-top:10px" data-fmulti="${fm.legs.map(r => r.rec_id).join(",")}" data-book="${esc(fm.book)}" data-stake="${fm.stake}">I placed this fun multi (${money(fm.stake)})</button>
           <div class="bkrow">${bookLink(fm.book)}</div></div>`;
@@ -1376,7 +1376,7 @@ function renderTodayInner() {
       <div class="nums"><div><span>True win chance</span> <b>${(p.true_prob * 100).toFixed(1)}% (1 in ${Math.round(1 / p.true_prob)})</b></div>
       <div><span>Suggested</span> <b>${money(p.suggested_stake)}</b></div><div><span>Value</span> <b class="${ev >= 0 ? "won" : "lost"}">${pct(ev)}</b></div></div>
       <div style="margin-top:10px">${data.pb.map(l => { const st = new Date(l.start_time) <= new Date();
-        return `<div class="leg"><div>${pico(l)}${esc(l.selection)}<div class="game">${esc(l.competition)} · ${st ? '<span class="lost">started: leave this leg out</span>' : esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></div>`; }).join("")}</div>
+        return `<div class="leg"><div>${pico(l)}${esc(l.selection)}<div class="game">${esc(l.competition)} · ${esc(l.home_team || "")}${l.home_team ? " v " + esc(l.away_team) + " · " : ""}${st ? '<span class="lost">started: leave this leg out</span>' : esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></div>`; }).join("")}</div>
       ${data.pb.some(l => new Date(l.start_time) <= new Date()) ? `<div class="muted" style="margin-top:6px">A leg has started. Place the rest as one multi; when you log it, untick the started leg and type the price your bookie shows.</div>` : ""}
       <div class="muted">Place it at ${esc(bookName(data.pb[0].book))}, all legs in one multi. It may price the multi a little differently: use the price it shows.</div>
       <button class="ghost" style="width:100%;margin-top:12px" id="placepb">I placed the Power Ball</button></div>`;
@@ -2054,7 +2054,7 @@ function placeSheet(id, opt = {}) {
       <div id="legbox" style="max-height:260px;overflow:auto;margin-top:8px"></div><div class="muted" id="multinfo" style="margin-top:6px"></div></div>` : ""}
     ${data.accts.length > 1 ? `<label>Account</label><select id="pa">${data.accts.map(a => `<option value="${a.account}"${a.account === acct ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>` : ""}
     ${id === "pb" ? `<label>Legs you placed</label><div class="muted" style="font-size:13px">Untick any leg you couldn't get on (for example, the game had started).</div>${legs.map(l => { const st = new Date(l.start_time) <= new Date();
-      return `<label class="leg" style="display:flex;gap:10px;align-items:center;margin:0"><input type="checkbox" class="pbleg" value="${l.rec_id}" style="width:auto;margin:0"${st ? "" : " checked"}><div style="flex:1">${esc(l.selection)}<div class="game">${esc(l.competition)} · ${st ? '<span class="lost">started</span>' : esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></label>`; }).join("")}` : ""}
+      return `<label class="leg" style="display:flex;gap:10px;align-items:center;margin:0"><input type="checkbox" class="pbleg" value="${l.rec_id}" style="width:auto;margin:0"${st ? "" : " checked"}><div style="flex:1">${esc(l.selection)}<div class="game">${esc(l.competition)} · ${esc(l.home_team || "")}${l.home_team ? " v " + esc(l.away_team) + " · " : ""}${st ? '<span class="lost">started</span>' : esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></label>`; }).join("")}` : ""}
     <label>Odds you got</label><input id="pp" inputmode="decimal" value="${esc(price)}">
     <label>Stake ($)</label><input id="ps" inputmode="decimal" value="${esc(opt.bonus ? "" : opt.stake ? Number(opt.stake).toFixed(2) : stake)}"><div class="muted" id="pnudge" style="margin-top:6px"></div>
     <label>Paid with</label><div style="display:flex;gap:6px"><button class="${opt.bonus ? "ghost" : "primary"} small" style="width:auto;margin:0" id="paycash">Cash</button><button class="${opt.bonus ? "primary" : "ghost"} small" style="width:auto;margin:0" id="paybonus">Bonus bet</button></div>
