@@ -1902,10 +1902,10 @@ function placeSheet(id, opt = {}) {
     <label id="bretw" style="display:none;gap:10px;align-items:center;margin-top:12px"><input type="checkbox" id="bret" style="width:auto;margin:0"><span>Bet return ticked<span class="muted" style="display:block;font-size:13px">The bookie's offer (Sportsbet has one) that gives a bonus bet back if just one leg fails.</span></span></label>
     <button class="primary" id="pgo">Save bet</button><button class="ghost" style="width:100%;margin-top:8px" id="pno">Cancel</button><div class="err" id="perr"></div>`);
   $("#pno").onclick = closeSheet;
-  let multi = false;
+  let multi = false, nudgeOn = false;
   // Bet return only applies to multis.
   const showRet = () => { const m = id === "pb" || multi || (!id && $("#pt") && $("#pt").value !== "single"); $("#bretw").style.display = m ? "flex" : "none"; if (!m) $("#bret").checked = false; };
-  if ($("#pt")) $("#pt").addEventListener("change", showRet);
+  if ($("#pt")) $("#pt").addEventListener("change", () => { showRet(); if (nudgeOn) nudge(); });
   // Multi: tick other picks as legs; the price fills in as the product at the chosen account.
   const book = () => ($("#pa") ? $("#pa").value : acct);
   const extraLegs = () => [...document.querySelectorAll("#legbox input:checked")].map(c => findRec(c.value));
@@ -1951,7 +1951,7 @@ function placeSheet(id, opt = {}) {
       const hint = $("#leghint"); if (hint) hint.textContent = t ? (shown ? "" : `Nothing found for "${t}".`) : (shown ? "Recommended picks are listed. Search to add anything else." : "No other recommended picks right now. Search to add any line."); };
     $("#legq").oninput = legFilter; legFilter();
     const setType = m => { multi = m; $("#tsingle").className = (m ? "ghost" : "primary") + " small"; $("#tmulti").className = (m ? "primary" : "ghost") + " small";
-      $("#legwrap").style.display = m ? "block" : "none"; refill(); showRet(); };
+      $("#legwrap").style.display = m ? "block" : "none"; refill(); showRet(); if (nudgeOn) nudge(); };
     $("#tsingle").onclick = () => setType(false); $("#tmulti").onclick = () => setType(true);
     if (opt.legs && opt.legs.length) {
       opt.legs.forEach(id => { const c = document.querySelector(`#legbox input[value="${id}"]`); if (c) c.checked = true; });
@@ -1963,7 +1963,12 @@ function placeSheet(id, opt = {}) {
   const sugg = parseFloat(stake) || 0;
   const nudge = () => {
     const v = parseFloat($("#ps").value) || 0;
-    $("#pnudge").textContent = $("#pbonus").checked ? "Bonus bet: it won't come out of your balance. A win pays the winnings only." : sugg > 0 && v > sugg * 1.25 ? `That's ${money(v - sugg)} above the suggested ${money(sugg)} (${(v / sugg).toFixed(1)}x). Your call.` : "";
+    // Multis: a gentle note above the larger of $5 and 3% of balance (his choice 20/12: warn, never block).
+    const isMulti = multi || (!id && $("#pt") && ["multi", "same_game_multi"].includes($("#pt").value));
+    const bal = data.bank ? Number(data.bank.balance) : 0, cap = Math.max(5, bal * 0.03);
+    $("#pnudge").textContent = $("#pbonus").checked ? "Bonus bet: it won't come out of your balance. A win pays the winnings only."
+      : isMulti && v > cap ? `Big stake for a multi. Keep multis to ${money(cap)} or less: each leg adds the bookie's margin, so they lose more often than they feel. Your call.`
+      : sugg > 0 && v > sugg * 1.25 ? `That's ${money(v - sugg)} above the suggested ${money(sugg)} (${(v / sugg).toFixed(1)}x). Your call.` : "";
   };
   // Which held bonus bet this uses (at the chosen account); picking one fills in its amount as the stake.
   const credits = () => (full.bonusHeld || []).filter(c => c.account === book());
@@ -1974,6 +1979,7 @@ function placeSheet(id, opt = {}) {
     const fill = () => { const o = sel.selectedOptions[0]; if (o && o.dataset.amt) { $("#ps").value = Number(o.dataset.amt).toFixed(2); nudge(); } };
     if (sel) { sel.onchange = fill; fill(); }
   };
+  nudgeOn = true;
   $("#ps").oninput = nudge; $("#pbonus").onchange = () => { bonusPick(); nudge(); }; nudge(); bonusPick();
   const payWith = b => { $("#pbonus").checked = b; $("#paycash").className = (b ? "ghost" : "primary") + " small"; $("#paybonus").className = (b ? "primary" : "ghost") + " small"; bonusPick(); nudge(); };
   $("#paycash").onclick = () => payWith(false); $("#paybonus").onclick = () => payWith(true);

@@ -117,6 +117,9 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
         const mi = await p4.locator('#multinfo').innerText();
         if (!mi.includes('2 legs')) fail(`${name} gv multi sheet: ${mi}`);
         if (await p4.inputValue('#ps') !== '1.05') fail(`${name} gv multi stake: ${await p4.inputValue('#ps')}`);
+        if ((await p4.locator('#pnudge').innerText()).includes('Big stake')) fail(`${name} multi warning shown on a small stake`);
+        await p4.fill('#ps', '20'); await p4.waitForTimeout(100);
+        if (!(await p4.locator('#pnudge').innerText()).includes('Big stake for a multi')) fail(`${name} multi warning missing on $20`);
         await p4.click('#pno'); await p4.waitForTimeout(200); }
       const vh = p4.locator('[data-vmhide]');
       if (await vh.count()) { await vh.first().click(); await p4.waitForTimeout(400);
