@@ -480,6 +480,7 @@ async function loadNow() {
     Promise.resolve(sb.from("v_bet_legs").select("*").order("start_time")).then(r => r.error ? { data: [] } : r),
     Promise.resolve(sb.from("v_news_flags").select("*")).then(r => r.error ? { data: [] } : r),
     Promise.resolve(sb.from("bet_return_events").select("*")).then(r => r.error ? { data: [] } : r),
+    Promise.resolve(sb.from("v_rec_actuals").select("*").order("rec_id", { ascending: false }).limit(1500)).then(r => r.error ? { data: [] } : r),
   ]);
   const err = q.find(r => r.error);
   // A failed refresh keeps what's on screen; only a first load with nothing to show says so (with a retry).
@@ -489,7 +490,7 @@ async function loadNow() {
     const rt = $("#retry"); if (rt) rt.onclick = () => load();
     return;
   }
-  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal, learner, coverage, evening, alerts, betLegs, news, betRet] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal, learner, coverage, evening, alerts, betLegs, news, betRet, recAct] = q.map(r => r.data);
   const acctOf = {}, bonusOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; bonusOf[a.bet_id] = !!a.bonus; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
@@ -540,7 +541,8 @@ async function loadNow() {
   (news || []).forEach(f => { const m = f.rec_id != null ? newsRec : newsLeg, k = f.rec_id != null ? f.rec_id : f.leg_id;
     if (!m[k] || rank[f.level] > rank[m[k].level]) m[k] = f; });
   const betReturn = {}; (betRet || []).forEach(e => { (betReturn[e.bet_id] = betReturn[e.bet_id] || {})[e.kind] = true; });
-  full = { betReturn, newsRec, newsLeg, legsOf, alerts: alerts || [], evening: evening || [], coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [], soloOf };
+  const actOf = {}; (recAct || []).forEach(x => { actOf[x.rec_id] = x; });
+  full = { actOf, betReturn, newsRec, newsLeg, legsOf, alerts: alerts || [], evening: evening || [], coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [], soloOf };
   const firstRun = !localStorage.getItem("introSeen");
   if (!firstRun) celebrate(results);   // no confetti over the intro
   refreshLive();
@@ -1228,6 +1230,21 @@ function multiPlaced(legs) {
 }
 // Which suggestion a multi came from (tagged when logged from the card; BET-20261220-08 predates the tag).
 const multiKind = b => b.bet_id === "BET-20261220-08" ? "value multi" : (String(b.notes || "").split(" || ")[1] || "").trim();
+// What actually happened to a pick (Admin record): the player's box line for props, the final score otherwise.
+const n0 = v => v == null ? "-" : Number(v) % 1 ? Number(v).toFixed(1) : String(Number(v));
+function recActual(r) {
+  const x = (full.actOf || {})[r.rec_id]; if (!x) return "";
+  let t;
+  if (r.market === "player_points") {
+    if (x.played === false) t = "Did not play";
+    else if (x.points == null) return "";
+    else t = `<b>${n0(x.points)} pts</b> (${Number(x.points) > Number(r.line) ? "over" : "under"} ${n0(r.line)}) · ${n0(x.rebounds)} reb · ${n0(x.assists)} ast · ${n0(Math.round(x.minutes || 0))} min`;
+  } else if (x.home_score != null) {
+    t = `Final: ${esc(r.home_team)} <b>${n0(x.home_score)}</b> - <b>${n0(x.away_score)}</b> ${esc(r.away_team)}`;
+    if (r.market === "totals") t += ` · total ${n0(Number(x.home_score) + Number(x.away_score))}`;
+  } else return "";
+  return `<div class="game">${t}</div>`;
+}
 // Value multis he hid: kept on this phone, keyed by the legs, until the first game starts. A different multi still shows.
 const VMKEY = "hiddenVM";
 const vmKey = m => m.legs.map(r => String(r.rec_id)).sort().join(",");
@@ -1683,7 +1700,7 @@ function renderRecord() {
     <div class="muted" style="margin-top:10px">Profit is per $1 on every pick, bet or not. A group needs about 50 settled picks before it means much, and with this many groups one will look good by luck.</div>`
     : `<div class="empty">No settled picks yet.</div>`}</div>`;
   h += `<h2>Latest</h2>` + (rs.length ? `<div class="card"><table><tr><th>Pick</th><th>Odds</th><th>Result</th></tr>${rs.slice(0, 80).map(r =>
-    `<tr><td>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}<div class="game">${esc(TIER[r.tier] || r.tier)} · ${esc(day(r.start_time))} · ${esc(r.home_team)} v ${esc(r.away_team)}</div></td>
+    `<tr><td>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}<div class="game">${esc(TIER[r.tier] || r.tier)} · ${esc(day(r.start_time))} · ${esc(r.home_team)} v ${esc(r.away_team)}</div>${recActual(r)}</td>
      <td>${odds(r.price)}</td><td class="${r.result === "won" ? "won" : r.result === "lost" ? "lost" : "void"}">${RES[r.result] || r.result}</td></tr>`).join("")}</table></div>`
     : `<div class="card empty">Nothing settled in this period.</div>`);
   return h;
