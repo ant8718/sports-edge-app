@@ -534,7 +534,16 @@ async function loadNow() {
     - open.filter(b => !bonusOf[b.bet_id]).reduce((t, b) => t + Number(b.stake || 0), 0) : Infinity;
   const todayP = today.filter(r => !hidden.includes(r.competition)).map(r => r.suggested_stake > 0
     ? { ...r, suggested_stake: capStake(Math.round(Math.min(r.suggested_stake * mult, capAmt) * 100) / 100) } : r);
-  const pbRun = pb.length ? pb.filter(r => r.run_id === (run && run.run_id)) : [];
+  // The latest scan's Power Ball; if that scan skipped a sport and built none, the newest one from the last day
+  // that still has a leg to come (his report 23/12: the 6 AM NBL-only scan left Today with no Power Ball).
+  let pbRun = pb.length ? pb.filter(r => r.run_id === (run && run.run_id)) : [];
+  if (!pbRun.length && pb.length) {
+    const t0 = Date.now(), gs = [...new Set(pb.map(r => r.group_id))]
+      .map(g => pb.filter(r => r.group_id === g))
+      .filter(ls => t0 - new Date(ls[0].created_at) < 24 * 36e5 && ls.some(l => new Date(l.start_time) > t0))
+      .sort((a, b) => new Date(b[0].created_at) - new Date(a[0].created_at));
+    pbRun = gs[0] || [];
+  }
   const latestPb = pbRun.some(l => hidden.includes(l.competition)) ? [] : pbRun;
   isAdmin = owner === true;
   $("#nav [data-tab=record]").hidden = !isAdmin;
