@@ -790,7 +790,7 @@ on("alimit", limitSheet); on("asettings", settingsSheet); app.querySelectorAll("
 function stakeAdvice(r) {
   const bal = data.bank ? Number(data.bank.balance) : 0;
   const st = Number(r.suggested_stake) || 0;
-  if (!bal || !st) return "";
+  if (!bal || !st || priceAge(r) >= 2) return "";
   const share = st / bal;
   const props = r.market === "player_points";
   return `<div class="muted" style="margin-top:8px">Bet it as a single: ${money(st)} is ${(share * 100).toFixed(1)}% of your ${money(bal)}. ${props
@@ -827,8 +827,11 @@ function whyThis(r) {
 }
 
 // The call on each card in plain words: bet (how much, where, down to what price) or don't, and why.
+const priceAge = r => r.created_at ? (Date.now() - new Date(r.created_at).getTime()) / 36e5 : 0;
 function callOf(r, book) {
   const per = Math.round(Math.abs(r.ev) * 100), wins = Math.round(r.probability * 100);
+  // A value price over 2 hours old is not a bet yet: prices move, and the pre-start check prices it again before the start.
+  if (r.tier === "GOOD_VALUE" && priceAge(r) >= 2) return `<div class="verdict"><b>WAIT: PRICE ${Math.floor(priceAge(r))} H OLD</b> · it was value at ${odds(r.sportsbet_price)} when we checked, but prices move. Don't bet on it yet. We check it again in the hours before the start, and if it's still value this card says BET.</div>`;
   if (r.tier === "GOOD_VALUE") return `<div class="verdict bet"><b>${r.suggested_stake > 0 ? `BET ${money(r.suggested_stake)}` : (limitLeft < MIN_STAKE ? "VALUE, BUT YOUR LOSS LIMIT IS NEARLY USED" : "VALUE, NO STAKE NOW")}</b> at ${esc(bookName(book))}, if the price is still ${odds(r.worth_it_at)} or better. Wins about ${wins} in 100; the price pays more than that chance is worth (about +${per}c per $1 over time).</div>`;
   if (r.tier === "LEAN") return `<div class="verdict"><b>NO BET</b> · close to fair: about break-even over time. Wins about ${wins} in 100, but the price only just pays for that.</div>`;
   if (r.tier === "PICK") return `<div class="verdict no"><b>DON'T BET</b> · below fair: the bookie has the edge (about -${per}c per $1). Wins about ${wins} in 100, but the price is too short for that chance.</div>`;
@@ -856,12 +859,6 @@ function clvWarn() {
   const m = xs.reduce((a, r) => a + (r.price * r.close_prob - 1), 0) / xs.length;
   return m > 0 ? "" : `<div class="card warnb"><b>Recent value picks aren't beating the closing price</b> (last ${xs.length}: ${pct(m)}). The edge may not be real right now. Consider smaller stakes or skipping.</div>`;
 }
-// Prices move. Once a pick's price is over 2 hours old, say so and give the lowest price still worth taking.
-function staleNote(r) {
-  const age = (Date.now() - new Date(r.created_at).getTime()) / 36e5;
-  if (!(age >= 2)) return "";
-  return `<div class="stale">Price checked ${age < 24 ? Math.floor(age) + " hours ago" : esc(when(r.created_at))}. Check it's still ${odds(r.worth_it_at)} or better before you bet. Below that, skip it.</div>`;
-}
 const gvTicked = new Set();   // Good value cards ticked for a multi (until saved)
 function recCard(r, withButton) {
   const prices = recPrices(r);
@@ -871,13 +868,12 @@ function recCard(r, withButton) {
   return `<div class="card pc${gv ? " hot" : ""}" data-rec="${r.rec_id}"><div class="row"><div style="min-width:0"><div class="sel">${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div>
     <div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(mkt(r.market))}</div></div><span class="tag ${r.tier}">${TIER[r.tier] || r.tier}</span></div>
     <div class="pick-main">${ring(r.probability)}<span class="pill">${odds(bp)}</span>
-      <div class="kv">${gv ? "Stake" : esc(bookName(bb))}<b>${gv ? money(r.suggested_stake) : "Fair " + odds(r.fair_price)}</b></div>
+      <div class="kv">${gv ? "Stake" : esc(bookName(bb))}<b>${gv ? (priceAge(r) >= 2 ? "Wait" : money(r.suggested_stake)) : "Fair " + odds(r.fair_price)}</b></div>
       ${gv ? `<div class="kv">Fair<b>${odds(r.fair_price)}</b></div>` : ""}
       <span class="badge ${r.ev >= 0 ? "up" : "down"}" style="margin-left:auto">${pct(r.ev)}</span></div>
     ${(full.newsRec || {})[r.rec_id] ? newsCall(full.newsRec[r.rec_id], r) : callOf(r, bb)}
-    ${gv ? staleNote(r) : ""}
     ${gv && withButton && !logged && BOOK_URL[bb] ? `<div class="bkrow">${bookLink(bb)}</div>` : ""}
-    <div class="row pcfoot">${tipIn(r.start_time)}${gv && withButton && !logged ? `<label class="gvt"><input type="checkbox" class="gvtick" value="${r.rec_id}"${gvTicked.has(String(r.rec_id)) ? " checked" : ""}>Multi</label>` : ""}<span class="age">${r.created_at ? ageTxt(r.created_at) : ""}</span><span class="more-t">Details</span></div>
+    <div class="row pcfoot">${tipIn(r.start_time)}${gv && withButton && !logged && priceAge(r) < 2 ? `<label class="gvt"><input type="checkbox" class="gvtick" value="${r.rec_id}"${gvTicked.has(String(r.rec_id)) ? " checked" : ""}>Multi</label>` : ""}<span class="age">${r.created_at ? ageTxt(r.created_at) : ""}</span><span class="more-t">Details</span></div>
     <div class="more">
       <div class="books">${(prices.length ? prices : [[bb, bp]]).map(([b, p], i) =>
         `<span class="book${i === 0 && prices.length > 1 ? " best" : ""}"><i style="background:${bookCol(b)}"></i>${esc(bookName(b))} <b>${odds(p)}</b></span>`).join("")}</div>
@@ -1037,13 +1033,13 @@ function analysisPicks() {
   }
   return Object.values(best).filter(x => x.d > 0).sort((a, b) => b.d - a.d);
 }
-// Picks to offer first when building a multi: Good value, then Our analysis, games not started yet.
+// Picks to offer first when building a multi: Good value only, games not started yet.
 function recommended() {
   const now = new Date(), seen = new Set(), out = [];
   const add = (r, why) => { if (r && !seen.has(String(r.rec_id)) && new Date(r.start_time) > now) { seen.add(String(r.rec_id)); out.push({ r, why }); } };
-  data.today.filter(r => r.tier === "GOOD_VALUE").sort((a, b) => b.ev - a.ev).forEach(r => add(r, "Good value"));
-  // Skip a model pick on the other side of a game and market already listed.
-  analysisPicks().forEach(x => { if (!out.some(o => o.r.event_id === x.r.event_id && o.r.market === x.r.market && o.r.market !== "player_points")) add(x.r, "Our analysis"); });
+  data.today.filter(r => r.tier === "GOOD_VALUE" && priceAge(r) < 2).sort((a, b) => b.ev - a.ev).forEach(r => add(r, "Good value"));
+  // Only Good value is recommended. Our analysis picks are research (Admin) until a model is proven (his call 20/12:
+  // Today shows only what to bet); they can still be found with the search.
   return out;
 }
 const multiBtn = id => recommended().length >= 2 ? `<button class="ghost" style="width:100%;margin-top:4px" id="${id}">Build a multi from these</button>` : "";
@@ -1359,7 +1355,8 @@ function betStatusCard(b, label, cls, next) {
 }
 function renderTodayInner() {
   const placed = r => data.soloOf[r.rec_id];   // bet as a single: hide it as a single
-  const good = data.today.filter(r => r.tier === "GOOD_VALUE" && !placed(r));
+  // Fresh prices first: a value price over 2 hours old waits for its pre-start check.
+  const good = data.today.filter(r => r.tier === "GOOD_VALUE" && !placed(r)).sort((a, b) => (priceAge(a) >= 2) - (priceAge(b) >= 2));
   const placedGood = data.today.filter(r => r.tier === "GOOD_VALUE" && placed(r)).length;
   if (onBreak()) return healthBanner() + `<div class="card brk"><div class="sel">You're taking a break</div>
     <div class="muted" style="margin-top:6px">Picks and pick alerts are off until ${esc(whenD(P.break_until))}. Your bets, record and results still work.</div>

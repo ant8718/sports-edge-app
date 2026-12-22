@@ -13,7 +13,7 @@ const espnSum = {boxscore:{players:[{statistics:[{keys:["minutes","points","rebo
 const types = { '.js':'application/javascript', '.html':'text/html', '.png':'image/png', '.webmanifest':'application/manifest+json' };
 // What each tab must show with the fake data
 const expect = {
-  Today: ['$5 to $1,000 challenge', 'Attempt 2', 'Step 2: turn $10.25 into $20.00', '2 past attempts', 'Value bets only', 'Sydney Kings', 'Only these get a bet', 'if the price is still', 'Fun and challenge', 'price 3 h old', 'FUN', 'Power Ball', 'Price checked 3 hours ago', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
+  Today: ['$5 to $1,000 challenge', 'Attempt 2', 'Step 2: turn $10.25 into $20.00', '2 past attempts', 'Value bets only', 'Sydney Kings', 'Only these get a bet', 'if the price is still', 'Fun and challenge', 'price 3 h old', 'FUN', 'Power Ball', 'WAIT: PRICE 3 H OLD', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
   'My bets': ['Game postponed · leg void', 'Melbourne United', '8 pts, 15 min, 3 reb, 2 ast (line 6.5)', 'Settled bets are in Results'],
   Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%', 'Settled', 'Week', 'Amend'],
   'My account': ['Open ↗', 'Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],
@@ -133,7 +133,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
         await p4.click('#gvmulti'); await p4.waitForTimeout(400);
         const mi = await p4.locator('#multinfo').innerText();
         if (!mi.includes('2 legs')) fail(`${name} gv multi sheet: ${mi}`);
-        if (await p4.inputValue('#ps') !== '1.05') fail(`${name} gv multi stake: ${await p4.inputValue('#ps')}`);
+        if (await p4.inputValue('#ps') !== '0.95') fail(`${name} gv multi stake: ${await p4.inputValue('#ps')}`);
         if ((await p4.locator('#pnudge').innerText()).includes('Big stake')) fail(`${name} multi warning shown on a small stake`);
         await p4.fill('#ps', '20'); await p4.waitForTimeout(100);
         if (!(await p4.locator('#pnudge').innerText()).includes('Big stake for a multi')) fail(`${name} multi warning missing on $20`);
