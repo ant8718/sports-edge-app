@@ -940,9 +940,9 @@ function funList() {
   if (st.day !== day || !(st.keys || []).length) {
     const xs = src.filter(r => (r.tier === "LEAN" || r.tier === "PICK") && r.sportsbet_price >= 1.5 && r.sportsbet_price <= 3.5 && r.probability > 0
         && new Date(r.start_time).getTime() > now && new Date(r.start_time).getTime() < until && !full.soloOf[r.rec_id] && !hiddenSports().includes(r.competition))
-      .sort((a, b) => (b.ev - a.ev) || (b.probability - a.probability));
+      .sort((a, b) => (b.probability - a.probability) || (b.ev - a.ev));
     const keys = [], games = new Set();
-    for (const r of xs) { if (keys.length >= 5) break; if (games.has(r.event_id + r.market)) continue; games.add(r.event_id + r.market); keys.push(sideKey(r)); }
+    for (const r of xs) { if (keys.length >= 5) break; if (games.has(gameOf(r))) continue; games.add(gameOf(r)); keys.push(sideKey(r)); }
     st = { day, keys };
     if (keys.length) localStorage.setItem("funList", JSON.stringify(st));
   }
@@ -950,7 +950,7 @@ function funList() {
   // pick on the list is placed or started, later scans can add fresh ones (his report 23/12: alert sent, Today empty).
   const fresh = () => src.filter(r => (r.tier === "LEAN" || r.tier === "PICK") && r.sportsbet_price >= 1.5 && r.sportsbet_price <= 3.5 && r.probability > 0
       && new Date(r.start_time).getTime() > now && new Date(r.start_time).getTime() < until && !full.soloOf[r.rec_id] && !data.betOf[r.rec_id] && !(full.newsRec || {})[r.rec_id] && !hiddenSports().includes(r.competition))
-    .sort((a, b) => (b.ev - a.ev) || (b.probability - a.probability));
+    .sort((a, b) => (b.probability - a.probability) || (b.ev - a.ev));
   let changed = false;
   const fa = (full.alerts || []).filter(a => a.kind === "funpick" && new Date(a.sent_at).toLocaleDateString("en-CA", { timeZone: TZ }) === day)
     .sort((a, b) => new Date(b.sent_at) - new Date(a.sent_at))[0];
@@ -959,13 +959,17 @@ function funList() {
     if (r && !st.keys.includes(sideKey(r))) { st.keys.unshift(sideKey(r)); changed = true; } }
   const liveKeys = st.keys.filter(k => src.some(r => sideKey(r) === k && new Date(r.start_time).getTime() > now));
   if (liveKeys.every(k => src.some(r => sideKey(r) === k && data.betOf[r.rec_id]))) {
-    const games = new Set(st.keys.map(k => k.split("|").slice(0, 2).join("|")));
-    for (const r of fresh()) { if (liveKeys.length >= 5) break; const g = r.event_id + "|" + r.market; if (games.has(g)) continue; games.add(g); st.keys.push(sideKey(r)); liveKeys.push(sideKey(r)); changed = true; }
+    const games = new Set(src.filter(r => st.keys.includes(sideKey(r))).map(gameOf));
+    for (const r of fresh()) { if (liveKeys.length >= 5) break; const g = gameOf(r); if (games.has(g)) continue; games.add(g); st.keys.push(sideKey(r)); liveKeys.push(sideKey(r)); changed = true; }
   }
   if (changed) localStorage.setItem("funList", JSON.stringify(st));
   const ids = new Set((data.today || []).map(r => r.rec_id));
   // A pick with late news after our price (a key player out) is dropped: the price it was chosen on is gone.
-  return st.keys.map(k => src.filter(r => sideKey(r) === k && new Date(r.start_time).getTime() > now && ids.has(r.rec_id) && (data.betOf[r.rec_id] || !(full.newsRec || {})[r.rec_id])).sort((a, b) => b.rec_id - a.rec_id)[0]).filter(Boolean);
+  const rows = st.keys.map(k => src.filter(r => sideKey(r) === k && new Date(r.start_time).getTime() > now && ids.has(r.rec_id) && (data.betOf[r.rec_id] || !(full.newsRec || {})[r.rec_id])).sort((a, b) => b.rec_id - a.rec_id)[0]).filter(Boolean);
+  // One pick per game, never two sides that work against each other (his report 23/12): a placed pick keeps its game,
+  // otherwise the best win chance does.
+  const seen = new Set(rows.filter(r => data.betOf[r.rec_id]).map(gameOf));
+  return rows.filter(r => { if (data.betOf[r.rec_id]) return true; const g = gameOf(r); if (seen.has(g)) return false; seen.add(g); return true; });
 }
 const bopen = {};
 const sydToday = () => new Date().toLocaleDateString("en-CA", { timeZone: TZ });
@@ -1409,7 +1413,7 @@ function renderTodayInner() {
     const used = r => data.betOf[r.rec_id];
     const nPlaced = fl.filter(used).length;
     fun += `<details class="funlist card pb"${funListOpen ? " open" : ""}><summary><div class="row" style="width:100%"><div class="sel">Fun picks: ${fl.length} today${nPlaced ? ` · ${nPlaced} placed` : ""}${cad("Once a day")}</div><span class="tag POWERBALL">FUN</span></div>
-      <div class="game" style="margin-top:2px">The closest-to-fair bets at 1.50 to 3.50, picked once each morning. $3 or less each.</div></summary>
+      <div class="game" style="margin-top:2px">Near-fair bets at 1.50 to 3.50 with the best win chance, one per game. $3 or less each.</div></summary>
       ${funMultiHtml(funMulti(fl))}
       ${fl.map(r => { const [fb, fpr] = recPrices(r)[0] || [recBook(r), r.sportsbet_price]; const done = used(r), inMulti = done && !data.soloOf[r.rec_id];
         return `<div class="setrow" data-rec="${r.rec_id}"><label style="display:flex;gap:10px;align-items:center;margin:0;min-width:0;flex:1">${done ? "" : `<input type="checkbox" class="funtick" value="${r.rec_id}" style="width:auto;margin:0">`}<div style="min-width:0">
