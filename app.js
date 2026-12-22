@@ -1612,8 +1612,9 @@ function goLive() {
   const won = dec.filter(r => r.result === "won").length, exp = dec.reduce((a, r) => a + Number(r.probability || 0), 0);
   const honest = gv.filter(r => r.close_prob > 0 && r.close_gap_min != null && Number(r.close_gap_min) <= 45)
     .map(r => ({ m: mktGroup(r), g: `${r.home_team}|${r.away_team}|${r.start_time}`, v: r.price * r.close_prob - 1 }));
-  // NBA games, NBL games and NBA player points always show, from 0, so a market with no counted pick yet is visible.
-  const byM = { "NBA games": [], "NBL games": [], "NBA player points": [] };
+  // Every market that can get a value pick and a sharp close shows from 0, so one with no counted pick yet is visible.
+  // NRL and AFL join when their seasons start (March) and the sharp books price them.
+  const byM = { "NBA games": [], "NBA player points": [], "NBL games": [], "EPL games": [], "NFL games": [] };
   gv.forEach(r => { byM[mktGroup(r)] = byM[mktGroup(r)] || []; }); honest.forEach(x => byM[x.m].push(x));
   const names = Object.keys(byM).sort((x, y) => byM[y].length - byM[x].length);
   const z = Z1[Math.min(Z1.length - 1, Math.max(1, names.length))];
