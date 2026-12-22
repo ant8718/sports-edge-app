@@ -583,7 +583,7 @@ function header() {
   }
   return `<header class="top" id="top"><div class="brand"><h1>${LOGO(26)}<span>Sports Edge</span></h1><div style="display:flex;gap:12px;align-items:center"><a href="#" id="about" style="color:var(--lean);font-size:13px">How it works</a><button id="bell" class="gear bell" aria-label="Alerts"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>${newAlerts() ? `<i>${newAlerts()}</i>` : ""}</button><button id="settings" class="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div></div>
     <div class="hero"><div><div class="k">${data.accts.length > 1 ? "Total balance" : "Balance"}</div><div class="big" data-count="${bal ?? ""}">${money(bal)}</div></div>${sparkline(trend)}</div>
-    <div class="chips"><span class="chip">This month <b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></span><span class="chip">In play <b>${money(openStake)}</b></span>${(full.bonusHeld || []).length ? `<span class="chip">Bonus <b style="color:var(--lean)">${money(full.bonusHeld.reduce((x, c) => x + Number(c.amount), 0))}</b></span>` : ""}
+    <div class="chips"><span class="chip">This month${sport !== "all" ? " · " + esc(sport) : ""} <b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></span><span class="chip">In play${sport !== "all" ? " · " + esc(sport) : ""} <b>${money(openStake)}</b></span>${(full.bonusHeld || []).length ? `<span class="chip">Bonus <b style="color:var(--lean)">${money(full.bonusHeld.reduce((x, c) => x + Number(c.amount), 0))}</b></span>` : ""}
       <span class="chip">${data.run ? "Prices " + esc(when(data.run.ran_at)) : "No engine run yet"}</span></div>${bar}</header>
   ${tab === "account" ? "" : `<div class="sports">`}${tab === "account" ? "" : [["all", "All"], ...sportList().map(x => [x, x === "Mixed" ? "Mixed multis" : x])].map(([v, t]) => `<button data-sport="${esc(v)}" class="${v === sport ? "on" : ""}">${v === "all" ? SI.all : (ICON[v] || SI.all)}${esc(t)}</button>`).join("") + "</div>"}`;
 }
@@ -949,7 +949,7 @@ function funList() {
   // Keep the list in step with the phone alert: the engine's fun pick of the day is always on it, and once every
   // pick on the list is placed or started, later scans can add fresh ones (his report 23/12: alert sent, Today empty).
   const fresh = () => src.filter(r => (r.tier === "LEAN" || r.tier === "PICK") && r.sportsbet_price >= 1.5 && r.sportsbet_price <= 3.5 && r.probability > 0
-      && new Date(r.start_time).getTime() > now && new Date(r.start_time).getTime() < until && !full.soloOf[r.rec_id] && !data.betOf[r.rec_id] && !hiddenSports().includes(r.competition))
+      && new Date(r.start_time).getTime() > now && new Date(r.start_time).getTime() < until && !full.soloOf[r.rec_id] && !data.betOf[r.rec_id] && !(full.newsRec || {})[r.rec_id] && !hiddenSports().includes(r.competition))
     .sort((a, b) => (b.ev - a.ev) || (b.probability - a.probability));
   let changed = false;
   const fa = (full.alerts || []).filter(a => a.kind === "funpick" && new Date(a.sent_at).toLocaleDateString("en-CA", { timeZone: TZ }) === day)
@@ -964,7 +964,8 @@ function funList() {
   }
   if (changed) localStorage.setItem("funList", JSON.stringify(st));
   const ids = new Set((data.today || []).map(r => r.rec_id));
-  return st.keys.map(k => src.filter(r => sideKey(r) === k && new Date(r.start_time).getTime() > now && ids.has(r.rec_id)).sort((a, b) => b.rec_id - a.rec_id)[0]).filter(Boolean);
+  // A pick with late news after our price (a key player out) is dropped: the price it was chosen on is gone.
+  return st.keys.map(k => src.filter(r => sideKey(r) === k && new Date(r.start_time).getTime() > now && ids.has(r.rec_id) && (data.betOf[r.rec_id] || !(full.newsRec || {})[r.rec_id])).sort((a, b) => b.rec_id - a.rec_id)[0]).filter(Boolean);
 }
 const bopen = {};
 const sydToday = () => new Date().toLocaleDateString("en-CA", { timeZone: TZ });
@@ -1382,7 +1383,7 @@ function renderTodayInner() {
       ${fl.map(r => { const [fb, fpr] = recPrices(r)[0] || [recBook(r), r.sportsbet_price]; const done = used(r), inMulti = done && !data.soloOf[r.rec_id];
         return `<div class="setrow" data-rec="${r.rec_id}"><label style="display:flex;gap:10px;align-items:center;margin:0;min-width:0;flex:1">${done ? "" : `<input type="checkbox" class="funtick" value="${r.rec_id}" style="width:auto;margin:0">`}<div style="min-width:0">
           <div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div>
-          <div class="game">${esc(bookName(fb))} ${odds(fpr)} · wins ${Math.round(r.probability * 100)}% · ${r.ev >= 0 ? "about break-even" : `loses about ${Math.round(-r.ev * 100)}c per $1`}</div></div></label>
+          <div class="game">${esc(bookName(fb))} ${odds(fpr)} · wins ${Math.round(r.probability * 100)}% · ${r.ev >= 0 ? "about break-even" : `loses about ${Math.round(-r.ev * 100)}c per $1`}</div>${!done && priceAge(r) >= 2 ? `<div class="game lost">Price ${Math.floor(priceAge(r))} h old: check it at the bookie first. A big move usually means news.</div>` : ""}</div></label>
           ${done ? `<span class="won" style="white-space:nowrap">✓ ${inMulti ? "In a multi" : "Placed"}</span>` : `<button class="ghost small" style="width:auto;margin:0" data-fun="${r.rec_id}">I placed it</button>`}</div>`; }).join("")}
       ${fl.filter(r => !used(r)).length >= 2 ? `<button class="ghost" style="width:100%;margin-top:10px" id="funmulti" disabled>Tick 2 or more to make a multi</button>
       <div class="muted" style="margin-top:6px;font-size:13px">A multi of fun picks loses a bit more on average than the singles, because each leg's bookie margin multiplies. Keep it small.</div>` : ""}</details>`;
@@ -1402,8 +1403,9 @@ function renderTodayInner() {
     fun += `<div class="card pb"><div class="row"><div class="sel">${data.pb.length}-leg multi at ${odds(p.combined_price)}${cad("Can change after each price scan")}</div><span class="tag POWERBALL">POWER BALL</span></div>
       <div class="nums"><div><span>True win chance</span> <b>${(p.true_prob * 100).toFixed(1)}% (1 in ${Math.round(1 / p.true_prob)})</b></div>
       <div><span>Suggested</span> <b>${money(p.suggested_stake)}</b></div><div><span>Value</span> <b class="${ev >= 0 ? "won" : "lost"}">${pct(ev)}</b></div></div>
+      ${priceAge(p) >= 2 ? `<div class="game lost" style="margin-top:6px">Prices from ${Math.floor(priceAge(p))} h ago. Check each leg at the bookie before you bet; a leg that moved a lot usually has news.</div>` : ""}
       <div style="margin-top:10px">${data.pb.map(l => { const st = new Date(l.start_time) <= new Date();
-        return `<div class="leg"><div>${pico(l)}${esc(l.selection)}<div class="game">${esc(l.competition)} · ${esc(l.home_team || "")}${l.home_team ? " v " + esc(l.away_team) + " · " : ""}${st ? '<span class="lost">started: leave this leg out</span>' : esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></div>`; }).join("")}</div>
+        return `<div class="leg"><div>${pico(l)}${esc(l.selection)}<div class="game">${esc(l.competition)} · ${esc(l.home_team || "")}${l.home_team ? " v " + esc(l.away_team) + " · " : ""}${st ? '<span class="lost">started: leave this leg out</span>' : (full.newsRec || {})[l.rec_id] ? `<span class="lost">late news: ${esc(full.newsRec[l.rec_id].note)}. Leave this leg out.</span>` : esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></div>`; }).join("")}</div>
       ${data.pb.some(l => new Date(l.start_time) <= new Date()) ? `<div class="muted" style="margin-top:6px">A leg has started. Place the rest as one multi; when you log it, untick the started leg and type the price your bookie shows.</div>` : ""}
       <div class="muted">Place it at ${esc(bookName(data.pb[0].book))}, all legs in one multi. It may price the multi a little differently: use the price it shows.</div>
       <button class="ghost" style="width:100%;margin-top:12px" id="placepb">I placed the Power Ball</button></div>`;
