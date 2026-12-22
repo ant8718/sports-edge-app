@@ -13,7 +13,11 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const money = v => (v == null ? "-" : (v < 0 ? "-$" : "$") + Math.abs(Number(v)).toFixed(2));
 const pct = v => (v == null ? "-" : (v > 0 ? "+" : "") + (Number(v) * 100).toFixed(1) + "%");
 const odds = v => (v == null ? "-" : Number(v).toFixed(2));
-const when = t => new Date(t).toLocaleString("en-AU", { timeZone: TZ, weekday: "short", hour: "numeric", minute: "2-digit" });
+// Within about a day and a half: "Sat 4:00 am". Further away or in the past: "Sat 26 Dec 4:00 am", so a game next
+// Saturday can't be read as last Saturday (his question 22/12 about the Christmas Day Knicks v Spurs game).
+const when = t => new Date(t).toLocaleString("en-AU", Math.abs(new Date(t) - Date.now()) < 36 * 36e5
+  ? { timeZone: TZ, weekday: "short", hour: "numeric", minute: "2-digit" }
+  : { timeZone: TZ, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const whenD = t => new Date(t).toLocaleString("en-AU", { timeZone: TZ, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const day = t => new Date(t).toLocaleDateString("en-AU", { timeZone: TZ, day: "numeric", month: "short" });
 const TIER = { GOOD_VALUE: "GOOD VALUE", LEAN: "CLOSE CALL", PICK: "BELOW FAIR", WATCH: "CHECK PRICE", NO_BET: "NO EDGE" };
@@ -325,7 +329,7 @@ function alertGone(a) {
   const k = a.kind;
   if (k === "good_value") { const r = alertRec(a); return r && data.soloOf[r.rec_id] ? "placed, it's in My bets" : "gone: the price moved or the game started"; }
   if (k === "powerball") return data.pb.some(r => data.betOf[r.rec_id]) ? "placed, it's in My bets" : "gone: a newer Power Ball replaced it or the games started";
-  if (k === "funpick") return "all of today's fun picks are placed or started";
+  if (k === "funpick") return funList().length ? "placed, it's in My bets" : "gone: the game started";
   return "";
 }
 // Where an alert points, while it's still current. An alert's ref is the pick key (game|market|side|line), or a rec_id for older ones.
@@ -937,6 +941,23 @@ function funList() {
     st = { day, keys };
     if (keys.length) localStorage.setItem("funList", JSON.stringify(st));
   }
+  // Keep the list in step with the phone alert: the engine's fun pick of the day is always on it, and once every
+  // pick on the list is placed or started, later scans can add fresh ones (his report 23/12: alert sent, Today empty).
+  const fresh = () => src.filter(r => (r.tier === "LEAN" || r.tier === "PICK") && r.sportsbet_price >= 1.5 && r.sportsbet_price <= 3.5 && r.probability > 0
+      && new Date(r.start_time).getTime() > now && new Date(r.start_time).getTime() < until && !full.soloOf[r.rec_id] && !data.betOf[r.rec_id] && !hiddenSports().includes(r.competition))
+    .sort((a, b) => (b.ev - a.ev) || (b.probability - a.probability));
+  let changed = false;
+  const fa = (full.alerts || []).filter(a => a.kind === "funpick" && new Date(a.sent_at).toLocaleDateString("en-CA", { timeZone: TZ }) === day)
+    .sort((a, b) => new Date(b.sent_at) - new Date(a.sent_at))[0];
+  if (fa) { const m = String(fa.body || "").match(/^(.*?) at [0-9.]+ \((.*?) v (.*?)\)/);
+    const r = m && src.find(x => `${x.selection}${x.line == null ? "" : " " + Number(x.line)}` === m[1] && x.home_team === m[2] && x.away_team === m[3] && new Date(x.start_time).getTime() > now);
+    if (r && !st.keys.includes(sideKey(r))) { st.keys.unshift(sideKey(r)); changed = true; } }
+  const liveKeys = st.keys.filter(k => src.some(r => sideKey(r) === k && new Date(r.start_time).getTime() > now));
+  if (liveKeys.every(k => src.some(r => sideKey(r) === k && data.betOf[r.rec_id]))) {
+    const games = new Set(st.keys.map(k => k.split("|").slice(0, 2).join("|")));
+    for (const r of fresh()) { if (liveKeys.length >= 5) break; const g = r.event_id + "|" + r.market; if (games.has(g)) continue; games.add(g); st.keys.push(sideKey(r)); liveKeys.push(sideKey(r)); changed = true; }
+  }
+  if (changed) localStorage.setItem("funList", JSON.stringify(st));
   const ids = new Set((data.today || []).map(r => r.rec_id));
   return st.keys.map(k => src.filter(r => sideKey(r) === k && new Date(r.start_time).getTime() > now && ids.has(r.rec_id)).sort((a, b) => b.rec_id - a.rec_id)[0]).filter(Boolean);
 }
