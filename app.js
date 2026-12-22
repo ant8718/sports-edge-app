@@ -456,7 +456,7 @@ async function loadNow() {
   const q = await Promise.all([
     sb.from("v_bankroll").select("*").maybeSingle(),
     sb.from("v_latest_run").select("*").maybeSingle(),
-    sb.from("v_today").select("*").neq("tier", "NO_BET").gt("start_time", nowIso).order("ev", { ascending: false }),
+    sb.from("v_today").select("*").or("tier.neq.NO_BET,market.eq.totals").gt("start_time", nowIso).order("ev", { ascending: false }),
     sb.from("v_powerball").select("*").order("start_time"),
     sb.from("v_open_bets").select("*").order("placed_at", { ascending: false }),
     sb.from("v_bet_results").select("*").order("settled_at", { ascending: false }).limit(200),
@@ -736,8 +736,8 @@ function render() {
   if (fm) { const ticked = () => [...app.querySelectorAll(".funtick:checked")].map(c => c.value);
     app.querySelectorAll(".funtick").forEach(c => c.onchange = () => { const n = ticked().length; fm.disabled = n < 2; fm.textContent = n < 2 ? "Tick 2 or more to make a multi" : `Make a ${n}-leg multi`; });
     fm.onclick = () => { const ids = ticked(); if (ids.length >= 2) placeSheet(ids[0], { legs: ids.slice(1), stake: 3 }); }; }
-  app.querySelectorAll("[data-vmulti],[data-fmulti]").forEach(b => { const ids = (b.dataset.vmulti || b.dataset.fmulti).split(",");
-    b.onclick = () => placeSheet(ids[0], { book: b.dataset.book, legs: ids.slice(1), stake: Number(b.dataset.stake), kind: b.dataset.vmulti ? "value multi" : "fun multi" }); });
+  app.querySelectorAll("[data-vmulti],[data-fmulti],[data-tmulti]").forEach(b => { const ids = (b.dataset.vmulti || b.dataset.fmulti || b.dataset.tmulti).split(",");
+    b.onclick = () => placeSheet(ids[0], { book: b.dataset.book, legs: ids.slice(1), stake: Number(b.dataset.stake), kind: b.dataset.vmulti ? "value multi" : b.dataset.tmulti ? "totals multi" : "fun multi" }); });
   app.querySelectorAll("[data-vmhide]").forEach(b => b.onclick = () => {
     const h = hiddenVM(); h[b.dataset.vmhide] = b.dataset.until || null; localStorage.setItem(VMKEY, JSON.stringify(h)); render(); toast("Value multi hidden"); });
   const vms = $("#vmshow"); if (vms) vms.onclick = () => { localStorage.removeItem(VMKEY); render(); };
@@ -1305,6 +1305,37 @@ function funMulti(fl) {
   if (best) best.stake = capStake(3);
   return best;
 }
+// Over/under multi (his ask 23/12): one game total per game, the side nearest fair at one bookmaker he has, up to 6 legs.
+// Only prices from the last 4 hours (the pre-start check prices each game within 4 hours of tip), no late news,
+// games starting 30+ minutes from now and not already in a bet. Fewer than 2 legs: no multi today.
+function totalsMulti() {
+  const now = Date.now(), cut = now + 30 * 6e4, until = now + 30 * 36e5;
+  const xs = (data.today || []).filter(r => r.market === "totals" && r.probability > 0 && new Date(r.start_time).getTime() > cut
+    && new Date(r.start_time).getTime() < until && r.created_at && priceAge(r) < 4 && !(full.newsRec || {})[r.rec_id] && !hiddenSports().includes(r.competition));
+  const inBet = new Set(xs.filter(r => data.betOf[r.rec_id]).map(gameOf));
+  let best = null;
+  for (const a of data.accts || []) {
+    const book = a.account, byGame = {};
+    for (const r of xs) { if (inBet.has(gameOf(r))) continue; const pr = Number(priceAt(r, book));
+      if (!(pr >= 1.6 && pr <= 2.3)) continue; const e = r.probability * pr - 1, g = gameOf(r);
+      if (!byGame[g] || e > byGame[g].e) byGame[g] = { r, p: pr, e }; }
+    const legs = Object.values(byGame).sort((x, y) => y.e - x.e).slice(0, 6);
+    if (legs.length < 2) continue;
+    const p = legs.reduce((m, x) => m * x.p, 1), prob = legs.reduce((m, x) => m * x.r.probability, 1);
+    const m = { legs: legs.map(x => x.r), prices: legs.map(x => x.p), book, p, prob, ev: prob * p - 1 };
+    if (!best || m.legs.length > best.legs.length || (m.legs.length === best.legs.length && m.ev > best.ev)) best = m;
+  }
+  if (best) best.stake = capStake(2);
+  return best;
+}
+function totalsMultiHtml(tm) {
+  if (!tm || !(tm.stake > 0)) return "";
+  return `<div class="card pb"><div class="row"><div class="sel">Over/under multi: ${tm.legs.length} legs at ${esc(bookName(tm.book))}, about ${odds(tm.p)}${cad("Can change after each price scan")}</div><span class="tag POWERBALL">FUN</span></div>
+    ${tm.legs.map((r, i) => `<div class="leg"><div>${pico(r)}${esc(r.selection)} ${esc(String(Number(r.line)))} points<div class="game">${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))} · price from ${esc(when(r.created_at))}</div></div><b>${odds(tm.prices[i])}</b></div>`).join("")}
+    <div class="game" style="margin-top:6px">Wins about ${(tm.prob * 100).toFixed(tm.prob < 0.1 ? 1 : 0)}% of the time (1 in ${Math.round(1 / tm.prob)}) · ${tm.ev >= 0 ? "about break-even" : `loses about ${Math.round(-tm.ev * 100)}c per $1 on average`}. Each leg is the side nearest its fair price. Check the lines match at the bookie: if a line has moved, leave that leg out.</div>
+    <button class="ghost" style="width:100%;margin-top:10px" data-tmulti="${tm.legs.map(r => r.rec_id).join(",")}" data-book="${esc(tm.book)}" data-stake="${tm.stake}">I placed this over/under multi (${money(tm.stake)})</button>
+    <div class="bkrow">${bookLink(tm.book)}</div></div>`;
+}
 function funMultiHtml(fm, bare) {
   if (!fm || !(fm.stake > 0)) return "";
   return `<div${bare ? "" : ` class="card" style="margin:8px 0;background:var(--bg2,rgba(255,255,255,.03))"`}><div class="sel">Fun multi: ${fm.legs.length} legs at ${esc(bookName(fm.book))}, about ${odds(fm.p)}</div>
@@ -1392,6 +1423,13 @@ function renderTodayInner() {
     fun += fbets.map(b => betStatusCard(b, (legsOf(b) || []).length > 1 ? "Fun multi" : "Fun pick", "funbet", "")).join("");
     if (nPlaced) fun += `<div class="muted" style="margin:-2px 0 10px;font-size:13px">New fun picks: tomorrow morning, after the 6 AM scan.</div>`;
   }
+  // Over/under multi: once placed today, follow it here; otherwise today's suggestion (or why there's none).
+  const tday = sydToday(), tPlaced = [...(full.open || []), ...(full.results || [])].filter(b => multiKind(b) === "totals multi"
+    && new Date(b.placed_at).toLocaleDateString("en-CA", { timeZone: TZ }) === tday);
+  const tm = tPlaced.length ? null : totalsMulti();
+  if (tPlaced.length) fun += tPlaced.map(b => betStatusCard(b, "Over/under multi", "tmbet", "Next over/under multi: tomorrow, once the games are priced.")).join("");
+  else if (tm) fun += totalsMultiHtml(tm);
+  else if ((data.today || []).some(r => r.market === "totals")) fun += `<div class="muted" style="margin:2px 0 10px;font-size:13px">No over/under multi right now: fewer than 2 games have a fresh total (priced in the last 4 hours, no late news, starting in 30+ minutes). Games get priced in the 4 hours before tip-off.</div>`;
   if (data.pb.length && data.pb.some(r => data.betOf[r.rec_id])) {
     // Placed: follow it here until the day ends; live legs while running, the result once settled.
     const pbb = betById(data.betOf[data.pb.find(r => data.betOf[r.rec_id]).rec_id]);
@@ -1412,7 +1450,7 @@ function renderTodayInner() {
   }
   // Fun pick, Power Ball and the challenge: one section, closed by default, below the value picks and research.
   const chal = renderChallenge(placed).replace(/^<h2>([^<]*)<\/h2>/, `<div class="sh">$1</div>`);
-  if (fun || chal) h += `<details class="funsec"${funOpen ? " open" : ""}><summary><h2>Fun and challenge</h2><span class="muted">${[fl.length ? "fun picks" : "", data.pb.length ? "Power Ball" : "", chal ? "$5 to $1,000" : ""].filter(Boolean).join(" · ")}</span></summary>
+  if (fun || chal) h += `<details class="funsec"${funOpen ? " open" : ""}><summary><h2>Fun and challenge</h2><span class="muted">${[fl.length ? "fun picks" : "", tm || tPlaced.length ? "over/under" : "", data.pb.length ? "Power Ball" : "", chal ? "$5 to $1,000" : ""].filter(Boolean).join(" · ")}</span></summary>
     <div class="muted" style="margin:2px 0 8px;font-size:13px">For entertainment only: small stakes, and they typically lose a little on average. They aren't value picks.</div>${fun}${chal}</details>`;
   h += `<button class="ghost" style="width:100%;margin-top:14px" id="other">Log a bet: search player or team</button>`;
   return h;
@@ -1912,7 +1950,7 @@ function renderResults() {
      </div>`;
   // Where the money goes: singles, multis and Power Ball for the chosen period (bonus stakes not counted as cash).
   const KINDS = [["Singles", b => b.bet_type === "single"], ["Multis", b => b.bet_type === "multi" || b.bet_type === "same_game_multi"],
-    ["· value multis", b => multiKind(b) === "value multi"], ["· fun multis", b => multiKind(b) === "fun multi"], ["Power Ball", b => b.bet_type === "powerball"]];
+    ["· value multis", b => multiKind(b) === "value multi"], ["· fun multis", b => multiKind(b) === "fun multi"], ["· over/under multis", b => multiKind(b) === "totals multi"], ["Power Ball", b => b.bet_type === "powerball"]];
   const kr = KINDS.map(([t, f]) => { const x = rs.filter(f); return [t, x.length, x.filter(b => Number(b.profit) > 0).length, x.reduce((a, b) => a + cashStake(b), 0), x.reduce((a, b) => a + Number(b.profit || 0), 0)]; }).filter(k => k[1]);
   if (kr.length > 1) h += `<h2>By bet type</h2><div class="card"><table><tr><th></th><th>Bets</th><th>Won</th><th>Staked</th><th>Profit</th></tr>${kr.map(([t, n, w, st, pl]) =>
     `<tr><td>${t}</td><td>${n}</td><td>${w}</td><td>${money(st)}</td><td class="${pl >= 0 ? "won" : "lost"}"><b>${pl > 0 ? "+" : pl < 0 ? "-" : ""}${money(Math.abs(pl))}</b></td></tr>`).join("")}</table>
