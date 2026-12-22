@@ -17,7 +17,7 @@ const expect = {
   'My bets': ['Game postponed · leg void', 'Melbourne United', '8 pts, 15 min, 3 reb, 2 ast (line 6.5)', 'Settled bets are in Results'],
   Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%', 'Settled', 'Week', 'Amend'],
   'My account': ['Open ↗', 'Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],
-  Admin: ['Whole system', 'Our research', 'Our analysis: 2 games', 'Odds credits left', 'Last engine run', 'Our own models', 'What the system is learning', 'Win chances, all picks', 'Weight for our NBL points model', 'NBL team ratings', 'form fades over 30 days', 'Ready to go live', 'NBA player points', 'market passed', 'Data coverage', 'Paper picks:', '7 PM scan test', 'Too early: 12', 'Honest close', 'Results by sport', 'How late runs start', '12 min', 'Median CLV', 'Testing phase', "What's working", 'Won 1 (expected', 'Scoreboard by tier'],
+  Admin: ['Whole system', 'Our research', 'Our analysis: 2 games', 'Odds credits left', 'Last engine run', 'Our own models', 'What the system is learning', 'Win chances, all picks', 'Weight for our NBL points model', 'NBL team ratings', 'form fades over 30 days', 'Ready to go live', 'NBA games', 'NBL games', 'NBA player points', 'Results so far', 'markets passed', 'Data coverage', 'Paper picks:', '7 PM scan test', 'Too early: 12', 'Honest close', 'Results by sport', 'How late runs start', '12 min', 'Median CLV', 'Testing phase', "What's working", 'Won 1 (expected', 'Scoreboard by tier'],
 };
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL ' + m); };

@@ -1612,7 +1612,9 @@ function goLive() {
   const won = dec.filter(r => r.result === "won").length, exp = dec.reduce((a, r) => a + Number(r.probability || 0), 0);
   const honest = gv.filter(r => r.close_prob > 0 && r.close_gap_min != null && Number(r.close_gap_min) <= 45)
     .map(r => ({ m: mktGroup(r), g: `${r.home_team}|${r.away_team}|${r.start_time}`, v: r.price * r.close_prob - 1 }));
-  const byM = {}; gv.forEach(r => { byM[mktGroup(r)] = byM[mktGroup(r)] || []; }); honest.forEach(x => byM[x.m].push(x));
+  // NBA games, NBL games and NBA player points always show, from 0, so a market with no counted pick yet is visible.
+  const byM = { "NBA games": [], "NBL games": [], "NBA player points": [] };
+  gv.forEach(r => { byM[mktGroup(r)] = byM[mktGroup(r)] || []; }); honest.forEach(x => byM[x.m].push(x));
   const names = Object.keys(byM).sort((x, y) => byM[y].length - byM[x].length);
   const z = Z1[Math.min(Z1.length - 1, Math.max(1, names.length))];
   const NEED = 80;
@@ -1629,10 +1631,14 @@ function goLive() {
     ["Value picks settled", String(gv.length)], ["Value return per $1", roi == null ? "-" : pct(roi)], ["Wins vs expected", dec.length ? `${won} / ${exp.toFixed(1)}` : "-"]];
   return `<div class="card golive"><div class="row"><b>Ready to go live?</b><span class="tag TESTING">TESTING PHASE</span></div>
     <div class="glhead"><div class="glcount"><b>${passed}</b><span>of ${T.length || 0} market${T.length === 1 ? "" : "s"} passed</span></div>
-      <div class="game">Each market goes live on its own. It needs ${NEED}+ value picks with a sharp closing price taken within 45 minutes of the start, and has to beat that close even at the low end of the range. The range is wider because several markets are tested at once.</div></div>
+      <div class="game">Each market goes live on its own. It needs ${NEED}+ value picks with a sharp closing price taken within 45 minutes of the start, and has to beat that close even at the low end of the range. The range is wider because several markets are tested at once. A row counts only value picks that got that closing price, so 0 doesn't mean no picks were made. Past results are below, kept apart from the 80.</div></div>
     ${T.length ? T.map(t => { const [ic, cl] = state(t); return `<div class="gl ${cl}"><i>${ic}</i><div class="glbody"><div class="row"><span>${esc(t.k)}</span><b>${esc(t.v)}</b></div>
       <div class="glbar"><span style="width:${Math.round(Math.max(.03, Math.min(1, t.p || 0)) * 100)}%"></span></div><div class="game">${t.why}</div></div></div>`; }).join("") : `<div class="muted" style="margin-top:8px">No value picks settled yet.</div>`}
     <div class="glinfo">${info.map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join("")}</div>
+    ${(() => { const st = {}; gv.filter(r => r.result === "won" || r.result === "lost").forEach(r => { const k = mktGroup(r), x = st[k] || (st[k] = { n: 0, w: 0, pl: 0 }); x.n++; if (r.result === "won") x.w++; x.pl += Number(r.flat_pl || 0); });
+      const ks = Object.keys(st).sort((a, b) => st[b].n - st[a].n); if (!ks.length) return "";
+      return `<div class="sh" style="margin-top:12px">Results so far (not part of the 80)</div><table><tr><th>Market</th><th>Settled</th><th>Won</th><th>Lost</th><th>Return per $1</th></tr>${ks.map(k => { const x = st[k];
+        return `<tr><td>${esc(k)}</td><td>${x.n}</td><td>${x.w}</td><td>${x.n - x.w}</td><td class="${x.pl >= 0 ? "won" : "lost"}">${pct(x.pl / x.n)}</td></tr>`; }).join("")}</table>`; })()}
     <div class="muted" style="margin-top:8px;font-size:13px">These are for information only. Return and wins swing too much by luck at this sample size to decide anything. Only closing prices taken within 45 minutes of the start count.</div>
     <a class="ghost small btnlink" style="margin-top:10px" href="record.html" target="_blank">Open the full record</a></div>`;
 }
