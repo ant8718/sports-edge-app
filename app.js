@@ -724,8 +724,8 @@ function render() {
   if (gm) { const ids = () => [...gvTicked].filter(id => app.querySelector(`.gvtick[value="${id}"]`));
     const upd = () => { const xs = ids().map(id => data.today.find(r => String(r.rec_id) === id)).filter(Boolean), n = xs.length;
       const same = new Set(xs.map(r => r.event_id)).size < n;
-      gm.disabled = n < 2 || same;
-      gm.textContent = same ? "Two ticks are from the same game: untick one" : n < 2 ? "Tick 2 or more Good value picks for a multi" : `Make a ${n}-leg multi`; };
+      gm.disabled = n < 2;
+      gm.textContent = n < 2 ? "Tick 2 or more Good value picks for a multi" : same ? `Make a ${n}-leg same game multi` : `Make a ${n}-leg multi`; };
     app.querySelectorAll(".gvtick").forEach(c => c.onchange = () => { c.checked ? gvTicked.add(c.value) : gvTicked.delete(c.value); upd(); });
     upd();
     gm.onclick = () => { const xs = ids(); if (xs.length < 2) return;
@@ -2169,6 +2169,11 @@ function placeSheet(id, opt = {}) {
     let prob = Number(r.probability) || 0;
     const xs = multi ? extraLegs() : [];
     for (const l of xs) { const lp = priceAt(l, book()); p = p && lp ? p * lp : null; prob *= Number(l.probability) || 0; }
+    // Same game legs move together: the bookie prices that multi itself, so no multiplied price and no value rating.
+    const sg = multi && xs.length && new Set([r, ...xs].map(x => x.event_id)).size < xs.length + 1;
+    if (sg) { $("#pp").value = ""; $("#pp").placeholder = "Total price your bookie gave";
+      if ($("#multinfo")) $("#multinfo").textContent = `${xs.length + 1} legs, some from the same game. Type the total price your bookie gave. We don't rate same game multis: legs in one game move together, so multiplying their prices or chances would be wrong. It still settles on every leg.`;
+      return; }
     $("#pp").value = p ? odds(p) : "";
     $("#pp").placeholder = p ? "" : "Type the price your bookie shows";
     if (!multi || !xs.length) { if ($("#multinfo")) $("#multinfo").textContent = ""; return; }

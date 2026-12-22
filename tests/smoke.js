@@ -118,6 +118,15 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
         else { await pp.locator('summary').click(); await p6.waitForTimeout(250);
           const t = await pp.innerText(); if (!t.includes('Detroit Pistons') || !t.includes('Returns')) fail(`${name} placed Power Ball: legs not shown`); }
         await p6.close(); }
+    { const p9 = await c.newPage();
+      await p9.addInitScript(() => { globalThis.__SG = true; localStorage.setItem('introSeen', '1'); });
+      await p9.goto('http://app.test/'); await p9.waitForTimeout(1500);
+      await p9.locator('main .gvtick[value="102"]').check(); await p9.locator('main .gvtick[value="52"]').check(); await p9.waitForTimeout(150);
+      if ((await p9.locator('#gvmulti').innerText()) !== 'Make a 2-leg same game multi') fail(`${name} same game multi button: ${await p9.locator('#gvmulti').innerText()}`);
+      else { await p9.click('#gvmulti'); await p9.waitForTimeout(400);
+        if (!(await p9.locator('#multinfo').innerText()).includes("We don't rate same game multis")) fail(`${name} same game multi: no explanation`);
+        if (await p9.inputValue('#pp') !== '') fail(`${name} same game multi: price filled in`); }
+      await p9.close(); }
     { const p4 = await c.newPage(), e4 = [];
       p4.on('pageerror', e => e4.push(e.message));
       await p4.addInitScript(() => { globalThis.__GV2 = true; localStorage.setItem('introSeen', '1'); localStorage.removeItem('hiddenVM'); });
