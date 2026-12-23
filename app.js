@@ -199,7 +199,7 @@ if ("serviceWorker" in navigator) {
 }
 // An installed iPhone app is resumed, not reopened, so it can sit on old code for days. Compare this code's version
 // with the one on the site when he pulls to refresh or comes back to the app, and reload when they differ.
-const APP_V = "edge-v136";   // same as CACHE in sw.js: change both (the smoke test checks)
+const APP_V = "edge-v137";   // same as CACHE in sw.js: change both (the smoke test checks)
 const sheetOpen = () => $("#sheetbg").style.display === "flex";
 // Never reload over an open sheet: he may be halfway through logging a bet.
 function reloadApp() { if (sheetOpen()) setTimeout(reloadApp, 1000); else location.reload(); }
@@ -228,6 +228,7 @@ const MIN_STAKE = 0.5;   // the bookies' smallest bet
 let limitLeft = Infinity; // loss limit left this month if every open cash bet lost
 // Suggested stake: at least the bookie minimum, never more than what's left of the loss limit (0 when under the minimum).
 const capStake = x => { const v = Math.min(Math.max(MIN_STAKE, x), Math.floor(limitLeft * 100) / 100); return v >= MIN_STAKE ? v : 0; };
+const noRoom = () => limitLeft < MIN_STAKE;   // the loss limit is used up, or would be if the open bets lost: suggest no cash bets
 const STYLES = { aggressive: [1, .20], standard: [.5, .10], cautious: [.25, .05] };
 const TABS = ["today", "bets", "results", "account", "record"];
 let isAdmin = false;   // the owner sees the Admin tab: the whole system's record and the go-live tests
@@ -385,7 +386,7 @@ function goAlert(a) {
     const r = alertRec(a);
     if (!r) return alertsSheet(a);
     if (data.soloOf[r.rec_id]) { goTab("bets"); return toast("You've already placed this one. It's in My bets."); }
-    goTab("today");
+    noStakeOpen = true; goTab("today");
     return scrollTo(`.card[data-rec="${r.rec_id}"]`, true);
   }
   if (k === "powerball" || k === "funpick") {
@@ -393,7 +394,7 @@ function goAlert(a) {
     if (!alertLive(a)) return alertsSheet(a);
     if (k === "funpick") { goTab("today"); return scrollTo("#ou"); }
     funOpen = true; goTab("today");
-    return scrollTo(() => { const b = $("#placepb"); return b && b.closest(".card"); });
+    return scrollTo(() => { const b = $("#placepb") || $("#pbnoroom"); return b && b.closest(".card"); });
   }
   if (k === "settled") {   // open the drop-down that holds the bet, then go to it
     const b = data.results.find(x => x.bet_id === a.ref);
@@ -760,13 +761,14 @@ function render() {
   app.querySelectorAll("[data-ou]").forEach(b => b.onclick = () => placeSheet(b.dataset.ou, { stake: Number(b.dataset.stake) }));
   app.querySelectorAll("[data-bonuspb]").forEach(b => b.onclick = () => placeSheet("pb", { bonus: true }));
   const an = app.querySelector("details.an"); if (an) an.ontoggle = () => { anOpen = an.open; };
-  const fs = app.querySelector("details.funsec:not(.ressec)"); if (fs) fs.ontoggle = () => { funOpen = fs.open; };
+  const fs = app.querySelector("details.funsec:not(.ressec):not(.nostk)"); if (fs) fs.ontoggle = () => { funOpen = fs.open; };
   const rsx = app.querySelector("details.ressec"); if (rsx) rsx.ontoggle = () => { resOpen = rsx.open; };
   app.querySelectorAll("details[data-bs]").forEach(d => d.ontoggle = () => { betOpenState[d.dataset.bs] = d.open; });
   const anm = $("#anmore"); if (anm) anm.onclick = () => { anShown += 10; anOpen = true; render(); };
   app.querySelectorAll("[data-bday]").forEach(b => b.onclick = () => { bday = b.dataset.bday; render(); });
   app.querySelectorAll("details.bonusd").forEach(d => d.ontoggle = () => { bopen[d.dataset.bk] = d.open;
   });
+  const ns = app.querySelector("details.nostk"); if (ns) ns.ontoggle = () => { noStakeOpen = ns.open; };
   const fld = app.querySelector("details.funlist"); if (fld) fld.ontoggle = () => { funListOpen = fld.open; };
   const gm = $("#gvmulti");
   if (gm) { const ids = () => [...gvTicked].filter(id => app.querySelector(`.gvtick[value="${id}"]`));
@@ -969,7 +971,7 @@ function bonusPicks(placed, book) {
     out.push({ pb: true, book, p: Number(x.combined_price), prob: Number(x.true_prob), keep: x.true_prob * (x.combined_price - 1) });
   return out.sort((a, b) => b.keep - a.keep);
 }
-let bday = "week", resOpen = false, funOpen = false, funListOpen = false, weeklyOpen = false, pbOpen = false;
+let bday = "week", resOpen = false, funOpen = false, noStakeOpen = false, funListOpen = false, weeklyOpen = false, pbOpen = false;
 // Today's fun picks: chosen once per day (Sydney) and kept, so placing one doesn't bring up a new one.
 // Up to 5 of the closest-to-fair bets priced 1.50 to 3.50 in the next 30 hours. Matched to the latest scan by game, market and side.
 function funList() {
@@ -1202,7 +1204,7 @@ function renderChallenge(placed) {
   } else {
     const sg = chalSuggest(chalNeed(live), placed);
     const attrs = `data-stake="${live.pot}" data-run="${live.run}" data-step="${live.step}"`;
-    body = `<div class="muted" style="margin-top:8px">${stepTxt}</div>` + (sg ? chalCard(sg, live.pot, attrs, "I placed it")
+    body = `<div class="muted" style="margin-top:8px">${stepTxt}</div>` + (noRoom() ? `<div class="muted" style="margin-top:8px">Paused: your open bets use up what's left of your loss limit.</div>` : sg ? chalCard(sg, live.pot, attrs, "I placed it")
       : `<div class="muted" style="margin-top:8px">No value bet at that price in the next 48 hours. Skip today rather than force one. Check after the next price update.</div>`);
     // Start an attempt with a bonus bet instead of $5: aim for about 3 to 5, ranked by winnings x win chance.
     const held = (full.bonusHeld || []).slice().sort((a, b) => String(a.expires_on || "9").localeCompare(String(b.expires_on || "9")));
@@ -1470,21 +1472,25 @@ function valueCard(r) {
       `<span class="book${i === 0 && prices.length > 1 ? " best" : ""}"><i style="background:${bookCol(b)}"></i>${esc(bookName(b))} <b>${odds(p)}</b></span>`).join("")}</div>
     <div class="muted" style="margin-top:8px;font-size:13px">Fair price ${odds(r.fair_price)}. At ${odds(bp)} each $1 returns about ${pct(r.ev)} over time.</div>
     ${ourP(r) != null ? `<div class="ours"><span>Market <b>${Math.round(r.probability * 100)}%</b></span><span>Our model <b class="${ourP(r) >= r.probability ? "won" : "lost"}">${Math.round(ourP(r) * 100)}%</b></span></div>` : ""}
-    ${ready ? stakeAdvice(r) : ""}${whyThis(r)}
-    <div class="acts">${ready ? "" : `<button class="ghost" data-place="${r.rec_id}">I placed it anyway</button>`}<button class="ghost" data-dismiss="${r.rec_id}">Hide this pick</button></div></div>`;
+    ${ready && stake > 0 ? stakeAdvice(r) : ""}${whyThis(r)}
+    <div class="acts">${ready && stake > 0 ? "" : `<button class="ghost" data-place="${r.rec_id}">I placed it anyway</button>`}<button class="ghost" data-dismiss="${r.rec_id}">Hide this pick</button></div></div>`;
   const name = `<div class="sel">${pico(r)}${esc(pickName(r))}</div><div class="game">${esc(gameTxt(r))}</div>`;
   if (!ready) return `<div class="card pc wait" data-rec="${r.rec_id}"><div class="row" style="align-items:center"><div style="min-width:0">${name}</div>${news ? "" : `<span class="tag WATCH">DON'T BET YET</span>`}</div>
     ${news ? newsCall(news, r) : `<div class="game" style="margin-top:6px">It was value at ${odds(bp)}, but that price is ${Math.floor(priceAge(r))} h old. ${chk ? (chk <= Date.now() ? "A new check is due any minute." : `Next check: ${aboutTxt(chk)}.`) : "We check again before the start."}</div>`}
     <div class="more-t">Details</div>${more}</div>`;
-  return `<div class="card pc${stake > 0 ? " hot" : ""}" data-rec="${r.rec_id}">${name}
-    <div class="grid3"><div><span>Bet</span><b>${stake > 0 ? money(stake) : "$0"}</b></div><div><span>At ${esc(bookName(bb))}</span><b>${odds(bp)}</b></div><div><span>Lowest to accept</span><b>${odds(r.worth_it_at)}</b></div></div>
-    <div class="game" style="margin-top:10px">${stake > 0 ? "" : `${limitLeft < MIN_STAKE ? "Value, but your loss limit is nearly used, so no stake." : "Value, but no stake right now."} `}Wins about ${Math.round(r.probability * 100)} in 100.${r.created_at ? ` Price checked ${ago(r.created_at)}.` : ""}</div>
-    <div class="acts2">${BOOK_URL[bb] ? `<a class="${stake > 0 ? "primary" : "ghost"} btn openbk2" href="${bookHref(bb)}" target="_blank" rel="noopener">Open ${esc(bookName(bb))} ↗</a>` : ""}<button class="ghost" data-place="${r.rec_id}">I placed it</button></div>
+  // Value, but no stake: no "Bet $0" and no bookie button, so it doesn't look like a bet to make.
+  if (!(stake > 0)) return `<div class="card pc nostake" data-rec="${r.rec_id}">${name}
+    <div class="game" style="margin-top:6px">${odds(bp)} at ${esc(bookName(bb))}. Wins about ${Math.round(r.probability * 100)} in 100.${r.created_at ? ` Price checked ${ago(r.created_at)}.` : ""}</div>
+    <div class="more-t">Details</div>${more}</div>`;
+  return `<div class="card pc hot" data-rec="${r.rec_id}">${name}
+    <div class="grid3"><div><span>Bet</span><b>${money(stake)}</b></div><div><span>At ${esc(bookName(bb))}</span><b>${odds(bp)}</b></div><div><span>Lowest to accept</span><b>${odds(r.worth_it_at)}</b></div></div>
+    <div class="game" style="margin-top:10px">Wins about ${Math.round(r.probability * 100)} in 100.${r.created_at ? ` Price checked ${ago(r.created_at)}.` : ""}</div>
+    <div class="acts2">${BOOK_URL[bb] ? `<a class="primary btn openbk2" href="${bookHref(bb)}" target="_blank" rel="noopener">Open ${esc(bookName(bb))} ↗</a>` : ""}<button class="ghost" data-place="${r.rec_id}">I placed it</button></div>
     <div class="more-t">Why this pick, other bookies, hide</div>${more}</div>`;
 }
 // Why there's no stake while the header still shows some limit left: the running bets could use it all.
 const limitFull = () => { const L = data.limit, left = Math.max(0, Number(L.limit_amount) - Number(L.used));
-  return `You have ${money(left)} left before your loss limit, and ${money(left - limitLeft)} riding on open bets. If those lose, there's nothing left to stake.`; };
+  return `You have ${money(left)} left before your loss limit, and ${money(left - limitLeft)} riding on open bets, so there's nothing left to stake.`; };
 const limitHit = () => { const L = data.limit; return !!L && L.limit_amount != null && Number(L.used) >= Number(L.limit_amount); };
 // Small scanning radar beside the answer when there's nothing to bet: the app is still checking (he missed it when it went, 24/12).
 const RADAR = `<svg viewBox="0 0 120 120" class="radar" aria-hidden="true"><defs><linearGradient id="rsw" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#34d399" stop-opacity="0"/><stop offset="1" stop-color="#34d399" stop-opacity=".45"/></linearGradient></defs>
@@ -1501,8 +1507,9 @@ function answerHtml(go, wait, flagged, noStake, nPlaced) {
   if (!n && nPlaced) a2.push(`You've placed ${nPlaced === 1 ? "the Good value bet" : `all ${nPlaced} Good value bets`}.`);
   if (!n && w) a2.push(`${w} pick${w === 1 ? " is" : "s are"} waiting for a fresh price.`);
   if (flagged) a2.push(`${flagged} pick${flagged === 1 ? " needs" : "s need"} a news check first.`);
-  if (noStake) a2.push(`${noStake} pick${noStake === 1 ? " is" : "s are"} good value but ${noStake === 1 ? "has" : "have"} no stake.`);
-  if (!n && !w && !flagged && !noStake && !nPlaced) a2.push("No price is far enough above fair to be worth a bet.");
+  if (noRoom()) a2.push(limitFull());
+  else if (noStake) a2.push(`${noStake} pick${noStake === 1 ? " is" : "s are"} good value but ${noStake === 1 ? "has" : "have"} no stake.`);
+  if (!n && !w && !flagged && !noStake && !nPlaced && !noRoom()) a2.push("No price is far enough above fair to be worth a bet.");
   a2.push(nextCheckTxt());
   return `<div class="ans${n ? " yes" : " scan"}"><div><div class="a1">${n ? `${n} bet${n === 1 ? "" : "s"} worth placing now` : nPlaced ? "Nothing more to bet right now" : "No bet right now"}</div><div class="a2">${a2.map(esc).join(" ")}</div></div>${n ? "" : RADAR}</div>`;
 }
@@ -1535,7 +1542,7 @@ function overUnderHtml() {
       <div class="game" style="margin-top:6px">${money(stake)} at most, at ${esc(bookName(b))}. ${r.ev >= 0 ? "About break-even over time" : `Loses about ${Math.max(1, Math.round(-r.ev * 100))}c per $1 on average`}. Price checked ${ago(r.created_at)}.</div>${oldPrices([r])}
       <div class="acts2">${BOOK_URL[b] ? `<a class="ghost btn" href="${bookHref(b)}" target="_blank" rel="noopener">Open ${esc(bookName(b))} ↗</a>` : ""}<button class="ghost" data-ou="${r.rec_id}" data-stake="${stake}">I placed it</button></div></div>`; }
   if (r && limitHit()) return "";   // the answer at the top already says why
-  if (r) return head + `<div class="card ou" id="oulimit"><div class="sel" style="font-size:16px">No fun bet for now</div><div class="game">${limitFull()} One shows here again once bets settle and leave room.</div></div>`;
+  if (r) return head + `<div class="card ou" id="oulimit"><div class="sel" style="font-size:16px">No fun bet for now</div><div class="game">Your open bets use up what's left of your loss limit. One shows here again once bets settle and leave room.</div></div>`;
   const t = HOOPS.map(sportCheck).filter(Boolean).sort()[0];
   return head + `<div class="card ou" id="ounone"><div class="sel" style="font-size:16px">No over/under right now</div><div class="game">No basketball total has a price from the last 4 hours. ${t ? (t <= Date.now() ? "A check is due any minute." : `Next one: ${aboutTxt(t)}.`) : "One shows here once games are priced, usually a few hours before the first game."}</div></div>`;
 }
@@ -1551,15 +1558,16 @@ function renderTodayInner() {
   const flagged = good.filter(news), wait = good.filter(r => !news(r) && priceAge(r) >= 2);
   const nPlaced = new Set(gv.filter(placed).map(sideKey)).size;
   let h = healthBanner() + answerHtml(go, wait, flagged.length, noStake.length, nPlaced)
-    + (limitHit() ? "" : (good.length ? clvWarn() : "") + [...go, ...noStake, ...flagged, ...wait].map(valueCard).join(""));
+    + (limitHit() ? "" : (go.length + flagged.length + wait.length ? clvWarn() : "") + [...go, ...flagged, ...wait].map(valueCard).join("")
+      + (noStake.length ? `<details class="funsec nostk"${noStakeOpen ? " open" : ""}><summary><div class="rt">${noStake.length} good value pick${noStake.length === 1 ? "" : "s"}, no stake<div class="game">${noRoom() ? "Your loss limit has no room, so these are to look at only" : "To look at only"}</div></div></summary>${noStake.map(valueCard).join("")}</details>` : ""));
   h += renderBonus(placed);
   h += overUnderHtml();
 
   // Everything else in one closed section: multis first, then the other fun bets and the challenge.
   let multis = valueMultiCard();
-  if (ready.length >= 2) multis += singlesNote() + `<div class="card">${ready.map(r => `<label class="leg" style="display:flex;gap:10px;align-items:center;margin:0;color:var(--text)"><input type="checkbox" class="gvtick" value="${r.rec_id}"${gvTicked.has(String(r.rec_id)) ? " checked" : ""} style="width:20px;height:20px;margin:0"><div style="flex:1">${esc(pickName(r))}<div class="game">${esc(gameTxt(r))}</div></div><b>${odds(r.sportsbet_price)}</b></label>`).join("")}
+  if (ready.length >= 2 && !noRoom()) multis += singlesNote() + `<div class="card">${ready.map(r => `<label class="leg" style="display:flex;gap:10px;align-items:center;margin:0;color:var(--text)"><input type="checkbox" class="gvtick" value="${r.rec_id}"${gvTicked.has(String(r.rec_id)) ? " checked" : ""} style="width:20px;height:20px;margin:0"><div style="flex:1">${esc(pickName(r))}<div class="game">${esc(gameTxt(r))}</div></div><b>${odds(r.sportsbet_price)}</b></label>`).join("")}
     <button class="ghost" style="width:100%;margin-top:10px" id="gvmulti" disabled>Tick 2 or more Good value picks for a multi</button></div>`;
-  if (good.length) multis += multiBtn("mkmulti");
+  if (good.length && !noRoom()) multis += multiBtn("mkmulti");
 
   // Fun bets: their own section at the end, kept apart from the value picks and the edge record.
   let fun = "";
@@ -1568,15 +1576,15 @@ function renderTodayInner() {
     // A fun pick counts as used once it's in any bet of his: a single or a multi made from this list.
     const used = r => data.betOf[r.rec_id];
     const nPlaced = fl.filter(used).length;
-    fun += `<details class="funlist card pb"${funListOpen ? " open" : ""}><summary><div class="row" style="width:100%"><div class="sel">Fun picks: ${fl.length} today${nPlaced ? ` · ${nPlaced} placed` : ""}${cad("Once a day")}</div><span class="tag POWERBALL">FUN</span></div>
-      <div class="game" style="margin-top:2px">Near-fair bets at 1.50 to 3.50 with the best win chance, one per game. $3 or less each.</div></summary>
+    fun += `<details class="funlist card pb"${funListOpen ? " open" : ""}><summary><div class="row" style="width:100%"><div class="sel">Fun picks: ${fl.length} today${nPlaced ? ` · ${nPlaced} already in your bets` : ""}${cad("Once a day")}</div><span class="tag POWERBALL">FUN</span></div>
+      <div class="game" style="margin-top:2px">Near-fair bets at 1.50 to 3.50 with the best win chance, one per game. ${noRoom() ? "To look at only: your loss limit has no room for them." : "$3 or less each."}</div></summary>
       ${funMultiHtml(funMulti(fl))}
       ${fl.map(r => { const [fb, fpr] = recPrices(r)[0] || [recBook(r), r.sportsbet_price]; const done = used(r), inMulti = done && !data.soloOf[r.rec_id];
-        return `<div class="setrow" data-rec="${r.rec_id}"><label style="display:flex;gap:10px;align-items:center;margin:0;min-width:0;flex:1">${done ? "" : `<input type="checkbox" class="funtick" value="${r.rec_id}" style="width:auto;margin:0">`}<div style="min-width:0">
+        return `<div class="setrow" data-rec="${r.rec_id}"><label style="display:flex;gap:10px;align-items:center;margin:0;min-width:0;flex:1">${done || noRoom() ? "" : `<input type="checkbox" class="funtick" value="${r.rec_id}" style="width:auto;margin:0">`}<div style="min-width:0">
           <div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div>
           <div class="game">${esc(bookName(fb))} ${odds(fpr)} · wins ${Math.round(r.probability * 100)}% · ${r.ev >= 0 ? "about break-even" : `loses about ${Math.round(-r.ev * 100)}c per $1`}</div>${!done && priceAge(r) >= 2 ? `<div class="game lost">Price ${Math.floor(priceAge(r))} h old: check it at the bookie first. A big move usually means news.</div>` : ""}</div></label>
-          ${done ? `<span class="won" style="white-space:nowrap">✓ ${inMulti ? "In a multi" : "Placed"}</span>` : `<button class="ghost small" style="width:auto;margin:0" data-fun="${r.rec_id}">I placed it</button>`}</div>`; }).join("")}
-      ${fl.filter(r => !used(r)).length >= 2 ? `<button class="ghost" style="width:100%;margin-top:10px" id="funmulti" disabled>Tick 2 or more to make a multi</button>
+          ${done ? `<span class="won" style="white-space:nowrap">✓ ${inMulti ? "In a multi" : "Placed"}</span>` : noRoom() ? `<span class="muted" style="white-space:nowrap">No stake</span>` : `<button class="ghost small" style="width:auto;margin:0" data-fun="${r.rec_id}">I placed it</button>`}</div>`; }).join("")}
+      ${!noRoom() && fl.filter(r => !used(r)).length >= 2 ? `<button class="ghost" style="width:100%;margin-top:10px" id="funmulti" disabled>Tick 2 or more to make a multi</button>
       <div class="muted" style="margin-top:6px;font-size:13px">A multi of fun picks loses a bit more on average than the singles, because each leg's bookie margin multiplies. Keep it small.</div>` : ""}</details>`;
     // Each bet made from today's fun picks: live legs while running, won or lost once settled.
     const fbets = [...new Set(fl.filter(used).map(r => data.betOf[r.rec_id]))].map(betById).filter(Boolean);
@@ -1600,13 +1608,13 @@ function renderTodayInner() {
     const ev = p.combined_price * p.true_prob - 1;
     fun += `<div class="card pb"><div class="row"><div class="sel">${data.pb.length}-leg multi at ${odds(p.combined_price)}${cad("Can change after each price scan")}</div><span class="tag POWERBALL">POWER BALL</span></div>
       <div class="nums"><div><span>True win chance</span> <b>${(p.true_prob * 100).toFixed(1)}% (1 in ${Math.round(1 / p.true_prob)})</b></div>
-      <div><span>Suggested</span> <b>${money(p.suggested_stake)}</b></div><div><span>Value</span> <b class="${ev >= 0 ? "won" : "lost"}">${pct(ev)}</b></div></div>
+      <div><span>Suggested</span> <b>${noRoom() ? "No stake" : money(p.suggested_stake)}</b></div><div><span>Value</span> <b class="${ev >= 0 ? "won" : "lost"}">${pct(ev)}</b></div></div>
       ${priceAge(p) >= 2 ? `<div class="game lost" style="margin-top:6px">Prices from ${Math.floor(priceAge(p))} h ago. Check each leg at the bookie before you bet; a leg that moved a lot usually has news.</div>` : ""}
       <div style="margin-top:10px">${data.pb.map(l => { const st = new Date(l.start_time) <= new Date();
         return `<div class="leg"><div>${pico(l)}${esc(l.selection)}<div class="game">${esc(l.competition)} · ${esc(l.home_team || "")}${l.home_team ? " v " + esc(l.away_team) + " · " : ""}${st ? '<span class="lost">started: leave this leg out</span>' : (full.newsRec || {})[l.rec_id] ? `<span class="lost">late news: ${esc(full.newsRec[l.rec_id].note)}. Leave this leg out.</span>` : esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></div>`; }).join("")}</div>
       ${data.pb.some(l => new Date(l.start_time) <= new Date()) ? `<div class="muted" style="margin-top:6px">A leg has started. Place the rest as one multi; when you log it, untick the started leg and type the price your bookie shows.</div>` : ""}
       <div class="muted">Place it at ${esc(bookName(data.pb[0].book))}, all legs in one multi. It may price the multi a little differently: use the price it shows.</div>
-      <button class="ghost" style="width:100%;margin-top:12px" id="placepb">I placed the Power Ball</button></div>`;
+      ${noRoom() ? `<div class="muted" id="pbnoroom" style="margin-top:10px">Your loss limit has no room for it, so this one is to look at only.</div>` : `<button class="ghost" style="width:100%;margin-top:12px" id="placepb">I placed the Power Ball</button>`}</div>`;
   }
   const chal = renderChallenge(placed).replace(/^<h2>([^<]*)<\/h2>/, `<div class="sh">$1</div>`);
   const has = [multis.includes("data-vmulti") ? "Value multi" : "", (tm && tm.stake > 0) || tPlaced.length ? "over/under multi" : "", fl.length ? "fun picks" : "", data.pb.length ? "Power Ball" : "", chal ? "$5 to $1,000" : ""].filter(Boolean).join(", ");

@@ -270,15 +270,26 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     // Open bets use up what's left of the loss limit: the over/under says so, and the closed section doesn't list a multi it can't show.
     { const pt = await c.newPage(); await pt.addInitScript(() => { globalThis.__TIGHT = true; localStorage.setItem('introSeen', '1'); });
       await pt.goto('http://app.test/'); await pt.waitForTimeout(1500);
-      const lt = await pt.locator('#oulimit').count() ? await pt.locator('#oulimit').innerText() : '';
-      if (!lt.includes('You have $1.00 left before your loss limit') || !/\$[1-9][0-9.]* riding on open bets/.test(lt)) fail(`${name} limit used by open bets: over/under card says "${lt}"`);
-      if (/over\/under multi/i.test(await pt.locator('details.funsec > summary').innerText())) fail(`${name} limit used by open bets: closed section lists the over/under multi`);
+      if (!(await pt.locator('#oulimit').count())) fail(`${name} limit used by open bets: over/under card gives no reason`);
+      const at = await pt.locator('.ans').innerText();
+      if (!at.includes('No bet right now') || !at.includes('You have $1.00 left before your loss limit') || !/\$[1-9][0-9.]* riding on open bets/.test(at)) fail(`${name} limit used by open bets: top line says "${at}"`);
+      if (await pt.locator('details.nostk[open]').count() || !/good value picks?, no stake/.test(await pt.locator('details.nostk > summary').innerText())) fail(`${name} limit used by open bets: good value picks not in one closed line`);
+      await pt.screenshot({ path: path.join(out, `${name}_NoStakeTop.png`) });
+      await pt.click('details.nostk > summary'); await pt.click('details.funsec:not(.nostk) > summary'); await pt.click('details.funlist > summary'); await pt.waitForTimeout(200);
+      const bad = await pt.locator('main .openbk2:visible, main .funtick, main .gvtick, main [data-fun], main #placepb, main #mkmulti, main [data-tmulti], main [data-vmulti]').count();
+      if (bad || (await pt.locator('main').innerText()).includes('$0\n')) fail(`${name} limit used by open bets: ${bad} bet buttons still shown`);
+      if (!(await pt.locator('details.funlist').innerText()).includes('No stake')) fail(`${name} limit used by open bets: fun picks don't say so`);
+      await pt.locator('details.funlist').scrollIntoViewIfNeeded(); await pt.waitForTimeout(700); await pt.screenshot({ path: path.join(out, `${name}_NoStakeFun.png`) });
+      if (/over\/under multi/i.test(await pt.locator('details.funsec:not(.nostk) > summary').innerText())) fail(`${name} limit used by open bets: closed section lists the over/under multi`);
       await pt.locator('#oulimit').scrollIntoViewIfNeeded(); await pt.screenshot({ path: path.join(out, `${name}_LimitTight.png`) });
       await pt.close(); }
     // A price check that has run is no longer "due any minute" (8:59 AM, NBA first game 11:10, scheduled 8:20).
     for (const [at, want] of [['2026-12-23T19:20:00Z', 'A price check is due any minute (NBA).'], ['2026-12-23T21:57:00Z', 'Next price check: about 10 am (NBA player points).']]) {
-      const pc = await c.newPage(); await pc.addInitScript(at => { globalThis.__CHECK = at; localStorage.setItem('introSeen', '1'); }, at);
-      await pc.clock.setFixedTime(new Date('2026-12-23T21:59:00Z')); await pc.goto('http://app.test/'); await pc.waitForSelector('.ans');
+      const pc = await c.newPage(); await pc.addInitScript(at => { globalThis.__CHECK = at; localStorage.setItem('introSeen', '1');
+        // Move this page's clock only: Playwright's own clock would change every page in the test.
+        const D = Date, off = D.parse('2026-12-23T21:59:00Z') - D.now();
+        globalThis.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + off); } static now() { return D.now() + off; } }; }, at);
+      await pc.goto('http://app.test/'); await pc.waitForSelector('.ans');
       const got = await pc.locator('.ans').innerText();
       if (!got.includes(want)) fail(`${name} price check, priced ${at}: "${got}"`);
       await pc.close(); }
@@ -335,7 +346,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (!(await p.locator('nav button.on').innerText()).includes('Today')) fail(`${name} save: left the Today tab`);
       if (await p.locator('main .card.pc.hot[data-rec="' + gvId + '"]').count()) fail(`${name} save: placed card still on Today`);
       if (await p.locator('#sheetbg').isVisible()) fail(`${name} save: sheet still open`);
-      if (!(await p.locator('.ans').innerText()).includes('1 bet worth placing now')) fail(`${name} save: the answer line didn't update`);
+      if (!(await p.locator('.ans').innerText()).includes('1 bet worth placing now')) fail(`${name} save: the answer line didn't update: "${await p.locator('.ans').innerText()}"`);
       await p.evaluate(() => localStorage.removeItem('justPlaced')); await p.reload(); await p.waitForTimeout(1500); await p.click('details.funsec > summary'); await p.waitForTimeout(200); }
     // Challenge: "I placed it" opens the log sheet with the whole pot as the stake.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
