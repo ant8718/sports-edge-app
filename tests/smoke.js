@@ -126,6 +126,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (old ? bet || !wait : !bet || wait) fail(`${name} value multi, ${old ? 'old' : 'fresh'} prices: bet ${bet}, wait ${wait}`);
       const ans = await pv.locator('.ans').innerText();
       if (old ? !ans.includes('No bet right now') || await pv.locator('.card.hot').count() : !ans.includes('worth placing now')) fail(`${name} answer line, ${old ? 'old' : 'fresh'} prices: ${ans}`);
+      if (await pv.locator('.ans .radar').count() !== (old ? 1 : 0)) fail(`${name} radar: wrong on ${old ? 'a no bet' : 'a bet'} day`);
       if (old) { const t = await pv.locator('main').textContent();
         if (await pv.locator('[data-fmulti]').count() && !t.includes('Oldest price here is 3 h old')) fail(`${name} fun multi: no old price warning`); }
       await pv.close(); }

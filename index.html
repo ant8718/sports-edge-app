@@ -209,6 +209,10 @@
   @keyframes dash { to { stroke-dashoffset:0; } }
   @keyframes ringIn { from { stroke-dasharray: 0 100; } }
   @keyframes growW { from { transform: scaleX(.1); } }
+  .ans.scan { display:flex; justify-content:space-between; align-items:center; gap:14px; }
+  .radar { width:68px; height:68px; flex:none; }
+  .radar .sweep { transform-origin:60px 60px; animation: spin 3.2s linear infinite; }
+  .radar .blip { animation: blip 3.2s ease-in-out infinite; } .radar .b2 { animation-delay: 1.6s; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes blip { 0%,70%,100% { opacity:.15; } 80% { opacity:1; } }
   .glinfo { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
