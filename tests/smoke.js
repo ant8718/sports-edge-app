@@ -255,6 +255,12 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       const gv = p.locator('.card.pc.hot').first();
       if (!(await gv.count()) || !(await gv.locator('a.openbk2').isVisible()) || !(await gv.locator('[data-place]').isVisible())) fail(`${name} GV card: bookie link or I placed it hidden on the closed card`);
       if (await p.locator('.card.pc.wait .grid3').count()) fail(`${name} waiting card: shows a stake`); }
+    // The daily over/under alert: Today keeps the pick that was sent, and tapping the alert lands on it.
+    { const po = await c.newPage(); await po.addInitScript(() => { globalThis.__OUALERT = true; localStorage.setItem('introSeen', '1'); });
+      await po.goto('http://app.test/#alert=funpick%3Ax'); await po.waitForTimeout(2000);
+      if (!(await po.locator('#ou').innerText()).includes('Over 221.5 points')) fail(`${name} over/under alert: Today shows another pick`);
+      if (await po.locator('#sheetbg').isVisible() || !(await po.locator('#ou.flash').count())) fail(`${name} over/under alert: tap didn't land on it`);
+      await po.evaluate(() => localStorage.removeItem('alertsSeen')); await po.close(); }
     // Loss limit reached: says so, and shows no picks or over/under.
     { const pl = await c.newPage(); await pl.addInitScript(() => { globalThis.__LIMIT = true; localStorage.setItem('introSeen', '1'); });
       await pl.goto('http://app.test/'); await pl.waitForTimeout(1500);

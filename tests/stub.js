@@ -57,6 +57,8 @@ const D = {
  v_scoreboard:[{tier:"PICK",settled:20,win_rate:0.55,flat_pl:-0.8,avg_clv:0.004},{tier:"GOOD_VALUE",settled:3,win_rate:0.67,flat_pl:0.9,avg_clv:0.021}]};
 // __OLD: every price on Today was taken 3 hours ago.
 if (globalThis.__OLD) D.v_today = D.v_today.map(r => ({ ...r, created_at: new Date(now-3*H).toISOString() }));
+// __OUALERT: today's fun alert was about a total that isn't the best one now.
+if (globalThis.__OUALERT) D.v_alerts = [{log_id:20,kind:"funpick",ref:"x",title:"Over/under of the day",body:"Over 221.5 at 1.91 (Boston Celtics v Miami Heat). Just for fun: $2.00 at most.",sent_at:new Date(now-6e4).toISOString()}];
 if (globalThis.__LIMIT) D.v_limit = { ...D.v_limit, used: 100 };
 function q(name){ const o={_d:D[name],select(){return o},not(){return o},neq(){return o},or(){return o},gt(){return o},order(){return o},limit(){return o},
   maybeSingle(){return Promise.resolve(o._r())}, then(r){return Promise.resolve(o._r()).then(r)},

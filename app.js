@@ -329,7 +329,7 @@ function alertGone(a) {
   const k = a.kind;
   if (k === "good_value") { const r = alertRec(a); return r && data.soloOf[r.rec_id] ? "placed, it's in My bets" : "gone: the price moved or the game started"; }
   if (k === "powerball") return data.pb.some(r => data.betOf[r.rec_id]) ? "placed, it's in My bets" : "gone: a newer Power Ball replaced it or the games started";
-  if (k === "funpick") return funList().length ? "placed, it's in My bets" : "gone: the game started";
+  if (k === "funpick") { const r = alertedPick(a, data.today); return r && data.betOf[r.rec_id] ? "placed, it's in My bets" : "gone: the price moved or the game started"; }
   return "";
 }
 // Where an alert points, while it's still current. An alert's ref is the pick key (game|market|side|line), or a rec_id for older ones.
@@ -344,11 +344,13 @@ function alertLive(a) {
   const k = a.kind;
   if (k === "good_value") { const r = alertRec(a); return !!r && !data.soloOf[r.rec_id]; }
   if (k === "powerball") return data.pb.length > 0 && !data.pb.some(r => data.betOf[r.rec_id]) && Date.now() - new Date(a.sent_at || 0).getTime() < 36 * 36e5;
-  if (k === "funpick") return funList().some(r => !data.betOf[r.rec_id]);
+  if (k === "funpick") { const r = overUnder(); return !!r && alertedPick(a, [r]) === r; }
   return k === "settled" || k === "quiet" || k === "weekly" || (k === "health" && isAdmin);
 }
 function goTab(t) { const b = $(`#nav [data-tab=${t}]`); sport = "all"; if (tab !== t && b) b.click(); else render(); }
 function goAlert(a) {
+  // A tapped phone alert only carries its kind and ref: get its words from the alert history.
+  a = (full.alerts || []).find(x => x.kind === a.kind && String(x.ref) === String(a.ref)) || a;
   const k = a.kind;
   const find = sel => typeof sel === "string" ? app.querySelector(sel) : sel();
   const scrollTo = (sel, open) => { setTimeout(() => { const c = find(sel);
@@ -367,9 +369,9 @@ function goAlert(a) {
   if (k === "powerball" || k === "funpick") {
     if (k === "powerball" && data.pb.some(r => data.betOf[r.rec_id])) { goTab("bets"); return toast("You've placed today's Power Ball. It's in My bets."); }
     if (!alertLive(a)) return alertsSheet(a);
-    funOpen = true; if (k === "funpick") funListOpen = true; goTab("today");
-    return scrollTo(k === "powerball" ? () => { const b = $("#placepb"); return b && b.closest(".card"); }
-      : () => app.querySelector("details.funlist"));
+    if (k === "funpick") { goTab("today"); return scrollTo("#ou"); }
+    funOpen = true; goTab("today");
+    return scrollTo(() => { const b = $("#placepb"); return b && b.closest(".card"); });
   }
   if (k === "settled") {   // open the drop-down that holds the bet, then go to it
     const b = data.results.find(x => x.bet_id === a.ref);
@@ -959,17 +961,11 @@ function funList() {
     st = { day, keys };
     if (keys.length) localStorage.setItem("funList", JSON.stringify(st));
   }
-  // Keep the list in step with the phone alert: the engine's fun pick of the day is always on it, and once every
-  // pick on the list is placed or started, later scans can add fresh ones (his report 23/12: alert sent, Today empty).
+  // Once every pick on the list is placed or started, later scans can add fresh ones.
   const fresh = () => src.filter(r => (r.tier === "LEAN" || r.tier === "PICK") && r.sportsbet_price >= 1.5 && r.sportsbet_price <= 3.5 && r.probability > 0
       && new Date(r.start_time).getTime() > now && new Date(r.start_time).getTime() < until && !full.soloOf[r.rec_id] && !data.betOf[r.rec_id] && !(full.newsRec || {})[r.rec_id] && !hiddenSports().includes(r.competition))
     .sort((a, b) => (b.probability - a.probability) || (b.ev - a.ev));
   let changed = false;
-  const fa = (full.alerts || []).filter(a => a.kind === "funpick" && new Date(a.sent_at).toLocaleDateString("en-CA", { timeZone: TZ }) === day)
-    .sort((a, b) => new Date(b.sent_at) - new Date(a.sent_at))[0];
-  if (fa) { const m = String(fa.body || "").match(/^(.*?) at [0-9.]+ \((.*?) v (.*?)\)/);
-    const r = m && src.find(x => `${x.selection}${x.line == null ? "" : " " + Number(x.line)}` === m[1] && x.home_team === m[2] && x.away_team === m[3] && new Date(x.start_time).getTime() > now);
-    if (r && !st.keys.includes(sideKey(r))) { st.keys.unshift(sideKey(r)); changed = true; } }
   const liveKeys = st.keys.filter(k => src.some(r => sideKey(r) === k && new Date(r.start_time).getTime() > now));
   if (liveKeys.every(k => src.some(r => sideKey(r) === k && data.betOf[r.rec_id]))) {
     const games = new Set(src.filter(r => st.keys.includes(sideKey(r))).map(gameOf));
@@ -1476,13 +1472,21 @@ function answerHtml(go, wait, flagged, noStake, nPlaced) {
 }
 // The one fun bet a day (his choice 23/12): a basketball over/under as a single, the side nearest its fair price.
 // Prices from the last 4 hours, no late news, starting in 30 minutes to 30 hours, not already in a bet.
+// The one already sent to his phone today stays the pick while it still qualifies, so Today matches the alert.
 const HOOPS = ["NBA", "NBL"];
+// The pick a daily fun alert was about, read back from its words: "Under 171.5 at 1.91 (Home v Away)...".
+function alertedPick(a, src) {
+  const m = String((a && a.body) || "").match(/^(.*?) at [0-9.]+ \((.*?) v (.*?)\)/);
+  return (m && src.find(x => `${x.selection}${x.line == null ? "" : " " + Number(x.line)}` === m[1] && x.home_team === m[2] && x.away_team === m[3])) || null;
+}
 function overUnder() {
   const now = Date.now();
-  return data.today.filter(r => r.market === "totals" && HOOPS.includes(r.competition) && r.tier !== "WATCH" && r.tier !== "GOOD_VALUE" && r.probability > 0
+  const xs = data.today.filter(r => r.market === "totals" && HOOPS.includes(r.competition) && r.tier !== "WATCH" && r.tier !== "GOOD_VALUE" && r.probability > 0
     && r.created_at && priceAge(r) < 4 && !(full.newsRec || {})[r.rec_id] && !data.betOf[r.rec_id] && !hiddenSports().includes(r.competition)
     && r.sportsbet_price >= 1.6 && r.sportsbet_price <= 2.3 && new Date(r.start_time) - now > 30 * 6e4 && new Date(r.start_time) - now < 30 * 36e5)
-    .sort((a, b) => b.ev - a.ev)[0] || null;
+    .sort((a, b) => b.ev - a.ev);
+  const sent = (full.alerts || []).filter(a => a.kind === "funpick" && ymdIn(a.sent_at) === sydToday()).sort((a, b) => new Date(b.sent_at) - new Date(a.sent_at))[0];
+  return alertedPick(sent, xs) || xs[0] || null;
 }
 function overUnderHtml() {
   const isTot = b => [...(full.openLegs || []).filter(l => l.bet_id === b.bet_id), ...(full.legsOf[b.bet_id] || [])].some(l => l.market === "totals");
@@ -2521,7 +2525,7 @@ function settingsSheet() {
     <div class="muted">${perm === "granted" ? "Alerts are on for this phone." : perm === "denied" ? "Alerts are blocked. Turn them on in iPhone Settings › Notifications › Sports Edge." : "Alerts aren't on for this phone yet."}</div>
     <button class="ghost small" style="margin:8px 0 4px" id="alerts">${perm === "granted" ? "Set up this phone again" : alertLabel()}</button>
     ${sw("alert_good_value", "Good value picks", "As soon as one is found")}
-    ${sw("alert_powerball", "Fun bets", "Daily Power Ball and fun pick")}
+    ${sw("alert_powerball", "Fun bets", "Daily Power Ball and over/under")}
     ${sw("alert_settled", "Bet results", "When a bet wins or loses")}
     ${isAdmin ? sw("alert_health", "Failed updates (admin)", "If a daily update doesn't finish") : ""}
     <div class="sh">Stake size</div>
