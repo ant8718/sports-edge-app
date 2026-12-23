@@ -1404,6 +1404,13 @@ function betStatusCard(b, label, cls, next) {
     : (legLines(b.bet_id) || legList(b)) + `<div class="muted" style="margin-top:8px">It's also in Results.</div>`;
   return `<details class="card pb ${cls}" data-bs="${esc(b.bet_id)}"${betOpenState[b.bet_id] ? " open" : ""}><summary><div class="sel">${head}</div><div class="game">${sub}</div></summary>${body}${next ? `<div class="muted" style="margin-top:8px">${next}</div>` : ""}</details>`;
 }
+// Singles first (audit 23/12): a multi adds every leg's bookie margin. Shows his own record for each when he has one.
+function singlesNote() {
+  const rs = (full.results || []), pl = f => rs.filter(f).reduce((t, r) => t + Number(r.profit || 0), 0);
+  const isMulti = r => r.bet_type && r.bet_type !== "single", nS = rs.filter(r => r.bet_type === "single").length, nM = rs.filter(isMulti).length;
+  const own = nS >= 5 && nM >= 5 ? ` Your record: singles ${pl(r => r.bet_type === "single") >= 0 ? "+" : "-"}${money(Math.abs(pl(r => r.bet_type === "single")))} over ${nS}, multis ${pl(isMulti) >= 0 ? "+" : "-"}${money(Math.abs(pl(isMulti)))} over ${nM}.` : "";
+  return `<div class="muted" style="font-size:13px;margin:8px 0 4px">Best as singles: each pick has its own stake above. A multi adds every leg's bookie margin, so it loses more over time.${own}</div>`;
+}
 function renderTodayInner() {
   const placed = r => data.soloOf[r.rec_id];   // bet as a single: hide it as a single
   // Fresh prices first: a value price over 2 hours old waits for its pre-start check.
@@ -1415,7 +1422,7 @@ function renderTodayInner() {
   let h = healthBanner() + `<h2>Good value${cad("Updates after each price scan")}</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">Only these get a bet. The ring is the win chance. The green or red % is what each $1 returns over time at that price. A likely winner is only a good bet when the price pays more than its chance is worth.</div>` + clvWarn() + (good.length ? good.map(r => recCard(r, true)).join("")
     : placedGood ? doneCard(placed)
     : `<div class="card empty">${RADAR}${"Nothing good enough right now. Your bookmakers are at or below the fair price on everything checked. No bet is the right call."}</div>`);
-  if (good.filter(r => !data.betOf[r.rec_id]).length >= 2) h += `<button class="primary" style="width:100%;margin-top:4px" id="gvmulti" disabled>Tick 2 or more Good value picks for a multi</button>`;
+  if (good.filter(r => !data.betOf[r.rec_id]).length >= 2) h += singlesNote() + `<button class="ghost" style="width:100%;margin-top:4px" id="gvmulti" disabled>Tick 2 or more Good value picks for a multi</button>`;
   h += valueMultiCard();
   if (good.length) h += multiBtn("mkmulti");
   h += renderBonus(placed);
