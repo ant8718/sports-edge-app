@@ -2261,6 +2261,8 @@ function placeSheet(id, opt = {}) {
     if (legsX.length) {
       const all = [r, ...legsX];
       const sameGame = new Set(all.map(x => x.event_id)).size < all.length;
+      // A multi of game totals from different games counts as an over/under multi in Results, however it was built.
+      if (!opt.kind && !sameGame && all.every(x => x.market === "totals")) opt.kind = "totals multi";
       multiArgs = { p_bet_type: sameGame ? "same_game_multi" : "multi", p_rec_ids: all.map(x => x.rec_id),
         p_description: all.map(x => `${x.selection}${lineTxt(x)}`).join(" + ") + (opt.kind ? " || " + opt.kind : ""), p_competition: null };
     }
