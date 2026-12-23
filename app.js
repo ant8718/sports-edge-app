@@ -579,7 +579,7 @@ function header() {
     const lim = Number(L.limit_amount), used = Number(L.used), u = lim > 0 ? Math.min(1, used / lim) : 1;
     const col = u >= 1 ? "var(--bad)" : u >= 0.7 ? "var(--gold)" : "var(--good)";
     bar = `<div class="limitbar" id="limit" title="Monthly loss limit"><div style="width:${Math.max(2, u * 100).toFixed(0)}%;background:${col}"></div></div>
-      <div class="sub" style="font-size:12px;color:var(--muted);margin-top:4px">${u >= 1 ? "Loss limit reached: no suggestions until the 1st" : `Loss limit: ${money(Math.max(0, lim - used))} of ${money(lim)} left this month`}</div>`;
+      <div class="sub" style="font-size:12px;color:var(--muted);margin-top:4px">${esc(limitText(L))}</div>`;
   }
   return `<header class="top" id="top"><div class="brand"><h1>${LOGO(26)}<span>Sports Edge</span></h1><div style="display:flex;gap:12px;align-items:center"><a href="#" id="about" style="color:var(--lean);font-size:13px">How it works</a><button id="bell" class="gear bell" aria-label="Alerts"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>${newAlerts() ? `<i>${newAlerts()}</i>` : ""}</button><button id="settings" class="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div></div>
     <div class="hero"><div><div class="k">${data.accts.length > 1 ? "Total balance" : "Balance"}</div><div class="big" data-count="${bal ?? ""}">${money(bal)}</div></div>${sparkline(trend)}</div>
@@ -588,11 +588,18 @@ function header() {
   ${tab === "account" ? "" : `<div class="sports">`}${tab === "account" ? "" : [["all", "All"], ...sportList().map(x => [x, x === "Mixed" ? "Mixed multis" : x])].map(([v, t]) => `<button data-sport="${esc(v)}" class="${v === sport ? "on" : ""}">${v === "all" ? SI.all : (ICON[v] || SI.all)}${esc(t)}</button>`).join("") + "</div>"}`;
 }
 
+// Loss limit wording. The limit counts from the month's best point, so winnings are protected (stop_at from v_limit).
+function limitText(L, short) {
+  const lim = Number(L.limit_amount), used = Number(L.used), peak = Number(L.peak_pl || 0), stop = peak - lim;
+  const at = peak > 0 ? `${stop >= 0 ? "+" : "-"}${money(Math.abs(stop))}` : "";
+  if (used >= lim) return peak > 0 ? `Loss limit reached: you dropped to ${at} this month, so no suggestions` : "Loss limit reached: no suggestions this month";
+  return (short ? "" : "Loss limit: ") + `${money(Math.max(0, lim - used))} of ${money(lim)} left` + (peak > 0 ? `. Your best this month was +${money(peak)}, so it stops if you drop to ${at}` : " this month");
+}
 function limitMeter() {
   const L = data.limit; if (!L || L.limit_amount == null) return "";
   const lim = Number(L.limit_amount), used = Number(L.used), pctUsed = lim > 0 ? Math.min(1, used / lim) : 1;
   const col = pctUsed >= 1 ? "var(--bad)" : pctUsed >= 0.7 ? "var(--gold)" : "var(--good)";
-  const msg = pctUsed >= 1 ? "Limit reached: no suggestions until the 1st." : `${money(Math.max(0, lim - used))} left this month`;
+  const msg = limitText(L, true);
   return `<div style="padding:4px 16px 0"><div class="stat" id="limit" style="cursor:pointer">
     <div class="row"><div class="k">Monthly loss limit</div><div class="k">${money(used)} of ${money(lim)} · Change</div></div>
     <div style="height:8px;background:#0b1220;border-radius:6px;margin-top:8px;overflow:hidden"><div style="height:100%;width:${(pctUsed * 100).toFixed(0)}%;background:${col}"></div></div>
@@ -602,7 +609,7 @@ function limitMeter() {
 function limitSheet() {
   const cur = data.limit ? Number(data.limit.limit_amount) : 100;
   openSheet(`<div class="sel">Monthly loss limit</div>
-    <div class="muted">Once your net losses this month reach the limit, the app stops suggesting bets until the 1st. Lowering it applies now. Raising it applies from the 1st of next month, so it can't be lifted after a bad run.</div>
+    <div class="muted">The app stops suggesting bets once you drop this much below your best result this month (which starts at $0 on the 1st). So if you are up $400 with a $100 limit, it stops at up $300. Lowering it applies now. Raising it applies from the 1st of next month, so it can't be lifted after a bad run.</div>
     <label>Limit ($ per month)</label><input id="la" inputmode="decimal" value="${cur}">
     <button class="primary" id="lgo">Save</button><button class="ghost" style="width:100%;margin-top:8px" id="lno">Cancel</button><div class="err" id="lerr"></div>`);
   $("#lno").onclick = closeSheet;
@@ -1917,7 +1924,7 @@ function renderAccount() {
   h += accountsCard();
   const L = full.limit;
   h += `<h2>Safer betting</h2><div class="card">
-    <div class="setrow"><div><div>Monthly loss limit</div><div class="game">${L && L.limit_amount != null ? `${money(Math.max(0, Number(L.limit_amount) - Number(L.used)))} of ${money(L.limit_amount)} left this month` : "Not set"}</div></div><button class="ghost small" style="width:auto;margin:0" id="alimit">Change</button></div>
+    <div class="setrow"><div><div>Monthly loss limit</div><div class="game">${L && L.limit_amount != null ? esc(limitText(L, true)) : "Not set"}</div></div><button class="ghost small" style="width:auto;margin:0" id="alimit">Change</button></div>
     <div class="setrow"><div><div>Take a break</div><div class="game">${onBreak() ? "On a break until " + esc(whenD(P.break_until)) : "Hides picks and pick alerts. Can't be ended early."}</div></div></div>
     <div class="seg">${[1, 7, 30].map(d => `<button class="ghost small" data-break="${d}">${d === 1 ? "24 hours" : d + " days"}</button>`).join("")}</div>
     <div class="links">
@@ -2536,7 +2543,7 @@ function doneCard(placed) {
     <div class="game" style="margin-top:8px">Live scores show on each bet in My bets.</div>`;
   const L = data.limit, lim = L && L.limit_amount != null ? Number(L.limit_amount) : null, used = L ? Number(L.used || 0) : 0, mpl = L ? Number(L.month_pl || 0) : 0;
   const s4 = `<div class="sel">This month</div><div class="big2 ${mpl >= 0 ? "won" : "lost"}">${mpl >= 0 ? "+" : ""}${money(mpl)}</div>
-    ${lim != null ? `<div class="lbar"><i style="width:${Math.min(100, used / lim * 100)}%"></i></div><div class="game">Loss limit: ${money(Math.max(0, lim - used))} of ${money(lim)} left. Stakes never go over what's left.</div>` : `<div class="game">No loss limit set. You can set one in My account.</div>`}`;
+    ${lim != null ? `<div class="lbar"><i style="width:${Math.min(100, used / lim * 100)}%"></i></div><div class="game">${esc(limitText(L))}. Stakes never go over what's left.</div>` : `<div class="game">No loss limit set. You can set one in My account.</div>`}`;
   // Fun multi and the challenge step stay in the swipe until placed, so they aren't missed in the closed section below.
   const fm = funMulti(funList());
   const sFun = fm && fm.stake > 0 ? `<div class="game" style="color:var(--lean)">Not placed yet</div>${funMultiHtml(fm, true)}` : "";
