@@ -267,6 +267,38 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       await pl.goto('http://app.test/'); await pl.waitForTimeout(1500);
       if (!(await pl.locator('.ans').innerText()).includes('No bets: loss limit reached') || await pl.locator('main .card.pc').count() || await pl.locator('#ou').count()) fail(`${name} loss limit: picks still shown`);
       await pl.close(); }
+    // Open bets use up what's left of the loss limit: the over/under says so, and the closed section doesn't list a multi it can't show.
+    { const pt = await c.newPage(); await pt.addInitScript(() => { globalThis.__TIGHT = true; localStorage.setItem('introSeen', '1'); });
+      await pt.goto('http://app.test/'); await pt.waitForTimeout(1500);
+      const lt = await pt.locator('#oulimit').count() ? await pt.locator('#oulimit').innerText() : '';
+      if (!lt.includes('You have $1.00 left before your loss limit') || !/\$[1-9][0-9.]* riding on open bets/.test(lt)) fail(`${name} limit used by open bets: over/under card says "${lt}"`);
+      if (/over\/under multi/i.test(await pt.locator('details.funsec > summary').innerText())) fail(`${name} limit used by open bets: closed section lists the over/under multi`);
+      await pt.locator('#oulimit').scrollIntoViewIfNeeded(); await pt.screenshot({ path: path.join(out, `${name}_LimitTight.png`) });
+      await pt.close(); }
+    // A price check that has run is no longer "due any minute" (8:59 AM, NBA first game 11:10, scheduled 8:20).
+    for (const [at, want] of [['2026-12-23T19:20:00Z', 'A price check is due any minute (NBA).'], ['2026-12-23T21:57:00Z', 'Next price check: about 10 am (NBA player points).']]) {
+      const pc = await c.newPage(); await pc.addInitScript(at => { globalThis.__CHECK = at; localStorage.setItem('introSeen', '1'); }, at);
+      await pc.clock.setFixedTime(new Date('2026-12-23T21:59:00Z')); await pc.goto('http://app.test/'); await pc.waitForSelector('.ans');
+      const got = await pc.locator('.ans').innerText();
+      if (!got.includes(want)) fail(`${name} price check, priced ${at}: "${got}"`);
+      await pc.close(); }
+    // A newer version on the site: refreshing loads it, coming back to the app loads it once, but never over an open sheet.
+    { const swv = fs.readFileSync(path.join(root, 'sw.js'), 'utf8').match(/CACHE = "([^"]+)"/)[1];
+      if (!fs.readFileSync(path.join(root, 'app.js'), 'utf8').includes(`APP_V = "${swv}"`)) fail(`${name} APP_V in app.js and CACHE in sw.js differ`);
+      const pv = await c.newPage(); await pv.addInitScript(() => localStorage.setItem('introSeen', '1')); await pv.goto('http://app.test/'); await pv.waitForSelector('.ans');
+      const mark = () => pv.evaluate(() => { window.__same = 1; }), wake = () => pv.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+      const same = async () => { await pv.waitForTimeout(5000);   // the wake-up handler waits a moment for a tapped alert first
+        return pv.evaluate(() => !!window.__same); };
+      const pull = () => pv.evaluate(() => { const ev = (t, y) => { const e = new Event(t); e.touches = [{ clientX: 0, clientY: y }]; e.changedTouches = e.touches; window.dispatchEvent(e); };
+        document.querySelector('#app').scrollTop = 0; ev('touchstart', 100); ev('touchmove', 250); ev('touchend', 250); });
+      await mark(); await pull(); if (!await same()) fail(`${name} update: reloads when already on the newest version`);
+      await pv.route('http://app.test/sw.js', r => r.fulfill({ contentType: 'application/javascript', body: 'const CACHE = "edge-v9999";' }));
+      await pv.click('#settings'); await wake(); if (!await same()) fail(`${name} update: reloads over an open sheet`);
+      await pv.click('#sclose'); await wake(); if (await same()) fail(`${name} update: coming back to the app kept the old version`);
+      await pv.waitForSelector('.ans');
+      await mark(); await wake(); if (!await same()) fail(`${name} update: keeps reloading for the same version`);
+      await pull(); if (await same()) fail(`${name} update: pull to refresh kept the old version`);
+      await pv.close(); }
     // The daily over/under is logged as a $2 single; running bets open My bets.
     { await p.click('#ou [data-ou]'); await p.waitForTimeout(400);
       if (await p.inputValue('#ps') !== '2.00' || await p.inputValue('#pp') !== '1.95') fail(`${name} over/under: sheet has ${await p.inputValue('#ps')} at ${await p.inputValue('#pp')}`);
