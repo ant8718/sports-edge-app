@@ -55,14 +55,14 @@ const D = {
  v_rec_actuals:[{rec_id:1,home_score:null,away_score:null,played:true,minutes:31.5,points:9,rebounds:4,assists:3,threes:1},{rec_id:2,home_score:96,away_score:101,played:null,points:null},{rec_id:3,home_score:110,away_score:104,played:null,points:null}],
  v_credits:{remaining:412,logged_at:new Date(now-H).toISOString(),used_this_month:88},
  v_scoreboard:[{tier:"PICK",settled:20,win_rate:0.55,flat_pl:-0.8,avg_clv:0.004},{tier:"GOOD_VALUE",settled:3,win_rate:0.67,flat_pl:0.9,avg_clv:0.021}]};
-// __OLD: every price on Today was taken 3 hours ago.
-if (globalThis.__OLD) D.v_today = D.v_today.map(r => ({ ...r, created_at: new Date(now-3*H).toISOString() }));
-// __OUALERT: today's fun alert was about a total that isn't the best one now.
-if (globalThis.__OUALERT) D.v_alerts = [{log_id:20,kind:"funpick",ref:"x",title:"Over/under of the day",body:"Over 221.5 at 1.91 (Boston Celtics v Miami Heat). Just for fun: $2.00 at most.",sent_at:new Date(now-6e4).toISOString()}];
 // __CHECK: one NBA total for a game at 11:10 AM on 24 Dec 2026, priced at the time given.
 if (globalThis.__CHECK) D.v_today = D.v_today.filter(r => r.rec_id === 300).map(r => ({ ...r, start_time: "2026-12-24T00:10:00Z", created_at: globalThis.__CHECK }));
 // __TIGHT: $1 of the loss limit is left and the open bets use more than that.
 if (globalThis.__TIGHT) D.v_limit = { ...D.v_limit, used: Number(D.v_limit.limit_amount) - 1 };
+// __OLD: every price on Today was taken 3 hours ago.
+if (globalThis.__OLD) D.v_today = D.v_today.map(r => ({ ...r, created_at: new Date(now-3*H).toISOString() }));
+// __OUALERT: today's fun alert was about a total that isn't the best one now.
+if (globalThis.__OUALERT) D.v_alerts = [{log_id:20,kind:"funpick",ref:"x",title:"Over/under of the day",body:"Over 221.5 at 1.91 (Boston Celtics v Miami Heat). Just for fun: $2.00 at most.",sent_at:new Date(now-6e4).toISOString()}];
 if (globalThis.__LIMIT) D.v_limit = { ...D.v_limit, used: 100 };
 function q(name){ const o={_d:D[name],select(){return o},not(){return o},neq(){return o},or(){return o},gt(){return o},order(){return o},limit(){return o},
   maybeSingle(){return Promise.resolve(o._r())}, then(r){return Promise.resolve(o._r()).then(r)},
