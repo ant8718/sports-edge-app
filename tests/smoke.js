@@ -127,6 +127,15 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
         if (!(await p9.locator('#multinfo').innerText()).includes("We don't rate same game multis")) fail(`${name} same game multi: no explanation`);
         if (await p9.inputValue('#pp') !== '') fail(`${name} same game multi: price filled in`); }
       await p9.close(); }
+    { const ps = await c.newPage(), es = [];   // one slow section must not blank the app
+      ps.on('pageerror', e => es.push(e.message));
+      await ps.addInitScript(() => { globalThis.__SLOW = 'v_today'; localStorage.setItem('introSeen', '1'); });
+      await ps.goto('http://app.test/'); await ps.waitForTimeout(1500);
+      const tx = await ps.locator('#app').innerText();
+      if (!tx.includes("Couldn't load today's picks just now")) fail(`${name} slow section: no in-place message`);
+      if (tx.includes("Couldn't load your data")) fail(`${name} slow section blanked the app`);
+      for (const e of es) fail(`${name} slow section script error: ${e}`);
+      await ps.close(); }
     { const p4 = await c.newPage(), e4 = [];
       p4.on('pageerror', e => e4.push(e.message));
       await p4.addInitScript(() => { globalThis.__GV2 = true; localStorage.setItem('introSeen', '1'); localStorage.removeItem('hiddenVM'); });

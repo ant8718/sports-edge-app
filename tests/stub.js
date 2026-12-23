@@ -56,7 +56,9 @@ const D = {
  v_credits:{remaining:412,logged_at:new Date(now-H).toISOString(),used_this_month:88},
  v_scoreboard:[{tier:"PICK",settled:20,win_rate:0.55,flat_pl:-0.8,avg_clv:0.004},{tier:"GOOD_VALUE",settled:3,win_rate:0.67,flat_pl:0.9,avg_clv:0.021}]};
 function q(name){ const o={_d:D[name],select(){return o},not(){return o},neq(){return o},or(){return o},gt(){return o},order(){return o},limit(){return o},
-  maybeSingle(){return Promise.resolve({data:o._d,error:null})}, then(r){return Promise.resolve({data:o._d,error:null}).then(r)}}; return o;}
+  maybeSingle(){return Promise.resolve(o._r())}, then(r){return Promise.resolve(o._r()).then(r)},
+  // __SLOW names a view that times out, like a slow query on the real database.
+  _r(){ return globalThis.__SLOW===name ? {data:null,error:{message:"canceling statement due to statement timeout"}} : {data:o._d,error:null}; }}; return o;}
 export function createClient(){ return {
   auth:{getSession:async()=>({data:{session:globalThis.__NOAUTH?null:{user:{}}}}),resetPasswordForEmail:async()=>({error:null}),onAuthStateChange(){},signOut:async()=>{},updateUser:async()=>({error:null})},
   rpc:async(n,a)=>{ if(n==="log_bet") globalThis.__lastBet=a; if(n==="log_bet"&&a&&a.p_rec_ids) a.p_rec_ids.forEach(id=>{ D.bet_legs.push({rec_id:id,bet_id:"BET-X"}); }); return {data:n==="is_owner"?globalThis.__OWNER!==false:n==="claim_owner"?true:n==="take_break"?new Date(now+7*24*H).toISOString():n==="set_pref"?null:"BET-X",error:null}; }, from:q }; }

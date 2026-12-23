@@ -486,6 +486,11 @@ async function loadNow() {
     Promise.resolve(sb.from("bet_return_events").select("*")).then(r => r.error ? { data: [] } : r),
     Promise.resolve(sb.from("v_rec_actuals").select("*").order("rec_id", { ascending: false }).limit(1500)).then(r => r.error ? { data: [] } : r),
   ]);
+  // Only the money core blanks the app. Any other section that fails (e.g. a slow query) loads empty and says so in place.
+  const QN = ["bankroll", "run", "today", "powerball", "open", "results", "scoreboard", "legs", "limit", "comps", "accounts", "betAccts", "scoreComp", "record", "openLegs", "shadow", "prefs", "health", "credits", "owner"];
+  const SINGLE = new Set(["bankroll", "run", "limit", "prefs", "health", "credits"]), CORE = new Set(["bankroll", "open", "results", "betAccts"]);
+  const failed = [];
+  QN.forEach((n, i) => { if (q[i].error && !CORE.has(n)) { failed.push(n); q[i] = { data: SINGLE.has(n) ? null : n === "owner" ? false : [] }; } });
   const err = q.find(r => r.error);
   // A failed refresh keeps what's on screen; only a first load with nothing to show says so (with a retry).
   if (err) {
@@ -555,7 +560,7 @@ async function loadNow() {
     if (!m[k] || rank[f.level] > rank[m[k].level]) m[k] = f; });
   const betReturn = {}; (betRet || []).forEach(e => { (betReturn[e.bet_id] = betReturn[e.bet_id] || {})[e.kind] = true; });
   const actOf = {}; (recAct || []).forEach(x => { actOf[x.rec_id] = x; });
-  full = { actOf, betReturn, newsRec, newsLeg, legsOf, alerts: alerts || [], evening: evening || [], coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [], soloOf };
+  full = { actOf, betReturn, newsRec, newsLeg, legsOf, alerts: alerts || [], evening: evening || [], coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [], soloOf, failed };
   const firstRun = !localStorage.getItem("introSeen");
   if (!firstRun) celebrate(results);   // no confetti over the intro
   refreshLive();
@@ -654,7 +659,10 @@ function render() {
   if (sport !== "all" && !sportList().includes(sport)) sport = "all";
   data = applySport(full);
   const body = { today: renderToday, bets: renderBets, record: renderRecord, results: renderResults, account: renderAccount }[tab]();
-  app.innerHTML = header() + `<main class="${slideDir ? "slide-" + slideDir : ""}">${body}<div class="help">${HELP}</div></main>`;
+  const LBL = { today: "today's picks", powerball: "Power Ball", limit: "loss limit", record: "record", openLegs: "live legs", run: "last price scan", scoreboard: "scoreboard", accounts: "accounts" };
+  const miss = (full.failed || []).map(n => LBL[n] || n);
+  const failNote = miss.length ? `<div class="card" style="border-color:var(--gold)"><div class="muted">Couldn't load ${esc(miss.join(", "))} just now. Everything else is up to date. Pull down to try again.</div></div>` : "";
+  app.innerHTML = header() + `<main class="${slideDir ? "slide-" + slideDir : ""}">${failNote}${body}<div class="help">${HELP}</div></main>`;
   slideDir = "";
   app.querySelectorAll("main .card").forEach((c, i) => c.style.setProperty("--i", Math.min(i, 10)));
   // Count the balance up once per load, not on every tab change.
