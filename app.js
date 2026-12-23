@@ -1455,6 +1455,11 @@ function valueCard(r) {
     <div class="more-t">Why this pick, other bookies, hide</div>${more}</div>`;
 }
 const limitHit = () => { const L = data.limit; return !!L && L.limit_amount != null && Number(L.used) >= Number(L.limit_amount); };
+// Small scanning radar beside the answer when there's nothing to bet: the app is still checking (he missed it when it went, 24/12).
+const RADAR = `<svg viewBox="0 0 120 120" class="radar" aria-hidden="true"><defs><linearGradient id="rsw" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#34d399" stop-opacity="0"/><stop offset="1" stop-color="#34d399" stop-opacity=".45"/></linearGradient></defs>
+  <circle cx="60" cy="60" r="50" fill="none" stroke="#22304a" stroke-width="2"/><circle cx="60" cy="60" r="32" fill="none" stroke="#22304a" stroke-width="2"/><circle cx="60" cy="60" r="14" fill="none" stroke="#22304a" stroke-width="2"/>
+  <g class="sweep"><path d="M60 60 L110 60 A50 50 0 0 0 95 24.6 Z" fill="url(#rsw)"/></g><circle cx="60" cy="60" r="4" fill="#34d399"/>
+  <circle cx="84" cy="40" r="3" fill="#8fa1bd" class="blip"/><circle cx="38" cy="78" r="3" fill="#8fa1bd" class="blip b2"/></svg>`;
 // The answer for right now, in one line.
 function answerHtml(go, wait, flagged, noStake, nPlaced) {
   if ((full.failed || []).includes("today")) return `<div class="ans"><div class="a1">Can't check today's picks</div><div class="a2">They didn't load. Pull down to try again.</div></div>`;
@@ -1468,7 +1473,7 @@ function answerHtml(go, wait, flagged, noStake, nPlaced) {
   if (noStake) a2.push(`${noStake} pick${noStake === 1 ? " is" : "s are"} good value but ${noStake === 1 ? "has" : "have"} no stake.`);
   if (!n && !w && !flagged && !noStake && !nPlaced) a2.push("No price is far enough above fair to be worth a bet.");
   a2.push(nextCheckTxt());
-  return `<div class="ans${n ? " yes" : ""}"><div class="a1">${n ? `${n} bet${n === 1 ? "" : "s"} worth placing now` : nPlaced ? "Nothing more to bet right now" : "No bet right now"}</div><div class="a2">${a2.map(esc).join(" ")}</div></div>`;
+  return `<div class="ans${n ? " yes" : " scan"}"><div><div class="a1">${n ? `${n} bet${n === 1 ? "" : "s"} worth placing now` : nPlaced ? "Nothing more to bet right now" : "No bet right now"}</div><div class="a2">${a2.map(esc).join(" ")}</div></div>${n ? "" : RADAR}</div>`;
 }
 // The one fun bet a day (his choice 23/12): a basketball over/under as a single, the side nearest its fair price.
 // Prices from the last 4 hours, no late news, starting in 30 minutes to 30 hours, not already in a bet.
