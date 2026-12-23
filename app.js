@@ -195,7 +195,29 @@ const mkt = m => ({ h2h: "Head to head", spreads: "Line", totals: "Total points"
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
   let reloaded = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloaded) { reloaded = true; reloadApp(); } });
+}
+// An installed iPhone app is resumed, not reopened, so it can sit on old code for days. Compare this code's version
+// with the one on the site when he pulls to refresh or comes back to the app, and reload when they differ.
+const APP_V = "edge-v136";   // same as CACHE in sw.js: change both (the smoke test checks)
+const sheetOpen = () => $("#sheetbg").style.display === "flex";
+// Never reload over an open sheet: he may be halfway through logging a bet.
+function reloadApp() { if (sheetOpen()) setTimeout(reloadApp, 1000); else location.reload(); }
+// True when a new version was found and is loading. auto: at most one try per version, in case the site is still publishing.
+async function updateApp(auto) {
+  let v = null;
+  try {
+    const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 5000);
+    v = ((await (await fetch("sw.js", { cache: "no-store", signal: ac.signal })).text()).match(/CACHE = "([^"]+)"/) || [])[1];
+    clearTimeout(tm);
+  } catch (e) { return false; }   // offline: keep what's running
+  const num = x => Number(x.replace(/\D/g, ""));
+  if (!v || num(v) <= num(APP_V) || (auto && (sheetOpen() || sessionStorage.getItem("triedV") === v))) return false;
+  sessionStorage.setItem("triedV", v);
+  toast("New version found. Updating the app…");
+  try { const g = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (g) g.update().catch(() => {}); } catch (e) { /* the reload below still gets it */ }
+  setTimeout(reloadApp, 1500);
+  return true;
 }
 
 // Stake styles: [multiplier on the engine's quarter-Kelly stake, cap as a share of balance]. Same as the engine's config.
@@ -440,6 +462,7 @@ document.addEventListener("visibilitychange", async () => {
   wokeAt = Date.now();
   const u = await waitStash();
   if (u) return handleAlert(u);
+  updateApp(true);   // on its own, so a slow check never holds up the picks
   if (!full) return;
   if (Date.now() - lastLoad > 20000) await load();
   recentAlertFallback();
@@ -796,7 +819,7 @@ on("alimit", limitSheet); on("asettings", settingsSheet); app.querySelectorAll("
   const so = $("#signout"); if (so) so.onclick = signOut;
   const rf = $("#refresh"); if (rf) rf.onclick = async () => {
     rf.textContent = "Refreshing…"; rf.disabled = true;
-    if (navigator.serviceWorker) { const r = await navigator.serviceWorker.getRegistration(); if (r) r.update(); }
+    if (await updateApp()) return;
     await load();
     toast("Up to date. Prices update at 6 AM, player points at 10 AM, and each sport again shortly before its first game.");
   };
@@ -1413,16 +1436,21 @@ function sydAt(ymd, h, m) {   // Sydney wall time -> timestamp, in or out of day
   return base - 10 * 36e5;
 }
 const LATE = 40 * 6e4;   // a run up to 40 minutes past its time may still be on its way
+// When a sport's game lines (or player points) were last priced, from the picks themselves.
+const pricedAt = (comp, props) => Math.max(0, ...full.today.filter(r => (!comp || r.competition === comp) && (r.market === "player_points") === !!props && r.created_at).map(r => +new Date(r.created_at)));
+const FRESH = 85 * 6e4;   // the engine skips a sport priced in the last 2 hours; its runs start about 35 minutes late
 function sportCheck(comp) {
   const now = Date.now(), starts = full.today.filter(r => r.competition === comp).map(r => +new Date(r.start_time)).filter(t => t > now);
   if (!starts.length) return null;
   const g = Math.min(...starts);
   const ts = [ymdIn(g - 864e5), ymdIn(g)].flatMap(d => RUNS.map(([h, m]) => sydAt(d, h, m))).filter(t => t + 80 * 6e4 < g);
   const t = Math.max(...ts);
-  return g - t <= 4 * 36e5 && t + LATE > now ? t : null;   // the engine only looks 4 hours ahead
+  // The engine only looks 4 hours ahead. Once the sport is priced, the check is done.
+  return g - t <= 4 * 36e5 && t + LATE > now && pricedAt(comp) < t - FRESH ? t : null;
 }
 function nextCheckTxt() {
-  const now = Date.now(), xs = [ymdIn(now), ymdIn(now + 864e5)].flatMap(d => SCANS.map(([h, m, l]) => ({ t: sydAt(d, h, m), l }))).filter(x => x.t + LATE > now);
+  const now = Date.now(), xs = [ymdIn(now), ymdIn(now + 864e5)].flatMap(d => SCANS.map(([h, m, l]) => ({ t: sydAt(d, h, m), l })))
+    .filter(x => x.t + LATE > now && pricedAt("", x.l === "NBA player points") < x.t);
   [...new Set(full.today.map(r => r.competition))].forEach(c => { const t = sportCheck(c); if (t) xs.push({ t, l: c }); });
   const x = xs.sort((a, b) => a.t - b.t)[0];
   return x.t <= now ? `A price check is due any minute (${x.l}).` : `Next price check: ${aboutTxt(x.t)} (${x.l}).`;
@@ -1454,6 +1482,9 @@ function valueCard(r) {
     <div class="acts2">${BOOK_URL[bb] ? `<a class="${stake > 0 ? "primary" : "ghost"} btn openbk2" href="${bookHref(bb)}" target="_blank" rel="noopener">Open ${esc(bookName(bb))} ↗</a>` : ""}<button class="ghost" data-place="${r.rec_id}">I placed it</button></div>
     <div class="more-t">Why this pick, other bookies, hide</div>${more}</div>`;
 }
+// Why there's no stake while the header still shows some limit left: the running bets could use it all.
+const limitFull = () => { const L = data.limit, left = Math.max(0, Number(L.limit_amount) - Number(L.used));
+  return `You have ${money(left)} left before your loss limit, and ${money(left - limitLeft)} riding on open bets. If those lose, there's nothing left to stake.`; };
 const limitHit = () => { const L = data.limit; return !!L && L.limit_amount != null && Number(L.used) >= Number(L.limit_amount); };
 // Small scanning radar beside the answer when there's nothing to bet: the app is still checking (he missed it when it went, 24/12).
 const RADAR = `<svg viewBox="0 0 120 120" class="radar" aria-hidden="true"><defs><linearGradient id="rsw" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#34d399" stop-opacity="0"/><stop offset="1" stop-color="#34d399" stop-opacity=".45"/></linearGradient></defs>
@@ -1503,7 +1534,8 @@ function overUnderHtml() {
     return head + `<div class="card ou" id="ou"><div class="row"><div class="sel">${esc(pickName(r))}</div><b style="font-size:18px">${odds(p)}</b></div><div class="game">${esc(gameTxt(r))}</div>
       <div class="game" style="margin-top:6px">${money(stake)} at most, at ${esc(bookName(b))}. ${r.ev >= 0 ? "About break-even over time" : `Loses about ${Math.max(1, Math.round(-r.ev * 100))}c per $1 on average`}. Price checked ${ago(r.created_at)}.</div>${oldPrices([r])}
       <div class="acts2">${BOOK_URL[b] ? `<a class="ghost btn" href="${bookHref(b)}" target="_blank" rel="noopener">Open ${esc(bookName(b))} ↗</a>` : ""}<button class="ghost" data-ou="${r.rec_id}" data-stake="${stake}">I placed it</button></div></div>`; }
-  if (r) return "";   // loss limit nearly used: no fun bets
+  if (r && limitHit()) return "";   // the answer at the top already says why
+  if (r) return head + `<div class="card ou" id="oulimit"><div class="sel" style="font-size:16px">No fun bet for now</div><div class="game">${limitFull()} One shows here again once bets settle and leave room.</div></div>`;
   const t = HOOPS.map(sportCheck).filter(Boolean).sort()[0];
   return head + `<div class="card ou" id="ounone"><div class="sel" style="font-size:16px">No over/under right now</div><div class="game">No basketball total has a price from the last 4 hours. ${t ? (t <= Date.now() ? "A check is due any minute." : `Next one: ${aboutTxt(t)}.`) : "One shows here once games are priced, usually a few hours before the first game."}</div></div>`;
 }
@@ -1577,7 +1609,7 @@ function renderTodayInner() {
       <button class="ghost" style="width:100%;margin-top:12px" id="placepb">I placed the Power Ball</button></div>`;
   }
   const chal = renderChallenge(placed).replace(/^<h2>([^<]*)<\/h2>/, `<div class="sh">$1</div>`);
-  const has = [multis.includes("data-vmulti") ? "Value multi" : "", tm || tPlaced.length ? "over/under multi" : "", fl.length ? "fun picks" : "", data.pb.length ? "Power Ball" : "", chal ? "$5 to $1,000" : ""].filter(Boolean).join(", ");
+  const has = [multis.includes("data-vmulti") ? "Value multi" : "", (tm && tm.stake > 0) || tPlaced.length ? "over/under multi" : "", fl.length ? "fun picks" : "", data.pb.length ? "Power Ball" : "", chal ? "$5 to $1,000" : ""].filter(Boolean).join(", ");
   h += `<details class="funsec"${funOpen ? " open" : ""}><summary><div class="rt">Multis and other fun bets<div class="game">${esc(has.charAt(0).toUpperCase() + has.slice(1))}</div></div></summary>
     ${multis}${fun ? `<div class="muted" style="margin:14px 0 8px;font-size:13px">The rest is for entertainment only: small stakes, and they typically lose a little on average. They aren't value picks.</div>` : ""}${fun}${chal}</details>`;
   const nOpen = data.open.length;
@@ -2542,7 +2574,8 @@ function settingsSheet() {
     <div class="sh">Sports shown</div>
     <div class="seg wrap">${sports.map(x => `<button class="${hid.includes(x) ? "ghost" : "primary"} small" data-hide="${esc(x)}">${ICON[x] || "🎯"} ${esc(x)}</button>`).join("")}</div>
     <div class="muted" style="margin-top:6px">Hidden sports drop out of picks, the Power Ball and alerts. Your past bets stay.</div>
-    <div class="muted" style="margin-top:16px">Loss limit, take a break, password and sign out are in the My account tab.</div>`);
+    <div class="muted" style="margin-top:16px">Loss limit, take a break, password and sign out are in the My account tab.</div>
+    <div class="muted" id="appv" style="margin-top:8px">App version ${APP_V.replace(/\D/g, "")}</div>`);
   $("#sclose").onclick = closeSheet;
   $("#alerts").onclick = e => { e.preventDefault(); enableAlerts(); };
   const save = async (key, value) => {
@@ -2834,8 +2867,7 @@ app.addEventListener("scroll", onScroll, { passive: true });
     ptr.style.transform = `translate(-50%, ${Math.min(pulled, 90) - 60}px)`; ptr.textContent = pulled > 70 ? "Release to refresh" : "Pull to refresh"; }, { passive: true });
   window.addEventListener("touchend", async () => { if (y0 == null) return; y0 = null;
     if (pulled > 70) { ptr.textContent = "Refreshing…"; counted = false;
-      if (navigator.serviceWorker) { const r = await navigator.serviceWorker.getRegistration(); if (r) r.update(); }
-      await load(); toast("Up to date"); }
+      if (!await updateApp()) { await load(); toast("Up to date"); } }
     pulled = 0; ptr.style.transform = "translate(-50%, -60px)"; });
 })();
 
