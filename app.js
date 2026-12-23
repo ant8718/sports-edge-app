@@ -850,7 +850,7 @@ function callOf(r, book) {
   if (r.tier === "GOOD_VALUE") return `<div class="verdict bet"><b>${r.suggested_stake > 0 ? `BET ${money(r.suggested_stake)}` : (limitLeft < MIN_STAKE ? "VALUE, BUT YOUR LOSS LIMIT IS NEARLY USED" : "VALUE, NO STAKE NOW")}</b> at ${esc(bookName(book))}, if the price is still ${odds(r.worth_it_at)} or better. Wins about ${wins} in 100; the price pays more than that chance is worth (about +${per}c per $1 over time).</div>`;
   if (r.tier === "LEAN") return `<div class="verdict"><b>NO BET</b> · close to fair: about break-even over time. Wins about ${wins} in 100, but the price only just pays for that.</div>`;
   if (r.tier === "PICK") return `<div class="verdict no"><b>DON'T BET</b> · below fair: the bookie has the edge (about -${per}c per $1). Wins about ${wins} in 100, but the price is too short for that chance.</div>`;
-  if (r.tier === "WATCH") return `<div class="verdict"><b>CHECK FIRST</b> · this price is far above every other bookie. Usually a data error.</div>`;
+  if (r.tier === "WATCH") return `<div class="verdict"><b>CHECK FIRST</b> · the bookie price and our fair price are too far apart. One of them is wrong, often the sharp price we compare against.</div>`;
   return "";
 }
 // Late news beats the numbers: the price was set before this news, so don't trust its stake.
@@ -896,7 +896,7 @@ function recCard(r, withButton) {
       ${ourP(r) != null ? `<div class="ours"><span>Market <b>${Math.round(r.probability * 100)}%</b></span><span>Our model <b class="${ourP(r) >= r.probability ? "won" : "lost"}">${Math.round(ourP(r) * 100)}%</b></span></div>` : ""}
       ${gv ? stakeAdvice(r) : ""}
       ${r.tier !== "WATCH" ? whyThis(r) : ""}
-      ${r.tier === "WATCH" ? `<div class="muted" style="margin-top:8px">${esc(bookName(recBook(r)))} looks far above every other bookmaker. Usually a data error: check the price in its app first.</div>` : ""}
+      ${r.tier === "WATCH" ? `<div class="muted" style="margin-top:8px">The bookie price is far from our fair price. Either a bookie price or the sharp price (Pinnacle or Betfair) we compare against is wrong. Don't bet it.</div>` : ""}
       ${withButton && !logged ? `<div class="acts"><button class="${gv ? "primary" : "ghost"}" data-place="${r.rec_id}">I placed this bet</button><button class="ghost" data-dismiss="${r.rec_id}">Hide</button></div>` : ""}
     </div>
     ${withButton && logged ? `<div class="muted" style="margin-top:8px">You've logged this one.</div>` : ""}</div>`;
@@ -1736,10 +1736,10 @@ function paperCard() {
   return `<details style="margin-top:16px"><summary>Paper picks: ${lean.length} close call, ${pick.length} below fair (tracked, never bet)</summary>
     <div class="muted" style="margin:8px 0">Not shown to users. Close call: about break-even. Below fair: the bookie has the edge. They're settled so the record shows whether our chances are honest.</div>${[...lean, ...pick].map(r => recCard(r, true)).join("")}</details>`;
 }
-// Check price: one bookmaker far above every other one. Usually a data error, so it lives here, not on Today.
+// Check price: bookie price far from the fair price (a bad bookie or sharp feed). Usually a data error, so it lives here, not on Today.
 function watchCard() {
   const ws = data.today.filter(r => r.tier === "WATCH" && !data.betOf[r.rec_id]); if (!ws.length) return "";
-  return `<h2>Check price (${ws.length})</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">One bookmaker is far above the rest. Usually a data error. Not shown to users.</div>` + ws.map(r => recCard(r, true)).join("");
+  return `<h2>Check price (${ws.length})</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">The bookie price and the fair price are too far apart, so one of them is wrong. Not shown to users.</div>` + ws.map(r => recCard(r, true)).join("");
 }
 // Every recommendation's result, bet or not, so we can see what's working.
 // Every scanned selection by tier, $1 flat, all time: the whole system's scoreboard (admin only).
@@ -2611,7 +2611,7 @@ function aboutSheet() {
       <li><b class="won">BET</b>: a Good value pick. Bet the stake shown at that bookie, as long as the price is still at or above the "worth it" price. The price pays more than the real chance is worth, so it makes money over many bets, even though any single bet can lose.</li>
       <li><b>NO BET</b>: a close call (about fair, break-even over time) or our own model's view, which isn't proven yet. Fine to read, not worth money.</li>
       <li><b class="lost">DON'T BET</b>: below fair. The bookie has the edge, so it loses slowly over time, however likely it looks to win.</li>
-      <li><b>CHECK FIRST</b>: one bookie is far above all the others. Usually a data error.</li></ul>
+      <li><b>CHECK FIRST</b>: the bookie price and our fair price are too far apart. Usually a data error.</li></ul>
     <p><b>Likely to win isn't the same as a good bet.</b> The ring shows how often a pick wins. The green or red % shows what each $1 returns over time at that price. Only the second one decides whether to bet.</p>
     <p><b>Our analysis:</b> what our own models think, shown to the admin under Our research. Once a model is proven, its picks show on Today as Good value. Shown so you can follow them, with no stake until a model beats the market over 50+ results.</p>
     <p><b>The learning system:</b> every morning, after the night's games are settled, it checks how our win chances compared with what actually happened, for each market and each of our models. It tests any adjustment on recent results it didn't learn from. A change only counts as proven when it clearly beats leaving things as they are, and it moves in small steps. Until then, it watches and doesn't touch your prices.</p>
