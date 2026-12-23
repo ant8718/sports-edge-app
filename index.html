@@ -54,19 +54,9 @@
   .muted { color:var(--muted); font-size:14px; }
   .empty { color:var(--muted); text-align:center; padding:18px 8px; }
   details summary { color:var(--muted); cursor:pointer; padding:6px 0; }
-  .card.done { border-color: rgba(52,211,153,.35); background: linear-gradient(160deg, rgba(52,211,153,.10), rgba(52,211,153,0) 55%), var(--card, #151c2c); }
-  .slides { display:flex; align-items:flex-start; transition:height .2s ease; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; touch-action:pan-x pan-y; scroll-snap-type:x mandatory; scrollbar-width:none; -webkit-overflow-scrolling:touch; gap:0; }
-  .slides::-webkit-scrollbar { display:none; }
-  .slide { flex:0 0 100%; scroll-snap-align:start; scroll-snap-stop:always; min-width:0; padding-right:2px; }
   .dots { display:flex; justify-content:center; gap:7px; margin-top:12px; }
   .dots i { width:7px; height:7px; border-radius:50%; background:rgba(255,255,255,.22); cursor:pointer; transition:width .2s, background .2s; }
   .dots i.on { width:20px; border-radius:4px; background:#34d399; }
-  .big2 { font-size:30px; font-weight:800; margin:6px 0 4px; font-variant-numeric:tabular-nums; }
-  .lbar { height:6px; border-radius:3px; background:rgba(255,255,255,.1); margin:8px 0 6px; overflow:hidden; } .lbar i { display:block; height:100%; background:#34d399; }
-  .okc { width:40px; height:40px; border-radius:50%; background:rgba(52,211,153,.16); display:grid; place-items:center; flex:none; }
-  .okc svg { width:22px; height:22px; fill:none; stroke:#34d399; stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round; }
-  .wpill { font-size:12px; font-weight:500; padding:3px 9px; border-radius:999px; background:rgba(255,255,255,.08); white-space:nowrap; color:var(--muted); }
-  .wpill.live { background:rgba(248,113,113,.15); color:#f87171; }
   .cad { display:block; margin-top:3px; font-size:11.5px; font-weight:500; letter-spacing:0; text-transform:none; color:var(--muted); opacity:.85; }
   /* Every drop-down shows the same clear arrow button on the right; it flips when open. */
   details > summary { list-style:none; position:relative; padding-right:44px !important; }
@@ -219,9 +209,6 @@
   @keyframes dash { to { stroke-dashoffset:0; } }
   @keyframes ringIn { from { stroke-dasharray: 0 100; } }
   @keyframes growW { from { transform: scaleX(.1); } }
-  .radar { width:96px; height:96px; display:block; margin: 4px auto 12px; }
-  .radar .sweep { transform-origin:60px 60px; animation: spin 3.2s linear infinite; }
-  .radar .blip { animation: blip 3.2s ease-in-out infinite; } .radar .b2 { animation-delay: 1.6s; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes blip { 0%,70%,100% { opacity:.15; } 80% { opacity:1; } }
   .glinfo { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
@@ -282,8 +269,6 @@
   .mission { margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--good); border-radius: 12px; background: rgba(52,211,153,.06); line-height: 1.55; }
   .mission p { margin: 6px 0 0; color: var(--text); font-size: 14px; }
   .mission p + p { color: var(--muted); }
-  .pcfoot .gvt { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 0 12px; padding: 4px 10px; border: 1px solid var(--line, #2a3446); border-radius: 999px; font-size: 13px; color: var(--text, #e6edf6); cursor: pointer; }
-  .pcfoot .gvt input { width: 18px; height: 18px; margin: 0; accent-color: var(--good, #5fd39a); }
   .pcfoot .age { font-size: 12px; color: var(--muted); margin-left: auto; margin-right: 12px; }
   details.funsec { margin-top: 22px; } details.funsec > summary { list-style: none; display: flex; align-items: baseline; gap: 10px; padding: 0; }
   details.funsec > summary::-webkit-details-marker { display: none; } details.funsec > summary h2 { margin: 0 0 8px; }
@@ -310,6 +295,21 @@
   .weekly table{width:100%}
   .weekly a{color:var(--lean,#60a5fa);text-decoration:none;font-weight:600}
   .wkpast{margin-top:12px}.wkpast>summary{font-weight:650;padding:6px 40px 6px 0}
+
+  /* ---------- Today: answer first (23/12) ---------- */
+  .mline { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; margin-top:12px; font-size:13px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .mline b { color:var(--text); } .mline b.won { color:var(--good); } .mline b.lost { color:var(--bad); }
+  .ans { margin:16px 0 14px; } .a1 { font-size:25px; font-weight:750; letter-spacing:-.01em; line-height:1.2; } .ans.yes .a1 { color:var(--good); }
+  .a2 { color:var(--muted); font-size:14.5px; margin-top:5px; }
+  .grid3 { display:grid; grid-template-columns:1fr 1fr 1.25fr; gap:8px; margin-top:14px; } .grid3 span { display:block; font-size:12.5px; color:var(--muted); } .grid3 b { font-size:22px; font-variant-numeric:tabular-nums; }
+  .acts2 { display:flex; gap:8px; margin-top:12px; } .acts2 > * { flex:1; margin:0; width:auto; font-size:15px; padding:11px 6px; text-align:center; }
+  a.btn { display:block; border-radius:10px; font-weight:650; text-decoration:none; }
+  .pc > .more-t { margin-top:12px; }
+  .card.ou { background:transparent; }
+  .rt { font-weight:600; font-size:15px; color:var(--text); text-align:left; } .rt .game { display:block; font-weight:400; }
+  details.funsec > summary { border-top:1px solid var(--line); padding:12px 2px; }
+  .rowl { display:flex; width:100%; justify-content:space-between; align-items:center; background:transparent; color:var(--text); border-radius:0; border-top:1px solid var(--line); padding:12px 2px; }
+  .rowl i { font-style:normal; font-size:20px; color:var(--muted); padding-right:12px; }
 </style>
 </head>
 <body>

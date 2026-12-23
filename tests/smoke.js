@@ -13,7 +13,7 @@ const espnSum = {boxscore:{players:[{statistics:[{keys:["minutes","points","rebo
 const types = { '.js':'application/javascript', '.html':'text/html', '.png':'image/png', '.webmanifest':'application/manifest+json' };
 // What each tab must show with the fake data
 const expect = {
-  Today: ['$5 to $1,000 challenge', 'Attempt 2', 'Step 2: turn $10.25 into $20.00', '2 past attempts', 'Value bets only', 'Sydney Kings', 'Only these get a bet', 'if the price is still', 'Fun and challenge', 'Over/under multi: 2 legs', 'price 3 h old', 'FUN', 'Power Ball', 'WAIT: PRICE 3 H OLD', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
+  Today: ['$5 to $1,000 challenge', 'Attempt 2', 'Step 2: turn $10.25 into $20.00', '2 past attempts', 'Value bets only', 'Sydney Kings', '2 bets worth placing now', '1 more is waiting for a fresh price', 'price check', 'Lowest to accept', "DON'T BET YET", 'that price is 3 h old', 'Just for fun', 'Under 229.5 points', '$2.00 at most', 'Multis and other fun bets', '2 bets running', 'Limit left', 'Over/under multi: 2 legs', 'FUN', 'Power Ball', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
   'My bets': ['Game postponed · leg void', 'Melbourne United', '8 pts, 15 min, 3 reb, 2 ast (line 6.5)', 'Settled bets are in Results'],
   Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%', 'Settled', 'Week', 'Amend'],
   'My account': ['Open ↗', 'Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],
@@ -124,12 +124,15 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       await pv.goto('http://app.test/'); await pv.waitForTimeout(1500);
       const bet = await pv.locator('[data-vmulti]').count(), wait = await pv.locator('#vmwait').count();
       if (old ? bet || !wait : !bet || wait) fail(`${name} value multi, ${old ? 'old' : 'fresh'} prices: bet ${bet}, wait ${wait}`);
+      const ans = await pv.locator('.ans').innerText();
+      if (old ? !ans.includes('No bet right now') || await pv.locator('.card.hot').count() : !ans.includes('worth placing now')) fail(`${name} answer line, ${old ? 'old' : 'fresh'} prices: ${ans}`);
       if (old) { const t = await pv.locator('main').textContent();
         if (await pv.locator('[data-fmulti]').count() && !t.includes('Oldest price here is 3 h old')) fail(`${name} fun multi: no old price warning`); }
       await pv.close(); }
     { const p9 = await c.newPage();
       await p9.addInitScript(() => { globalThis.__SG = true; localStorage.setItem('introSeen', '1'); });
       await p9.goto('http://app.test/'); await p9.waitForTimeout(1500);
+      await p9.click('details.funsec > summary'); await p9.waitForTimeout(200);
       await p9.locator('main .gvtick[value="102"]').check(); await p9.locator('main .gvtick[value="52"]').check(); await p9.waitForTimeout(150);
       if ((await p9.locator('#gvmulti').innerText()) !== 'Make a 2-leg same game multi') fail(`${name} same game multi button: ${await p9.locator('#gvmulti').innerText()}`);
       else { await p9.click('#gvmulti'); await p9.waitForTimeout(400);
@@ -142,6 +145,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       await ps.goto('http://app.test/'); await ps.waitForTimeout(1500);
       const tx = await ps.locator('#app').innerText();
       if (!tx.includes("Couldn't load today's picks just now")) fail(`${name} slow section: no in-place message`);
+      if (!tx.includes("Can't check today's picks") || tx.includes('No bet right now')) fail(`${name} slow section: Today still gives an answer`);
       if (tx.includes("Couldn't load your data")) fail(`${name} slow section blanked the app`);
       for (const e of es) fail(`${name} slow section script error: ${e}`);
       await ps.close(); }
@@ -149,6 +153,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       p4.on('pageerror', e => e4.push(e.message));
       await p4.addInitScript(() => { globalThis.__GV2 = true; localStorage.setItem('introSeen', '1'); localStorage.removeItem('hiddenVM'); });
       await p4.goto('http://app.test/'); await p4.waitForTimeout(1500);
+      await p4.click('details.funsec > summary'); await p4.waitForTimeout(200);
       if (!(await p4.locator('main').innerText()).includes('CHECK FIRST · late news')) fail(`${name} late news: flag not shown on the card`);
       const ticks = p4.locator("main .gvtick");
       if ((await ticks.count()) < 2) fail(`${name} gv multi: tick boxes missing`);
@@ -248,9 +253,29 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     // Good value card: the bookie link shows without opening Details.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
       const gv = p.locator('.card.pc.hot').first();
-      if (await gv.count() && !(await gv.locator('a.openbk').first().isVisible())) fail(`${name} GV card: bookie link hidden on the closed card`); }
+      if (!(await gv.count()) || !(await gv.locator('a.openbk2').isVisible()) || !(await gv.locator('[data-place]').isVisible())) fail(`${name} GV card: bookie link or I placed it hidden on the closed card`);
+      if (await p.locator('.card.pc.wait .grid3').count()) fail(`${name} waiting card: shows a stake`); }
+    // The daily over/under alert: Today keeps the pick that was sent, and tapping the alert lands on it.
+    { const po = await c.newPage(); await po.addInitScript(() => { globalThis.__OUALERT = true; localStorage.setItem('introSeen', '1'); });
+      await po.goto('http://app.test/#alert=funpick%3Ax'); await po.waitForTimeout(2000);
+      if (!(await po.locator('#ou').innerText()).includes('Over 221.5 points')) fail(`${name} over/under alert: Today shows another pick`);
+      if (await po.locator('#sheetbg').isVisible() || !(await po.locator('#ou.flash').count())) fail(`${name} over/under alert: tap didn't land on it`);
+      await po.evaluate(() => localStorage.removeItem('alertsSeen')); await po.close(); }
+    // Loss limit reached: says so, and shows no picks or over/under.
+    { const pl = await c.newPage(); await pl.addInitScript(() => { globalThis.__LIMIT = true; localStorage.setItem('introSeen', '1'); });
+      await pl.goto('http://app.test/'); await pl.waitForTimeout(1500);
+      if (!(await pl.locator('.ans').innerText()).includes('No bets: loss limit reached') || await pl.locator('main .card.pc').count() || await pl.locator('#ou').count()) fail(`${name} loss limit: picks still shown`);
+      await pl.close(); }
+    // The daily over/under is logged as a $2 single; running bets open My bets.
+    { await p.click('#ou [data-ou]'); await p.waitForTimeout(400);
+      if (await p.inputValue('#ps') !== '2.00' || await p.inputValue('#pp') !== '1.95') fail(`${name} over/under: sheet has ${await p.inputValue('#ps')} at ${await p.inputValue('#pp')}`);
+      await p.click('#pno'); await p.waitForTimeout(200);
+      await p.click('#seebets'); await p.waitForTimeout(400);
+      if (!(await p.locator('nav button.on').innerText()).includes('My bets')) fail(`${name} running bets line: didn't open My bets`);
+      await p.click('nav >> text=Today'); await p.waitForTimeout(700); }
     // Build a multi: recommended picks listed to tick, Next opens the log sheet as a multi.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
+      if (!(await p.locator('details.funsec[open]').count())) { await p.click('details.funsec > summary'); await p.waitForTimeout(200); }
       if (!(await p.locator('#mkmulti').count())) fail(`${name} build multi: no button`);
       else { await p.click('#mkmulti'); await p.waitForSelector('#lbox', { timeout: 5000 }); await p.waitForTimeout(400);
         const st = await p.locator('#sheet').innerText();
@@ -277,15 +302,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (!(await p.locator('nav button.on').innerText()).includes('Today')) fail(`${name} save: left the Today tab`);
       if (await p.locator('main .card.pc.hot[data-rec="' + gvId + '"]').count()) fail(`${name} save: placed card still on Today`);
       if (await p.locator('#sheetbg').isVisible()) fail(`${name} save: sheet still open`);
-      if (!(await p.locator('main .card.pc.hot').count())) { if (!(await p.locator('main .card.done').count())) fail(`${name} save: no done card`);
-        else { await p.locator('main .card.done').evaluate(e => e.scrollIntoView({ block: 'start' })); await p.evaluate(() => document.getElementById('app').scrollBy(0, -60)); await p.waitForTimeout(300); await p.screenshot({ path: path.join(out, `${name}_Done.png`) });
-          const nd = await p.locator('#sdots i').count(), dt = await p.locator('main .card.done').innerText();
-          if (nd < 4) fail(`${name} done card: only ${nd} slides`);
-          if (nd > 4 && !dt.includes('not placed yet') && !dt.includes('Not placed yet')) fail(`${name} done card: extra slide isn't the fun multi or challenge`);
-          console.log(`${name} done card: ${nd} slides${dt.includes('$5 to $1,000') ? ' (challenge step)' : ''}${dt.includes('Fun multi') ? ' (fun multi)' : ''}`);
-          await p.locator('#sdots i').nth(2).click(); await p.waitForTimeout(700);
-          if (!(await p.locator('#sdots i').nth(2).getAttribute('class') || '').includes('on')) fail(`${name} done card: dot didn't move`);
-          await p.screenshot({ path: path.join(out, `${name}_Done3.png`) }); } }
+      if (!(await p.locator('.ans').innerText()).includes('1 bet worth placing now')) fail(`${name} save: the answer line didn't update`);
       await p.evaluate(() => localStorage.removeItem('justPlaced')); await p.reload(); await p.waitForTimeout(1500); await p.click('details.funsec > summary'); await p.waitForTimeout(200); }
     // Challenge: "I placed it" opens the log sheet with the whole pot as the stake.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
