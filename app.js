@@ -1844,7 +1844,8 @@ function paperCard() {
 }
 // Check price: bookie price far from the fair price (a bad bookie or sharp feed). Usually a data error, so it lives here, not on Today.
 function watchCard() {
-  const ws = data.today.filter(r => r.tier === "WATCH" && !data.betOf[r.rec_id]); if (!ws.length) return "";
+  // Only while the price is under 2 h old: an older one is out of date anyway, and the next scan rechecks it.
+  const ws = data.today.filter(r => r.tier === "WATCH" && !data.betOf[r.rec_id] && priceAge(r) < 2); if (!ws.length) return "";
   return `<h2>Check price (${ws.length})</h2><div class="muted" style="margin:-2px 0 8px;font-size:13px">The bookie price and the fair price are too far apart, so one of them is wrong. Not shown to users.</div>` + ws.map(r => recCard(r, true)).join("");
 }
 // Every recommendation's result, bet or not, so we can see what's working.
