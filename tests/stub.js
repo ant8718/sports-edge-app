@@ -57,6 +57,7 @@ const D = {
  v_scoreboard:[{tier:"PICK",settled:20,win_rate:0.55,flat_pl:-0.8,avg_clv:0.004},{tier:"GOOD_VALUE",settled:3,win_rate:0.67,flat_pl:0.9,avg_clv:0.021}]};
 // __OLD: every price on Today was taken 3 hours ago.
 if (globalThis.__OLD) D.v_today = D.v_today.map(r => ({ ...r, created_at: new Date(now-3*H).toISOString() }));
+if (globalThis.__LIMIT) D.v_limit = { ...D.v_limit, used: 100 };
 function q(name){ const o={_d:D[name],select(){return o},not(){return o},neq(){return o},or(){return o},gt(){return o},order(){return o},limit(){return o},
   maybeSingle(){return Promise.resolve(o._r())}, then(r){return Promise.resolve(o._r()).then(r)},
   // __SLOW names a view that times out, like a slow query on the real database.
