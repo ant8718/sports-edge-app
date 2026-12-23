@@ -183,6 +183,8 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     // Log a bet: search, tick two legs, Next opens the log sheet as a multi with the price filled.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(1000);
       await p.click('#other'); await p.waitForTimeout(500);
+      await p.fill('#lq', 'celtics over 221.5'); await p.waitForTimeout(200);
+      if ((await p.locator('#lbox input').count()) !== 1) fail(`${name} log search: total not found by team + over + line`);
       await p.fill('#lq', 'celtics'); await p.waitForTimeout(200);
       const n = await p.locator('#lbox input').count();
       if (n < 2) fail(`${name} log search: expected 2+ Celtics lines, got ${n}`);

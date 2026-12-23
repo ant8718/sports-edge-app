@@ -2049,7 +2049,7 @@ async function pickSheet(opts = {}) {
       <div class="game">${why[r.rec_id] ? `<span style="color:var(--lean)">${esc(why[r.rec_id])}</span> · ` : ""}${data.betOf[r.rec_id] ? "In another bet · " : ""}${esc(mkt(r.market))} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${started(r) ? "started" : esc(when(r.start_time))}</div></div><b>${odds(px(r))}</b></label>`;
   openSheet(`<div class="sel">${title}</div>
     <div class="muted" style="margin-top:4px">${opts.multi ? "Tick the recommended picks you want, or search for anything else. Two or more ticks make a multi." : "Tick a recommended pick or search a player, team or game. Tick one leg for a single, or more for a multi."}</div>
-    <input id="lq" placeholder="e.g. Kispert, Thunder, Nuggets" autocomplete="off" style="margin-top:10px">
+    <input id="lq" placeholder="e.g. Thunder over, Kispert, 218.5" autocomplete="off" style="margin-top:10px">
     <div id="lsel" class="muted" style="margin-top:8px"></div>
     <div id="lbox" style="max-height:320px;overflow:auto;margin-top:8px"></div>
     <button class="primary" id="lnext" disabled>Next</button>
@@ -2058,11 +2058,17 @@ async function pickSheet(opts = {}) {
   const show = () => {
     const t = $("#lq").value.trim().toLowerCase();
     const words = t.split(/\s+/).filter(Boolean);
-    const hay = r => (r.selection + " " + r.home_team + " " + r.away_team + " " + r.competition + " " + mkt(r.market)).toLowerCase();
-    const hits = words.length ? rows.filter(r => !picked.has(String(r.rec_id)) && words.every(w => hay(r).includes(w))).slice(0, 40) : [];
+    const hay = r => (r.selection + " " + (r.line == null ? "" : Number(r.line) + " ") + r.home_team + " " + r.away_team + " " + r.competition + " " + mkt(r.market) + (r.market === "totals" ? " total" : "")).toLowerCase();
+    // Grouped by game, soonest first; in each game the game lines (winner, line, total) come before player points,
+    // so a team search shows that game's total even when it has a hundred player lines (his report 23/12).
+    const MO = { h2h: 0, spreads: 1, totals: 2 };
+    const hitsAll = words.length ? rows.filter(r => !picked.has(String(r.rec_id)) && words.every(w => hay(r).includes(w)))
+      .sort((a, b) => (new Date(a.start_time) - new Date(b.start_time)) || gameOf(a).localeCompare(gameOf(b)) || ((MO[a.market] ?? 9) - (MO[b.market] ?? 9)) || String(a.selection).localeCompare(String(b.selection)) || (Number(a.line) - Number(b.line))) : [];
+    const hits = hitsAll.slice(0, 120);
+    const grouped = xs => { let h = "", g = null; for (const r of xs) { if (gameOf(r) !== g) { g = gameOf(r); h += `<div class="sh" style="margin-top:10px">${esc(r.home_team)} v ${esc(r.away_team)} · ${started(r) ? "started" : esc(when(r.start_time))}</div>`; } h += line(r); } return h; };
     const mine = rows.filter(r => picked.has(String(r.rec_id)));
     const rest = recs.map(x => x.r).filter(r => !picked.has(String(r.rec_id)));
-    $("#lbox").innerHTML = mine.map(line).join("") + (hits.length ? hits.map(line).join("")
+    $("#lbox").innerHTML = mine.map(line).join("") + (hits.length ? grouped(hits) + (hitsAll.length > hits.length ? `<div class="muted" style="margin-top:8px">Showing ${hits.length} of ${hitsAll.length}. Add a word to narrow it, e.g. "over" or a surname.</div>` : "")
       : words.length ? `<div class="muted">Nothing found for "${esc(t)}". Try a surname or team name.</div>`
       : (rest.length ? `<div class="sh" style="margin-top:${mine.length ? 10 : 0}px">Recommended</div>` + rest.map(line).join("") + `<div class="muted" style="margin-top:8px">Want something else? Search above.</div>`
         : mine.length ? "" : `<div class="muted">${rows.length ? "Start typing to find a selection." : "No games loaded. Use Type it in."}</div>`));
