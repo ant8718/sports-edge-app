@@ -2617,6 +2617,18 @@ function aboutSheet() {
 const ESPN = { basketball_nba: "basketball/nba", basketball_nbl: "basketball/nbl", soccer_epl: "soccer/eng.1", americanfootball_nfl: "football/nfl" };
 let live = {};            // event_id -> {state, home, away, hs, as, detail, box}
 const normT = t => String(t || "").toLowerCase().replace(/^la clippers$/, "los angeles clippers").replace(/[^a-z ]/g, "").trim();
+// Player name key, same rules as the engine's norm_name: no accents, punctuation or suffixes (Jr, II, III), "R.J." = "RJ".
+const normP = t => String(t || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[.'\-]/g, " ")
+  .replace(/\b(jr|sr|ii|iii|iv)\b/g, " ").replace(/[^a-z ]/g, "").split(/\s+/).filter(Boolean).join(" ").replace(/\b([a-z]) (?=[a-z]\b)/g, "$1");
+// Exact key first, else the one player with the same surname whose first name starts the same ("Ron Holland" = "Ronald Holland II").
+function findP(d, name) {
+  if (!d) return undefined;
+  const k = normP(name); if (k in d) return k;
+  const [f, ...rest] = k.split(" "), last = rest.join(" ");
+  if (!last) return undefined;
+  const hits = Object.keys(d).filter(x => { const [xf, ...xr] = x.split(" "); return xr.join(" ") === last && (xf.startsWith(f) || f.startsWith(xf)); });
+  return hits.length === 1 ? hits[0] : undefined;
+}
 async function refreshLive() {
   const legs = (full && full.openLegs) || [];
   const now = Date.now();
@@ -2646,7 +2658,7 @@ async function refreshLive() {
       const pts = {}, line = {};
       (r.boxscore && r.boxscore.players || []).forEach(t => (t.statistics || []).forEach(st => {
         const k = st.keys || [], at = n => k.indexOf(n);
-        (st.athletes || []).forEach(a => { const v = a.stats || [], get = n => at(n) >= 0 ? v[at(n)] : null, nm = normT(a.athlete.displayName);
+        (st.athletes || []).forEach(a => { const v = a.stats || [], get = n => at(n) >= 0 ? v[at(n)] : null, nm = normP(a.athlete.displayName);
           if (get("points") != null && get("points") !== "") pts[nm] = Number(get("points"));
           line[nm] = { min: get("minutes"), reb: get("rebounds"), ast: get("assists"), pf: get("fouls"), dnp: !!a.didNotPlay }; }); }));
       g.box = pts; g.line = line; g.boxAt = Date.now();
@@ -2674,10 +2686,14 @@ function legState(l) {
     if (!done && t > line) return { st: sel.startsWith("Over") ? "won" : "lost", txt: (sel.startsWith("Over") ? "Already over the line · " : "Already over the line, can't come back · ") + txt }; }
   else if (l.market === "spreads") ok = homeSel ? fin.hs + line > fin.as : awaySel ? fin.as + line > fin.hs : null;
   else if (l.market === "player_points") {
-    const name = normT(sel.replace(/ (Over|Under)$/, "")), p = g.box ? g.box[name] : undefined;
-    if (p === undefined) return { st: done ? "pending" : "live", txt: done ? "Checking box score" : (g.detail || "In play") };
+    const who = sel.replace(/ (Over|Under)$/, ""), name = findP(g.line, who), p = name && g.box ? g.box[name] : undefined;
+    const clock = g.detail && !done ? ` · ${fin.as}-${fin.hs} ${g.detail}` : "";
+    if (!g.line) return { st: done ? "pending" : "live", txt: done ? "Checking box score" : (g.detail || "In play") };
+    if (!name) return { st: done ? "pending" : "live", txt: (done ? "Not in the box score: didn't play, leg should be void" : "Not on court yet (not in the box score)") + clock };
+    if (g.line[name].dnp) return { st: done ? "pending" : "live", txt: "Not playing (DNP): leg should be void" + clock };
+    if (p === undefined) return { st: done ? "pending" : "live", txt: (done ? "Checking box score" : "Not on court yet") + clock };
     ok = sel.endsWith("Over") ? p > line : p < line;
-    const x = (g.line || {})[name] || {}, need = sel.endsWith("Over") ? Math.floor(line) + 1 - p : Math.ceil(line) - 1 - p;
+    const x = g.line[name] || {}, need = sel.endsWith("Over") ? Math.floor(line) + 1 - p : Math.ceil(line) - 1 - p;
     const bits = [`${p} pts`, x.min != null && x.min !== "" ? `${x.min} min` : "", x.reb != null ? `${x.reb} reb` : "", x.ast != null ? `${x.ast} ast` : "", Number(x.pf) >= 4 ? `${x.pf} fouls` : ""].filter(Boolean);
     const gap = done ? "" : sel.endsWith("Over") ? (need > 0 ? ` · needs ${need} more` : "") : (need >= 0 ? ` · can score ${need} more` : "");
     if (!done && p > line) return { st: sel.endsWith("Over") ? "won" : "lost", txt: bits.join(", ") + ` (line ${line}) · ${sel.endsWith("Over") ? "already over: won" : "went over: lost"}` + (g.detail ? ` · ${fin.as}-${fin.hs} ${g.detail}` : "") };
