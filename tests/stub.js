@@ -55,6 +55,8 @@ const D = {
  v_rec_actuals:[{rec_id:1,home_score:null,away_score:null,played:true,minutes:31.5,points:9,rebounds:4,assists:3,threes:1},{rec_id:2,home_score:96,away_score:101,played:null,points:null},{rec_id:3,home_score:110,away_score:104,played:null,points:null}],
  v_credits:{remaining:412,logged_at:new Date(now-H).toISOString(),used_this_month:88},
  v_scoreboard:[{tier:"PICK",settled:20,win_rate:0.55,flat_pl:-0.8,avg_clv:0.004},{tier:"GOOD_VALUE",settled:3,win_rate:0.67,flat_pl:0.9,avg_clv:0.021}]};
+// __OLD: every price on Today was taken 3 hours ago.
+if (globalThis.__OLD) D.v_today = D.v_today.map(r => ({ ...r, created_at: new Date(now-3*H).toISOString() }));
 function q(name){ const o={_d:D[name],select(){return o},not(){return o},neq(){return o},or(){return o},gt(){return o},order(){return o},limit(){return o},
   maybeSingle(){return Promise.resolve(o._r())}, then(r){return Promise.resolve(o._r()).then(r)},
   // __SLOW names a view that times out, like a slow query on the real database.

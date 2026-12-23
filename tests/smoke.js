@@ -1,6 +1,6 @@
 // Smoke test: loads the app with fake data on a phone and a desktop,
 // opens every tab, fails on any script error or missing section.
-// Run: node tests/smoke.js  (needs playwright). Screenshots go to tests/out/.
+// Run: node tests/smoke.js [phone|desktop]  (needs playwright). Screenshots go to tests/out/.
 const { chromium, devices } = require('playwright');
 const fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..'), out = path.join(__dirname, 'out');
@@ -23,7 +23,7 @@ let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL ' + m); };
 (async () => {
   const b = await chromium.launch();
-  for (const [name, opt] of [['phone', { ...devices['iPhone 13'], deviceScaleFactor: 1 }], ['desktop', { viewport: { width: 1400, height: 900 } }]]) {
+  for (const [name, opt] of [['phone', { ...devices['iPhone 13'], deviceScaleFactor: 1 }], ['desktop', { viewport: { width: 1400, height: 900 } }]].filter(x => !process.argv[2] || x[0] === process.argv[2])) {
     const c = await b.newContext(opt), p = await c.newPage(), errs = [];
     p.on('pageerror', e => errs.push(e.message));
     p.on('console', m => m.type() === 'error' && errs.push(m.text()));
@@ -118,6 +118,15 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
         else { await pp.locator('summary').click(); await p6.waitForTimeout(250);
           const t = await pp.innerText(); if (!t.includes('Detroit Pistons') || !t.includes('Returns')) fail(`${name} placed Power Ball: legs not shown`); }
         await p6.close(); }
+    // Value multi: BET only on fresh prices. With every price 3 h old it says to wait, and other multis carry a warning.
+    for (const old of [false, true]) { const pv = await c.newPage();
+      await pv.addInitScript(o => { globalThis.__OLD = o; localStorage.setItem('introSeen', '1'); }, old);
+      await pv.goto('http://app.test/'); await pv.waitForTimeout(1500);
+      const bet = await pv.locator('[data-vmulti]').count(), wait = await pv.locator('#vmwait').count();
+      if (old ? bet || !wait : !bet || wait) fail(`${name} value multi, ${old ? 'old' : 'fresh'} prices: bet ${bet}, wait ${wait}`);
+      if (old) { const t = await pv.locator('main').textContent();
+        if (await pv.locator('[data-fmulti]').count() && !t.includes('Oldest price here is 3 h old')) fail(`${name} fun multi: no old price warning`); }
+      await pv.close(); }
     { const p9 = await c.newPage();
       await p9.addInitScript(() => { globalThis.__SG = true; localStorage.setItem('introSeen', '1'); });
       await p9.goto('http://app.test/'); await p9.waitForTimeout(1500);

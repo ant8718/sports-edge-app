@@ -866,6 +866,11 @@ function ageTxt(t) {
   if (!(m >= 0)) return "";
   return m < 60 ? `price ${Math.max(1, Math.round(m))} min old` : m < 1440 ? `price ${Math.floor(m / 60)} h old` : `price from ${esc(day(t))}`;
 }
+// Warning on a suggested bet when any of its prices is 2+ hours old (the age at which a Good value card says WAIT).
+function oldPrices(legs) {
+  const h = Math.floor(Math.max(0, ...legs.map(priceAge)));
+  return h < 2 ? "" : `<div class="game lost" style="margin-top:6px">${legs.length > 1 ? "Oldest price here is" : "Price is"} ${h} h old. Check ${legs.length > 1 ? "each leg" : "it"} at the bookie before you bet. A big move usually means news.</div>`;
+}
 // Warning above Good value when recent value picks haven't beaten the sharp closing price (honest closes only:
 // captured within 45 minutes of the start). Needs 30 of the last 50 such picks before it says anything.
 function clvWarn() {
@@ -1011,11 +1016,11 @@ function renderBonus(placed) {
         ${nums(x.p, "1 in " + Math.round(1 / x.prob))}<button class="ghost" style="width:100%;margin-top:12px" data-bonuspb>I placed the Power Ball as a bonus bet</button></div>`;
       if (x.multi) return `<div class="card"><div class="row"><div class="sel">${x.multi.length}-leg multi</div><span class="tag">MULTI</span></div>
         <div style="margin-top:8px">${x.multi.map(l => `<div class="leg"><div>${pico(l)}${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.competition)} · ${esc(l.home_team)} v ${esc(l.away_team)} · ${esc(when(l.start_time))}</div></div><b>${odds(priceAt(l, b))}</b></div>`).join("")}</div>
-        ${nums(x.p, Math.round(x.prob * 100) + "%")}<div class="muted" style="margin-top:6px">Place all legs in one multi at ${esc(bookName(b))}. It may price the multi a little differently: use the price it shows.</div>
+        ${nums(x.p, Math.round(x.prob * 100) + "%")}<div class="muted" style="margin-top:6px">Place all legs in one multi at ${esc(bookName(b))}. It may price the multi a little differently: use the price it shows.</div>${oldPrices(x.multi)}
         <button class="ghost" style="width:100%;margin-top:12px" data-bonusmulti="${x.multi.map(l => l.rec_id).join(",")}" data-book="${esc(b)}">I placed this multi as a bonus bet</button></div>`;
       return `<div class="card"><div class="row"><div><div class="sel">${pico(x.r)}${esc(x.r.selection)}${esc(lineTxt(x.r))}</div>
         <div class="game">${esc(x.r.competition)} · ${esc(x.r.home_team)} v ${esc(x.r.away_team)} · ${esc(when(x.r.start_time))}</div><div class="game">${esc(mkt(x.r.market))}</div></div></div>
-        ${nums(x.p, Math.round(x.r.probability * 100) + "%")}<button class="ghost" style="width:100%;margin-top:12px" data-bonus="${x.r.rec_id}" data-book="${esc(b)}">I placed this as a bonus bet</button></div>`;
+        ${nums(x.p, Math.round(x.r.probability * 100) + "%")}${oldPrices([x.r])}<button class="ghost" style="width:100%;margin-top:12px" data-bonus="${x.r.rec_id}" data-book="${esc(b)}">I placed this as a bonus bet</button></div>`;
     };
     h += `<details class="bonusd" data-bk="${esc(b)}"${bopen[b] ? " open" : ""}><summary class="card" style="list-style:none;cursor:pointer"><div class="row"><div><div class="sel">${esc(bookName(b))}: ${cs.length} bonus bet${cs.length === 1 ? "" : "s"}, ${money(tot)}</div>
       <div class="game${soon ? " lost" : ""}">${esc(expiryTxt(exp))}</div></div><span class="muted" style="white-space:nowrap">${picks.length} pick${picks.length === 1 ? "" : "s"}</span></div></summary>
@@ -1160,6 +1165,7 @@ function chalCard(sg, stake, attrs, label, bonus) {
   const ret = bonus ? stake * (sg.price - 1) : stake * sg.price;
   return `<div style="margin-top:8px">${sg.legs.map(l => `<div class="leg"><div>${pico(l)}${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.competition)} · ${esc(l.home_team)} v ${esc(l.away_team)} · ${esc(when(l.start_time))}</div></div><b>${odds(priceAt(l, sg.book) || l.sportsbet_price)}</b></div>`).join("")}</div>
     <div class="nums"><div><span>${esc(bookName(sg.book))}</span> <b>${odds(sg.price)}</b></div><div><span>Win chance</span> <b>${Math.round(sg.prob * 100)}%</b></div><div><span>${bonus ? "Bonus bet" : "Stake"}</span> <b>${money(stake)}</b></div><div><span>${bonus ? "Pays" : "Returns"}</span> <b>${money(ret)}</b></div></div>
+    ${oldPrices(sg.legs)}
     <button class="ghost" style="width:100%;margin-top:12px" data-chal="${sg.legs.map(l => l.rec_id).join(",")}" data-book="${esc(sg.book)}" ${attrs}>${label}</button><div class="bkrow">${bookLink(sg.book)}</div>`;
 }
 // The next challenge step, if one is waiting to be placed (for the swipe card on Today).
@@ -1224,12 +1230,14 @@ function renderChallenge(placed) {
 // Value multi of the day: 2-3 legs from different games at one bookmaker, every leg at or above its fair price,
 // together worth at least +3% with a 15%+ win chance. Legs he has already bet as singles can be reused.
 // A 3-leg multi at Sportsbet comes first when one qualifies, because Sportsbet's bet-return offers need 3+ legs.
-function valueMulti() {
+// freshOnly: skip legs whose own card says WAIT or CHECK FIRST (price 2+ hours old, or late news since it was priced).
+const legReady = r => priceAge(r) < 2 && !(full.newsRec || {})[r.rec_id];
+function valueMulti(freshOnly) {
   const now = Date.now(), until = now + 36 * 36e5;
   let best = null, best3 = null;
   for (const a of data.accts || []) {
     const book = a.account;
-    const legs = data.today.filter(r => r.tier !== "WATCH" && r.probability > 0 && !hiddenSports().includes(r.competition)
+    const legs = data.today.filter(r => r.tier !== "WATCH" && r.probability > 0 && !hiddenSports().includes(r.competition) && (!freshOnly || legReady(r))
         && new Date(r.start_time).getTime() > now && new Date(r.start_time).getTime() < until)
       .map(r => ({ r, p: Number(priceAt(r, book)) })).filter(x => x.p >= 1.3 && x.p <= 3.5 && x.r.probability * x.p >= 1)
       .sort((x, y) => y.r.probability * y.p - x.r.probability * x.p).slice(0, 15);
@@ -1255,13 +1263,16 @@ function valueMulti() {
   return best;
 }
 function valueMultiCard() {
-  const m = valueMulti();
+  // Placed today: follow it here. Checked first, because its legs' prices age and later scans can pick other legs.
+  const all = valueMulti(false), m = valueMulti(true);
+  const tagged = (data.open || []).find(b => multiKind(b) === "value multi" && new Date(b.placed_at).toLocaleDateString("en-CA", { timeZone: TZ }) === sydToday());
+  const vb = tagged ? tagged.bet_id : (m && multiPlaced(m.legs)) || (all && multiPlaced(all.legs));
+  if (vb) { const b = betById(vb); return b ? betStatusCard(b, "Value multi", "vmbet", "") : `<div class="card muted">Placed. Today's value multi is under My bets.</div>`; }
+  if (!m && all) return `<div class="muted" id="vmwait" style="margin:6px 0 4px;font-size:13px"><b>No value multi to bet yet.</b> The only one we can see (${all.legs.map(r => esc(r.selection + lineTxt(r))).join(" + ")}) uses a price that's over 2 hours old or has had late news since. It shows here if it's still value after the next price check.</div>`;
   if (!m) return `<div class="muted" style="margin:6px 0 4px;font-size:13px">No value multi today: no 2 or 3 picks at one bookmaker are each at or above their fair price.</div>`;
   if (!(m.stake > 0)) return `<div class="muted" style="margin:6px 0 4px;font-size:13px">There's a value multi today, but your loss limit is nearly used up, so no stake.</div>`;
   const vk = vmKey(m);
   if (hiddenVM()[vk] !== undefined) return `<div class="muted" style="margin:6px 0 4px;font-size:13px">Value multi hidden. <button class="ghost small" id="vmshow">Show again</button></div>`;
-  const vb = multiPlaced(m.legs);
-  if (vb) { const b = betById(vb); return b ? betStatusCard(b, "Value multi", "vmbet", "") : `<div class="card muted">Placed. Today's value multi is under My bets.</div>`; }
   return `<div class="card"><div class="row"><div class="sel">Value multi: ${m.legs.length} legs at ${odds(m.p)}${cad("Updates after each price scan")}</div><span class="tag GOOD_VALUE">MULTI</span></div>
     ${m.legs.map((r, i) => `<div class="setrow"><div style="min-width:0"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}${data.soloOf[r.rec_id] ? " · you have this single" : ""}</div></div><b>${odds(m.prices[i])}</b></div>`).join("")}
     <div class="nums"><div><span>${esc(bookName(m.book))}</span> <b>${odds(m.p)}</b></div><div><span>Win chance</span> <b>${(m.prob * 100).toFixed(0)}%</b></div><div><span>Value</span> <b class="won">${pct(m.ev)}</b></div><div><span>Stake</span> <b>${money(m.stake)}</b></div></div>
@@ -1360,6 +1371,7 @@ function funMultiHtml(fm, bare) {
   return `<div${bare ? "" : ` class="card" style="margin:8px 0;background:var(--bg2,rgba(255,255,255,.03))"`}><div class="sel">Fun multi: ${fm.legs.length} legs at ${esc(bookName(fm.book))}, about ${odds(fm.p)}</div>
           ${fm.legs.map((r, i) => `<div class="leg"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}<div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div></div><b>${odds(fm.prices[i])}</b></div>`).join("")}
           <div class="game" style="margin-top:6px">Wins about ${Math.round(fm.prob * 100)} in 100 · ${fm.ev >= 0 ? "about break-even" : `loses about ${Math.round(-fm.ev * 100)}c per $1`}. All legs at one bookie, so it's one bet.${fm.legs.length === 3 && fm.book === "sportsbet" ? " Three legs, so it counts for Sportsbet bet-return offers." : ""}</div>
+          ${oldPrices(fm.legs)}
           <button class="ghost" style="width:100%;margin-top:10px" data-fmulti="${fm.legs.map(r => r.rec_id).join(",")}" data-book="${esc(fm.book)}" data-stake="${fm.stake}">I placed this fun multi (${money(fm.stake)})</button>
           <div class="bkrow">${bookLink(fm.book)}</div></div>`;
 }
