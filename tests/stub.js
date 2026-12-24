@@ -67,6 +67,13 @@ if (globalThis.__OUALERT) D.v_alerts = [{log_id:20,kind:"funpick",ref:"x",title:
 // __NEWSALERT: late news on an open bet, and on one that has settled.
 if (globalThis.__NEWSALERT) D.v_alerts = [["1|team|x","BET-PBX"],["2|team|y","BET-GONE"]].map(([ref,bet],i) => ({log_id:30-i,kind:"news_leg",ref,title:"Check your bet: Detroit Pistons",body:bet+": Cade Cunningham (Detroit Pistons) ruled out after our price. Knee.",sent_at:new Date(now-(i+1)*3e6).toISOString()}));
 if (globalThis.__LIMIT) D.v_limit = { ...D.v_limit, used: 100 };
+// __CLASH: a 4-leg multi is open on the other side of a Good value pick, a fun pick, a total and a Power Ball leg.
+if (globalThis.__CLASH) { const L = (i, event_id, market, selection, line, r) => ({ bet_id:"BET-CL", leg_id:80+i, market, selection, line, price:1.9, event_id, home_team:r.home_team, away_team:r.away_team, start_time:r.start_time, competition:r.competition, espn_id:null, home_score:null, away_score:null });
+  const by = id => today.find(r => r.rec_id === id);
+  D.v_powerball = pb.map((r, i) => i ? r : { ...r, home_team:"Memphis Grizzlies", away_team:"Houston Rockets" });
+  D.v_open_bets = [...D.v_open_bets, { bet_id:"BET-CL", bet_type:"multi", stake:10, price:13, placed_at:new Date(now-H).toISOString(), notes:"Test multi" }];
+  D.v_open_legs = [...D.v_open_legs, L(1,"ev101","h2h","New Zealand Breakers",null,by(101)), L(2,"ev3","spreads","Miami Heat",3.5,by(7)), L(3,"tev2","totals","Over",229.5,by(302)),
+    L(4,"pbx","h2h","Houston Rockets",null,D.v_powerball[0])]; }
 function q(name){ const o={_d:D[name],select(){return o},not(){return o},neq(){return o},or(){return o},gt(){return o},order(){return o},limit(){return o},
   maybeSingle(){return Promise.resolve(o._r())}, then(r){return Promise.resolve(o._r()).then(r)},
   // __SLOW names a view that times out, like a slow query on the real database.

@@ -321,6 +321,32 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (/over\/under multi/i.test(await pt.locator('details.funsec:not(.nostk) > summary').innerText())) fail(`${name} limit used by open bets: closed section lists the over/under multi`);
       await pt.locator('#oulimit').scrollIntoViewIfNeeded(); await pt.screenshot({ path: path.join(out, `${name}_LimitTight.png`) });
       await pt.close(); }
+    // An open multi on the other side: fun bets skip that side, Good value shows a note, logging it warns but still saves.
+    { const sug = pg => pg.evaluate(() => [...document.querySelectorAll('main [data-fun],main [data-ou],main [data-tmulti],main [data-vmulti],main [data-fmulti],main [data-chal],main [data-bonus],main [data-bonusmulti]')]
+        .flatMap(e => [e.dataset.fun, e.dataset.ou, e.dataset.tmulti, e.dataset.vmulti, e.dataset.fmulti, e.dataset.chal, e.dataset.bonus, e.dataset.bonusmulti].filter(Boolean).join(',').split(',')));
+      const kept = await p.evaluate(() => localStorage.getItem('funList')), seen = {};
+      for (const on of [false, true]) {
+        const pc = await c.newPage(); await pc.addInitScript(v => { if (v) globalThis.__CLASH = true; localStorage.setItem('introSeen', '1'); }, on);
+        await pc.goto('http://app.test/'); await pc.waitForTimeout(1500);
+        seen[on] = await sug(pc);
+        if (await pc.locator('#pbclash').count() !== (on ? 1 : 0) || await pc.locator('#placepb').count() !== (on ? 0 : 1)) fail(`${name} opposite side (${on}): Power Ball wrong`);
+        if (await pc.locator('main .card.pc [data-clash]').count() !== (on ? 1 : 0)) fail(`${name} opposite side (${on}): Good value note wrong`);
+        if (on) {
+          const card = pc.locator('main .card.pc', { hasText: 'Tasmania JackJumpers' });
+          if (!(await card.innerText()).includes('Goes against your open bet: New Zealand Breakers in your 4-leg multi ($10.00).')) fail(`${name} opposite side: note says "${await card.innerText()}"`);
+          await pc.screenshot({ path: path.join(out, `${name}_Clash.png`) });
+          await card.locator('[data-place]').first().click(); await pc.waitForTimeout(300);
+          if (!(await pc.locator('#pclash').innerText()).includes('goes against your open bet')) fail(`${name} opposite side: no warning when logging`);
+          await pc.locator('#pclash').scrollIntoViewIfNeeded(); await pc.screenshot({ path: path.join(out, `${name}_ClashLog.png`) });
+          await pc.click('#pgo'); await pc.waitForTimeout(600);
+          if (!(await pc.evaluate(() => globalThis.__lastBet))) fail(`${name} opposite side: warning blocked the save`);
+        } else { await pc.locator('main [data-place]').first().click(); await pc.waitForTimeout(300);
+          if ((await pc.locator('#pclash').innerText()).trim()) fail(`${name} opposite side: warning with nothing to warn about`); }
+        await pc.evaluate(k => k ? localStorage.setItem('funList', k) : localStorage.removeItem('funList'), kept);
+        await pc.evaluate(() => localStorage.removeItem('justPlaced')); await pc.close();
+      }
+      for (const id of ['7', '302']) { if (!seen.false.includes(id)) fail(`${name} opposite side: test pick ${id} isn't suggested without the open bet`);
+        if (seen.true.includes(id)) fail(`${name} opposite side: ${id} still suggested`); } }
     // A price check that has run is no longer "due any minute" (8:59 AM, NBA first game 11:10, scheduled 8:20).
     for (const [at, want] of [['2026-12-23T19:20:00Z', 'A price check is due any minute (NBA).'], ['2026-12-23T21:57:00Z', 'Next price check: about 10 am (NBA player points).']]) {
       const pc = await c.newPage(); await pc.addInitScript(at => { globalThis.__CHECK = at; localStorage.setItem('introSeen', '1');
