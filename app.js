@@ -204,7 +204,7 @@ if ("serviceWorker" in navigator) {
 }
 // An installed iPhone app is resumed, not reopened, so it can sit on old code for days. Compare this code's version
 // with the one on the site when he pulls to refresh or comes back to the app, and reload when they differ.
-const APP_V = "edge-v144";   // same as CACHE in sw.js: change both (the smoke test checks)
+const APP_V = "edge-v146";   // same as CACHE in sw.js: change both (the smoke test checks)
 const sheetOpen = () => $("#sheetbg").style.display === "flex";
 // Never reload over an open sheet: he may be halfway through logging a bet.
 function reloadApp() { if (sheetOpen()) setTimeout(reloadApp, 1000); else location.reload(); }
@@ -836,9 +836,16 @@ function render() {
       const st = Math.min(...xs.map(id => Number((data.today.find(r => String(r.rec_id) === id) || {}).suggested_stake) || 0));
       gvTicked.clear(); placeSheet(xs[0], { from: "build", legs: xs.slice(1), stake: capStake(Math.max(MIN_STAKE, st)) || undefined }); }; }
   const fm = $("#funmulti");
-  if (fm) { const ticked = () => [...app.querySelectorAll(".funtick:checked")].map(c => c.value);
-    app.querySelectorAll(".funtick").forEach(c => c.onchange = () => { const n = ticked().length; fm.disabled = n < 2; fm.textContent = n < 2 ? "Tick 2 or more to make a multi" : `Make a ${n}-leg multi`; });
-    fm.onclick = () => { const ids = ticked(); if (ids.length >= 2) placeSheet(ids[0], { from: "build", legs: ids.slice(1), stake: 3 }); }; }
+  if (fm) { const boxes = [...app.querySelectorAll(".funtick")], all = $("#funall"), recOf = c => data.today.find(r => String(r.rec_id) === c.value);
+    const upd = () => { const n = boxes.filter(c => c.checked).length;
+      fm.disabled = n < 2; fm.className = n < 2 ? "ghost" : "primary"; fm.style.marginTop = "0";
+      fm.textContent = n < 2 ? "Tick 2 or more for a multi" : `See your ${n}-leg multi`;
+      all.textContent = n === boxes.length ? "Untick all" : "Tick all"; };
+    const tick = (c, on) => { c.checked = on; const r = recOf(c); if (r) funTicked[on ? "add" : "delete"](sideKey(r)); };
+    boxes.forEach(c => c.onchange = () => { tick(c, c.checked); upd(); });
+    all.onclick = () => { const on = !boxes.every(c => c.checked); boxes.forEach(c => tick(c, on)); upd(); };
+    upd();
+    fm.onclick = () => multiSheet(boxes.filter(c => c.checked).map(recOf).filter(Boolean)); }
   app.querySelectorAll("[data-vmulti],[data-fmulti],[data-tmulti]").forEach(b => { const ids = (b.dataset.vmulti || b.dataset.fmulti || b.dataset.tmulti).split(",");
     b.onclick = () => placeSheet(ids[0], { from: "app", book: b.dataset.book, legs: ids.slice(1), stake: Number(b.dataset.stake), kind: b.dataset.vmulti ? "value multi" : b.dataset.tmulti ? "totals multi" : "fun multi" }); });
   app.querySelectorAll("[data-vmhide]").forEach(b => b.onclick = () => {
@@ -960,6 +967,7 @@ function clvWarn() {
   const m = xs.reduce((a, r) => a + (r.price * r.close_prob - 1), 0) / xs.length;
   return m > 0 ? "" : `<div class="card warnb"><b>Recent value picks aren't beating the closing price</b> (last ${xs.length}: ${pct(m)}). The edge may not be real right now. Consider smaller stakes or skipping.</div>`;
 }
+const funTicked = new Set();   // fun picks ticked for a multi, by side, so a new scan's copy stays ticked
 const gvTicked = new Set();   // Good value cards ticked for a multi (until saved)
 function recCard(r, withButton) {
   const prices = recPrices(r);
@@ -1639,12 +1647,12 @@ function renderTodayInner() {
       <div class="game pnote">${PRICE_LINE}</div>
       ${funMultiHtml(funMulti(fl))}
       ${fl.map(r => { const [fb, fpr] = recPrices(r)[0] || [recBook(r), r.sportsbet_price]; const done = used(r), inMulti = done && !data.soloOf[r.rec_id];
-        return `<div class="setrow" data-rec="${r.rec_id}"><label style="display:flex;gap:10px;align-items:center;margin:0;min-width:0;flex:1">${done || noRoom() ? "" : `<input type="checkbox" class="funtick" value="${r.rec_id}" style="width:auto;margin:0">`}<div style="min-width:0">
+        return `<div class="setrow" data-rec="${r.rec_id}"><label style="display:flex;gap:10px;align-items:center;margin:0;min-width:0;flex:1">${done ? "" : `<input type="checkbox" class="funtick" value="${r.rec_id}"${funTicked.has(sideKey(r)) ? " checked" : ""} style="width:20px;height:20px;margin:0;flex:none">`}<div style="min-width:0">
           <div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div>
           <div class="game">${bookTag(fb)} ${odds(fpr)} · wins ${Math.round(r.probability * 100)}% · ${r.ev >= 0 ? "about break-even" : `loses about ${Math.round(-r.ev * 100)}c per $1`}</div>${!done && priceAge(r) >= 2 ? `<div class="game lost">Price ${Math.floor(priceAge(r))} h old: check it at the bookie first. A big move usually means news.</div>` : ""}</div></label>
           ${done ? `<span class="won" style="white-space:nowrap">✓ ${inMulti ? "In a multi" : "Placed"}</span>` : noRoom() ? `<span class="muted" style="white-space:nowrap">No stake</span>` : `<button class="ghost small" style="width:auto;margin:0" data-fun="${r.rec_id}">I placed it</button>`}</div>`; }).join("")}
-      ${!noRoom() && fl.filter(r => !used(r)).length >= 2 ? `<button class="ghost" style="width:100%;margin-top:10px" id="funmulti" disabled>Tick 2 or more to make a multi</button>
-      <div class="muted" style="margin-top:6px;font-size:13px">A multi of fun picks loses a bit more on average than the singles, because each leg's bookie margin multiplies. Keep it small.</div>` : ""}</details>`;
+      ${fl.filter(r => !used(r)).length >= 2 ? `<div style="display:flex;gap:8px;margin-top:10px"><button class="ghost" style="flex:none" id="funall">Tick all</button><button class="ghost" style="flex:1" id="funmulti" disabled>Tick 2 or more for a multi</button></div>
+      <div class="muted" style="margin-top:6px;font-size:13px">${noRoom() ? "Already placed some of these as a multi? Tick them to log it. " : ""}A multi of fun picks loses a bit more on average than the singles, because each leg's bookie margin multiplies. Keep it small.</div>` : ""}</details>`;
     // Each bet made from today's fun picks: live legs while running, won or lost once settled.
     const fbets = [...new Set(fl.filter(used).map(r => data.betOf[r.rec_id]))].map(betById).filter(Boolean);
     fun += fbets.map(b => betStatusCard(b, (legsOf(b) || []).length > 1 ? "Fun multi" : "Fun pick", "funbet", "")).join("");
@@ -2392,6 +2400,54 @@ function chalSheet(ids, book, stake, bonus, run, step) {
     await savedGo(bid, legs, legs.length > 1 ? "multi" : "single");
   };
 }
+// The fun picks he ticked, as one multi: compare it at each of his bookies, change any leg's price, then log it.
+// One multi is one bet at one bookie, so the bookie is chosen for the whole multi and every leg is repriced there.
+// A price we don't have is left blank for him to type. With no room in the loss limit it only offers to log a bet he already has.
+function multiSheet(legs) {
+  if (legs.length < 2) return toast("Those picks have gone. Pull down to refresh.");
+  const typed = {}, books = (data.accts || []).map(a => a.account);   // typed[book][rec_id]: the price he sees at that bookie
+  const px = (r, b) => (typed[b] && r.rec_id in typed[b] ? typed[b][r.rec_id] : Number(priceAt(r, b))) || null;
+  const total = b => legs.reduce((p, r) => p && px(r, b) ? p * px(r, b) : null, 1);
+  const missing = b => legs.filter(r => !px(r, b)).length;
+  const rank = () => [...books].sort((a, b) => missing(a) - missing(b) || (total(b) || 0) - (total(a) || 0));
+  let book = rank()[0] || recBook(legs[0]);
+  const sums = () => {
+    const best = rank()[0];
+    document.querySelectorAll("#mbooks [data-mb]").forEach(b => { const k = b.dataset.mb, t = total(k), m = missing(k);
+      b.setAttribute("aria-pressed", k === book);
+      b.querySelector("span").innerHTML = t ? `<b>${odds(t)}</b>${k === best && books.filter(total).length > 1 ? " best" : ""}` : `${m} price${m === 1 ? "" : "s"} missing`; });
+    const t = total(book), prob = legs.reduce((p, r) => p * (Number(r.probability) || 0), 1), ev = t ? prob * t - 1 : null;
+    $("#msum").innerHTML = `<div class="nums"><div><span>Multi pays</span> <b id="mtotal">${t ? odds(t) : "-"}</b></div><div><span>Win chance</span> <b>${prob > 0 ? (prob * 100).toFixed(prob < 0.1 ? 1 : 0) + "%" : "-"}</b></div></div>
+      <div class="game">${t ? "" : `We don't have every price at ${esc(bookName(book))}. Type the missing ones from the bookie. `}${ev == null || !(prob > 0) ? "" : ev >= 0 ? "About break-even or a little better on average." : `Loses about ${Math.round(-ev * 100)}c per $1 on average.`}</div>`;
+  };
+  const draw = () => {
+    openSheet(`<div class="sel">Your ${legs.length}-leg multi</div>
+      <div class="muted" style="margin-top:4px">A multi is one bet, so every leg has to be at the same bookie. Tap a bookie to see all your legs at its prices.</div>
+      <div class="howopts" id="mbooks" role="group" aria-label="Bookie" style="margin:12px 0 4px">${books.map(b => `<button type="button" class="ghost small mbk" data-mb="${esc(b)}">${bookTag(b)}<span></span></button>`).join("")}</div>
+      <div class="muted" style="font-size:13px">Another bookie? Add it under My account first.</div>
+      <div style="margin-top:10px">${legs.map(r => { const others = books.filter(b => b !== book && px(r, b));
+        return `<div class="setrow"><div style="min-width:0;flex:1"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div>
+          ${others.length ? `<div class="game" style="margin-top:4px">${others.map(b => `${bookTag(b)} ${odds(px(r, b))}`).join(" &nbsp; ")}</div>` : ""}</div>
+          <input class="mpx" data-rec="${r.rec_id}" inputmode="decimal" style="width:80px;margin:0;text-align:center;flex:none" aria-label="${esc(r.selection)} price at ${esc(bookName(book))}" placeholder="Price" value="${px(r, book) ? odds(px(r, book)) : ""}">
+          ${legs.length > 2 ? `<button type="button" class="ghost small" style="flex:none;width:44px;min-height:44px;margin:0" data-mx="${r.rec_id}" aria-label="Take out ${esc(r.selection)}">✕</button>` : ""}</div>`; }).join("")}</div>
+      <div id="msum"></div><div class="game" style="margin-top:4px">Got a boost, or a different total on your slip? Type that total on the next screen.</div>${priceNote(legs, book)}
+      ${noRoom() ? `<div class="muted" id="mnoroom" style="margin-top:10px">Your loss limit has no room for a new bet. If you've already placed this one, log it so your balance and results stay right.</div>` : `<div class="bkrow">${bookLink(book)}</div>`}
+      <button class="primary" id="mgo">${noRoom() ? "I've already placed it" : "I placed this multi"}</button><button class="ghost" style="width:100%;margin-top:8px" id="mno">Close</button>`);
+    sums();
+    document.querySelectorAll("#mbooks [data-mb]").forEach(b => b.onclick = () => { book = b.dataset.mb; draw(); });
+    document.querySelectorAll(".mpx").forEach(i => i.oninput = () => { const v = parseFloat(i.value.replace(",", ".")); (typed[book] = typed[book] || {})[i.dataset.rec] = v > 1 ? v : null; sums(); });
+    document.querySelectorAll("[data-mx]").forEach(b => b.onclick = () => { const r = legs.find(x => String(x.rec_id) === b.dataset.mx);
+      legs = legs.filter(x => x !== r); funTicked.delete(sideKey(r)); render(); draw(); });
+    $("#mno").onclick = closeSheet;
+    $("#mgo").onclick = () => {
+      // He may have been away in the bookie's app while a new scan replaced these picks: keep the ones he was shown.
+      const gone = legs.filter(r => !findRec(r.rec_id));
+      if (gone.length) data.allLines = [...(data.allLines || data.today), ...gone];
+      placeSheet(legs[0].rec_id, { from: "build", book, legs: legs.slice(1).map(r => r.rec_id), stake: capStake(3) || undefined, prices: Object.fromEntries(legs.map(r => [r.rec_id, px(r, book)])) });
+    };
+  };
+  draw();
+}
 function placeSheet(id, opt = {}) {
   let r = null, legs = null, title = "Log a bet", price = "", stake = "", desc = "";
   if (id === "pb") {
@@ -2406,9 +2462,10 @@ function placeSheet(id, opt = {}) {
   }
   const acct = opt.book || (id === "pb" ? (data.pb[0].book || "sportsbet") : id ? recBook(r) : "sportsbet");
   if (r && opt.book && priceAt(r, acct)) price = odds(priceAt(r, acct));
-  const where = r ? `<div class="muted" style="margin-top:4px">Best price: ${esc(bookName(acct))} ${odds(r.sportsbet_price)}</div>`
+  if (opt.prices) { title = `Log your ${opt.legs.length + 1}-leg multi`; stake = ""; }
+  const where = r && opt.prices ? "" : r ? `<div class="muted" style="margin-top:4px">Best price: ${esc(bookName(acct))} ${odds(r.sportsbet_price)}</div>`
     : id === "pb" ? `<div class="muted" style="margin-top:4px">At ${esc(bookName(acct))}</div>` : "";
-  const warn = r && r.tier !== "GOOD_VALUE" && !opt.bonus ? `<div class="muted" style="margin-top:6px">${r.tier === "WATCH" ? "Check this price in " + bookName(acct) + " first. It looks like a data error." : (r.ev < 0 ? "Below fair: the bookie has the edge here" : "Close call: about fair, roughly break-even") + " (value " + pct(r.ev) + "). No stake suggested. Logging it keeps your record complete."}</div>` : "";
+  const warn = r && r.tier !== "GOOD_VALUE" && !opt.bonus && !opt.prices ? `<div class="muted" style="margin-top:6px">${r.tier === "WATCH" ? "Check this price in " + bookName(acct) + " first. It looks like a data error." : (r.ev < 0 ? "Below fair: the bookie has the edge here" : "Close call: about fair, roughly break-even") + " (value " + pct(r.ev) + "). No stake suggested. Logging it keeps your record complete."}</div>` : "";
   openSheet(`<div class="sel">${esc(title)}</div>${where}${warn}
     ${id ? "" : `<label>What did you bet on?</label><input id="pd" placeholder="e.g. Kings to win, or a 3-leg multi">
       <label>Sport</label><select id="pc"><option>NBA</option><option>NBL</option><option>EPL</option><option>NFL</option><option>NRL</option><option>AFL</option><option>Racing</option><option>Other</option></select>
@@ -2459,10 +2516,12 @@ function placeSheet(id, opt = {}) {
   const refill = () => {
     drawLines(); warnClash();
     if (!r) return;
-    let p = priceAt(r, book());
+    // opt.prices: what he saw for each leg at the bookie he chose (multiSheet). Another bookie goes back to our prices.
+    const legPx = l => opt.prices && book() === opt.book && l.rec_id in opt.prices ? opt.prices[l.rec_id] : priceAt(l, book());
+    let p = legPx(r);
     let prob = Number(r.probability) || 0;
     const xs = multi ? extraLegs() : [];
-    for (const l of xs) { const lp = priceAt(l, book()); p = p && lp ? p * lp : null; prob *= Number(l.probability) || 0; }
+    for (const l of xs) { const lp = legPx(l); p = p && lp ? p * lp : null; prob *= Number(l.probability) || 0; }
     // Same game legs move together: the bookie prices that multi itself, so no multiplied price and no value rating.
     const sg = multi && xs.length && new Set([r, ...xs].map(x => x.event_id)).size < xs.length + 1;
     if (sg) { $("#pp").value = ""; $("#pp").placeholder = "Total price your bookie gave";
@@ -2476,7 +2535,8 @@ function placeSheet(id, opt = {}) {
     const bal = data.bank ? Number(data.bank.balance) : 0;
     if (!(prob > 0)) { $("#multinfo").textContent = `${xs.length + 1} legs.` + (p ? "" : " Type the combined price your bookie shows."); return; }
     let msg = `${xs.length + 1} legs. True win chance about ${(prob * 100).toFixed(1)}% (1 in ${Math.round(1 / prob)}).`;
-    if (p) {
+    if (p && noRoom()) msg += " Your loss limit has no room for a new bet, so only save this if you've already placed it.";
+    else if (p) {
       const ev = prob * p - 1;
       const k = ev > 0 ? Math.min(0.25 * ev / (p - 1), 0.05) * bal : 0;
       msg += ` Value ${pct(ev)}. ` + (ev > 0 ? `Suggested stake ${money(Math.max(1, k))} or less.` : "Below fair: if you want it for fun, keep it to $1 to $3.");
@@ -2888,8 +2948,8 @@ function aboutSheet() {
     ${howMore("What counts as Good value", `<p>Your bookie pays at least 3% more than fair. We also need a price from Pinnacle or Betfair, updated in the last 2 hours. When we have both, they have to be within 2 points of each other.</p><p>Anything short of that gets no stake. "Lowest to accept" on the card is the price to hold out for.</p>`)}
     ${howMore("Picks against your open bets", `<p>Prices move, so the other side of a bet you already have can become a pick. The other side means the other team in the same game, or over against under on the same total or player.</p><ul><li><b>Fun bets, suggested multis, bonus bet ideas and the challenge</b> skip it, even when your bet is one leg of a multi.</li><li><b>Good value</b> still shows it, because the price is good, with a note naming your open bet. The alert says so too.</li><li><b>When you log a bet</b> against an open one, you get a warning. You can still save it.</li></ul>`)}
     ${howMore("In play, could win and total back", `<p>These are at the top of My bets, Results and My account, and cover your open bets.</p><ul><li><b>In play:</b> the cash you've staked. Bonus bets aren't your cash, so they don't count.</li><li><b>Could win:</b> your profit in the best case.</li><li><b>Total back:</b> what the bookies would pay you in the best case, stakes included.</li></ul><p>When two bets can't win together, like both teams in one game, only the better-paying side counts. A multi that has already lost a leg counts as paying nothing. It's the best case, so it's not what to expect: the more bets and multis you have open, the less likely they all win.</p>`)}
-    ${howMore("Your loss limit", `<p>The limit counts from your best point this month, so it protects winnings too. Once you drop that far, suggestions stop until the 1st.</p><p>Open bets count as if they could all lose. If they'd use up the limit, Today shows no stakes until some settle. You can change the limit in My account.</p>`)}
-    ${howMore("Fun bets", `<p>These are entertainment. They usually lose a little on average, and they aren't Good value picks.</p><ul><li><b>Over/under:</b> one basketball total a day, $2 at most.</li><li><b>Fun picks:</b> near-fair bets, $3 or less each.</li><li><b>Power Ball:</b> a daily multi, usually 5 or 6 legs, that wins about 1 time in 25. The card shows the real chance.</li><li><b>Multis:</b> each leg adds more of the bookie's margin. Singles are the better bet.</li></ul>`)}
+    ${howMore("Your loss limit", `<p>The limit counts from your best point this month, so it protects winnings too. Once you drop that far, suggestions stop until the 1st.</p><p>Open bets count as if they could all lose. If they'd use up the limit, Today shows no stakes until some settle. You can change the limit in My account.</p><p>You can still log a bet you've already placed, including a multi of fun picks.</p>`)}
+    ${howMore("Fun bets", `<p>These are entertainment. They usually lose a little on average, and they aren't Good value picks.</p><ul><li><b>Over/under:</b> one basketball total a day, $2 at most.</li><li><b>Fun picks:</b> near-fair bets, $3 or less each. Tick two or more to see them as one multi. You can switch bookie and change any leg's price before you log it. All legs of a multi have to be at one bookie.</li><li><b>Power Ball:</b> a daily multi, usually 5 or 6 legs, that wins about 1 time in 25. The card shows the real chance.</li><li><b>Multis:</b> each leg adds more of the bookie's margin. Singles are the better bet.</li></ul>`)}
     ${howMore("Our own models and the learning system", `<p>We run our own models for NBA player points, NBL and EPL. They don't set the fair price or your stake. We record what they say and compare it with the results.</p><p>The learning system checks the results every morning. For now it can only tune the team ratings inside our NBL and EPL models, and only after a change has clearly worked on new games. It doesn't change fair prices or stakes.</p>`)}
     ${howMore("Your bets and the app's", `<p>Every bet gets a label when you save it.</p><ul><li><b>App pick:</b> the app suggested it and you bet it as suggested.</li><li><b>Changed:</b> you started from an app pick, then added or dropped a leg, took another line, staked well over the suggestion, took less than the lowest price to accept, or bet it when the app said no stake.</li><li><b>My own:</b> your own idea.</li></ul><p>Multis you build yourself from Good value or fun picks count as Changed. Results compares the three under You vs the app. A ? means the app guessed the label on an older bet. Tap any label to fix it.</p>`)}
     ${howMore("Is it working yet?", `<p>Not proven. A small edge takes hundreds of bets to show up. Every pick gets settled, whether you bet it or not, and we compare our prices with the sharp price just before the game.</p><p>If recent picks stop beating that price, Today warns you. Your own bets are in Results.</p>`)}
