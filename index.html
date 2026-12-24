@@ -176,6 +176,9 @@
   .switch span { display:block; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .2s; }
   .switch.on { background: var(--good); } .switch.on span { transform: translateX(20px); }
   .seg { display:flex; gap: 8px; } .seg button { flex: 1; margin: 0; } .seg.wrap { flex-wrap: wrap; } .seg.wrap button { flex: 0 0 auto; width: auto; }
+  .clist { height:46vh; overflow:auto; margin-top:10px; -webkit-overflow-scrolling:touch; }
+  .crow { display:flex; justify-content:space-between; align-items:center; gap:12px; width:100%; margin:0; padding:13px 4px; min-height:46px; background:none; border:0; border-top:1px solid var(--line); border-radius:0; color:var(--text); font:inherit; text-align:left; cursor:pointer; }
+  .crow[aria-current] { color:var(--lean); } .crow:focus-visible { outline:2px solid var(--lean); outline-offset:-2px; }
   .links { display:flex; flex-direction:column; gap: 10px; margin-top: 14px; } .links a { color: var(--lean); font-size: 14px; }
   .warnb { border-color: var(--gold); color: var(--text); font-size: 14px; margin-top: 14px; }
   .brk { text-align: left; }
