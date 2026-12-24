@@ -151,6 +151,9 @@
   .chart { width: 100%; height: auto; display:block; }
   .legend { display:flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; } .legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
   .acct { display:flex; align-items:center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); } .acct:first-child { border-top: 0; }
+  .srct { width: auto; display: inline-block; margin: 6px 8px 0 0; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 650; background: transparent; border: 1px solid var(--line); color: var(--muted); }
+  .srct.app { color: var(--good); border-color: rgba(52,211,153,.45); } .srct.changed { color: var(--gold); border-color: rgba(251,191,36,.45); } .srct.own { color: var(--lean); border-color: rgba(96,165,250,.5); }
+  .srcopt { width: 100%; text-align: left; margin-top: 8px; } .srcopt span { display: block; font-weight: 500; margin-top: 2px; } .srcopt.on { border-color: var(--good); }
   .bklogo { width: 22px; height: 22px; border-radius: 6px; object-fit: cover; vertical-align: middle; display: inline-block; }
   .grid3 .bklogo { width: 18px; height: 18px; border-radius: 5px; margin: -3px 0 -2px; }
   .acct .av { position: relative; overflow: hidden; } .acct .av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
