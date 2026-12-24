@@ -347,6 +347,14 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       }
       for (const id of ['7', '302']) { if (!seen.false.includes(id)) fail(`${name} opposite side: test pick ${id} isn't suggested without the open bet`);
         if (seen.true.includes(id)) fail(`${name} opposite side: ${id} still suggested`); } }
+    // Could win and Total back: a bonus bet pays winnings only, a multi with a lost leg pays nothing, and only one of two opposite bets counts.
+    for (const [mode, win, back, note] of [['plain', '+$0.10', '$5.10', 'If the other open bet wins. 1 bet has already lost a leg'], ['split', '+$25.70', '$45.70', "can't win together"], ['lines', '+$38.35', '$58.35', 'if the other 3 open bets win']]) {
+      const pw = await c.newPage(); await pw.addInitScript(v => { globalThis.__WIN = v; localStorage.setItem('introSeen', '1'); }, mode);
+      await pw.goto('http://app.test/'); await pw.waitForTimeout(1200); await pw.click('nav >> text=My bets'); await pw.waitForTimeout(1300);
+      const got = [await pw.locator('#couldwin b').innerText(), await pw.locator('#totalback b').innerText(), await pw.locator('#bestcase').innerText()];
+      if (got[0] !== win || got[1] !== back || !got[2].includes(note)) fail(`${name} best case (${mode}): shows ${got.join(' / ')}`);
+      if (mode === 'split') await pw.screenshot({ path: path.join(out, `${name}_BestCase.png`) });
+      await pw.close(); }
     // A price check that has run is no longer "due any minute" (8:59 AM, NBA first game 11:10, scheduled 8:20).
     for (const [at, want] of [['2026-12-23T19:20:00Z', 'A price check is due any minute (NBA).'], ['2026-12-23T21:57:00Z', 'Next price check: about 10 am (NBA player points).']]) {
       const pc = await c.newPage(); await pc.addInitScript(at => { globalThis.__CHECK = at; localStorage.setItem('introSeen', '1');
