@@ -21,6 +21,41 @@ const expect = {
 };
 let failed = 0;
 const fail = (m) => { failed++; console.log('FAIL ' + m); };
+// Tick every fun pick, switch bookie, type a leg's price and log it as one multi. tight: the loss limit has no room.
+async function multiFlow(p, name, tight) {
+  const f = m => fail(`${name} fun multi sheet${tight ? ' (no room)' : ''}: ${m}`), T = s => p.locator(s).innerText();
+  if ((await T('#funall')) === 'Untick all') await p.click('#funall');
+  await p.click('#funall');
+  const n = await p.locator('.funtick:checked').count();
+  if (n !== await p.locator('.funtick').count()) f('Tick all missed some');
+  await p.evaluate(() => document.querySelector('#funmulti').scrollIntoView({ block: 'center' })); await p.waitForTimeout(500);
+  await p.screenshot({ path: path.join(out, `${name}_FunTicks${tight ? 'NoRoom' : ''}.png`) });
+  await p.click('#funmulti'); await p.waitForTimeout(400);
+  if (!(await T('#sheet')).includes(`Your ${n}-leg multi`)) f('wrong title');
+  if (await p.locator('#sheet .bkrow').count() !== (tight ? 0 : 1) || await p.locator('#mnoroom').count() !== (tight ? 1 : 0)) f('bet link or limit note wrong');
+  for (const b of ['pointsbetau', 'sportsbet']) {
+    await p.click(`[data-mb=${b}]`);
+    if (await p.locator(`[data-mb=${b}]`).getAttribute('aria-pressed') !== 'true') f(`${b} not chosen`);
+    const v = await p.locator('.mpx').evaluateAll(xs => xs.map(x => Number(x.value)));
+    const want = v.every(x => x > 1) ? v.reduce((a, x) => a * x, 1).toFixed(2) : '-', got = await T('#mtotal');
+    if (Math.abs(Number(want) - Number(got)) > 0.011 || (want === '-') !== (got === '-')) f(`${b} total ${got}, legs make ${want}`);
+    await p.locator('#sheet').screenshot({ path: path.join(out, `${name}_Multi_${b}${tight ? '_NoRoom' : ''}.png`) });
+  }
+  // The slip's own total wins over the legs multiplied (a boosted multi pays more), checked on save below.
+  // A blank price means no total: never made up. Then type one for every leg.
+  await p.locator('.mpx').first().fill(''); if (await T('#mtotal') !== '-') f('total shown with a price missing');
+  for (let i = 0; i < n; i++) await p.locator('.mpx').nth(i).fill('2.00');
+  if (await T('#mtotal') !== (2 ** n).toFixed(2)) f(`typed prices gave ${await T('#mtotal')}`);
+  const ids = await p.locator('.mpx').evaluateAll(xs => xs.map(x => Number(x.dataset.rec)));
+  await p.click('#mgo'); await p.waitForTimeout(400);
+  if (await p.inputValue('#pp') !== (2 ** n).toFixed(2) || await p.inputValue('#pa') !== 'sportsbet') f('log sheet lost the price or bookie');
+  if ((await p.inputValue('#ps') === '') !== tight) f(`stake "${await p.inputValue('#ps')}"`);
+  await p.locator('#sheet').screenshot({ path: path.join(out, `${name}_MultiLog${tight ? '_NoRoom' : ''}.png`) });
+  if (!tight) return p.click('#pno');
+  await p.fill('#pp', '9.45'); await p.fill('#ps', '3'); await p.click('#pgo'); await p.waitForTimeout(600);
+  const a = await p.evaluate(() => globalThis.__lastBet);
+  if (!a || a.p_bet_type !== 'multi' || a.p_account !== 'sportsbet' || a.p_price !== 9.45 || [...a.p_rec_ids].sort().join() !== [...ids].sort().join()) f('saved bet wrong: ' + JSON.stringify(a));
+}
 (async () => {
   const b = await chromium.launch();
   for (const [name, opt] of [['phone', { ...devices['iPhone 13'], deviceScaleFactor: 1 }], ['desktop', { viewport: { width: 1400, height: 900 } }]].filter(x => !process.argv[2] || x[0] === process.argv[2])) {
@@ -265,7 +300,8 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       const n = await p.locator('details.funlist .funtick').count();
       if (n < 1) fail(`${name} fun list: no picks`);
       if (n >= 2) { await p.locator('.funtick').nth(0).check(); await p.locator('.funtick').nth(1).check(); await p.waitForTimeout(100);
-        if (await p.locator('#funmulti').isDisabled()) fail(`${name} fun list: multi button still off`); }
+        if (await p.locator('#funmulti').isDisabled()) fail(`${name} fun list: multi button still off`);
+        await multiFlow(p, name, false); }
       if (n >= 2) { const ft = await p.locator('details.funlist').innerText();
         if (!ft.includes('Fun multi:')) console.log(`${name} fun list: no same-bookie fun multi in this stub (needs 2 picks from different games at one bookie)`);
         else { await p.locator('details.funlist [data-fmulti]').first().click(); await p.waitForTimeout(400);
@@ -314,10 +350,11 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       if (await pt.locator('details.nostk[open]').count() || !/good value picks?, no stake/.test(await pt.locator('details.nostk > summary').innerText())) fail(`${name} limit used by open bets: good value picks not in one closed line`);
       await pt.screenshot({ path: path.join(out, `${name}_NoStakeTop.png`) });
       await pt.click('details.nostk > summary'); await pt.click('details.funsec:not(.nostk) > summary'); await pt.click('details.funlist > summary'); await pt.waitForTimeout(200);
-      const bad = await pt.locator('main .openbk2:visible, main .funtick, main .gvtick, main [data-fun], main #placepb, main #mkmulti, main [data-tmulti], main [data-vmulti]').count();
+      const bad = await pt.locator('main .openbk2:visible, main .gvtick, main [data-fun], main #placepb, main #mkmulti, main [data-tmulti], main [data-vmulti]').count();
       if (bad || (await pt.locator('main').innerText()).includes('$0\n')) fail(`${name} limit used by open bets: ${bad} bet buttons still shown`);
       if (!(await pt.locator('details.funlist').innerText()).includes('No stake')) fail(`${name} limit used by open bets: fun picks don't say so`);
       await pt.locator('details.funlist').scrollIntoViewIfNeeded(); await pt.waitForTimeout(700); await pt.screenshot({ path: path.join(out, `${name}_NoStakeFun.png`) });
+      await multiFlow(pt, name, true);
       if (/over\/under multi/i.test(await pt.locator('details.funsec:not(.nostk) > summary').innerText())) fail(`${name} limit used by open bets: closed section lists the over/under multi`);
       await pt.locator('#oulimit').scrollIntoViewIfNeeded(); await pt.screenshot({ path: path.join(out, `${name}_LimitTight.png`) });
       await pt.close(); }
