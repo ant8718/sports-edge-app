@@ -199,7 +199,7 @@ if ("serviceWorker" in navigator) {
 }
 // An installed iPhone app is resumed, not reopened, so it can sit on old code for days. Compare this code's version
 // with the one on the site when he pulls to refresh or comes back to the app, and reload when they differ.
-const APP_V = "edge-v139";   // same as CACHE in sw.js: change both (the smoke test checks)
+const APP_V = "edge-v140";   // same as CACHE in sw.js: change both (the smoke test checks)
 const sheetOpen = () => $("#sheetbg").style.display === "flex";
 // Never reload over an open sheet: he may be halfway through logging a bet.
 function reloadApp() { if (sheetOpen()) setTimeout(reloadApp, 1000); else location.reload(); }
@@ -897,10 +897,15 @@ function ageTxt(t) {
   if (!(m >= 0)) return "";
   return m < 60 ? `price ${Math.max(1, Math.round(m))} min old` : m < 1440 ? `price ${Math.floor(m / 60)} h old` : `price from ${esc(day(t))}`;
 }
-// Warning on a suggested bet when any of its prices is 2+ hours old (the age at which a Good value card says WAIT).
-function oldPrices(legs) {
-  const h = Math.floor(Math.max(0, ...legs.map(priceAge)));
-  return h < 2 ? "" : `<div class="game lost" style="margin-top:6px">${legs.length > 1 ? "Oldest price here is" : "Price is"} ${h} h old. Check ${legs.length > 1 ? "each leg" : "it"} at the bookie before you bet. A big move usually means news.</div>`;
+// Under every price he could bet at (his ask 24/12): when we checked it, and to confirm it with the bookie. Oldest price for a multi.
+// From 2 hours old (the age at which a Good value card says to wait) it turns into a warning.
+const PRICE_LINE = "Prices are from our last check and can change. Confirm them with the bookie before you bet.";
+function priceNote(legs, book) {
+  const ts = legs.filter(r => r.created_at).map(r => +new Date(r.created_at)), many = legs.length > 1, who = book ? esc(bookName(book)) : "the bookie";
+  if (!ts.length) return `<div class="game pnote">${PRICE_LINE}</div>`;
+  const t = Math.min(...ts), h = Math.floor((Date.now() - t) / 36e5);
+  return h < 2 ? `<div class="game pnote">${many ? "Prices" : "Price"} checked ${esc(when(t))} (${ago(t)}). ${many ? "They" : "It"} may have changed, so confirm with ${who} before you bet.</div>`
+    : `<div class="game lost pnote">${many ? "Oldest price here is" : "Price is"} ${h} h old (checked ${esc(when(t))}). Confirm ${many ? "each leg" : "it"} with ${who} before you bet. A big move usually means news.</div>`;
 }
 // Warning above Good value when recent value picks haven't beaten the sharp closing price (honest closes only:
 // captured within 45 minutes of the start). Needs 30 of the last 50 such picks before it says anything.
@@ -1035,14 +1040,14 @@ function renderBonus(placed) {
     const card = x => {
       const nums = (pr, win) => `<div class="nums"><div><span>${esc(bookName(b))}</span> <b>${odds(pr)}</b></div><div><span>Win chance</span> <b>${win}</b></div><div><span>Keeps</span> <b>${Math.round(x.keep * 100)}c</b></div></div>`;
       if (x.pb) return `<div class="card pb"><div class="row"><div class="sel">Power Ball, ${data.pb.length}-leg multi</div><span class="tag POWERBALL">POWER BALL</span></div>
-        ${nums(x.p, "1 in " + Math.round(1 / x.prob))}<button class="ghost" style="width:100%;margin-top:12px" data-bonuspb>I placed the Power Ball as a bonus bet</button></div>`;
+        ${nums(x.p, "1 in " + Math.round(1 / x.prob))}${priceNote(data.pb, b)}<button class="ghost" style="width:100%;margin-top:12px" data-bonuspb>I placed the Power Ball as a bonus bet</button></div>`;
       if (x.multi) return `<div class="card"><div class="row"><div class="sel">${x.multi.length}-leg multi</div><span class="tag">MULTI</span></div>
         <div style="margin-top:8px">${x.multi.map(l => `<div class="leg"><div>${pico(l)}${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.competition)} · ${esc(l.home_team)} v ${esc(l.away_team)} · ${esc(when(l.start_time))}</div></div><b>${odds(priceAt(l, b))}</b></div>`).join("")}</div>
-        ${nums(x.p, Math.round(x.prob * 100) + "%")}<div class="muted" style="margin-top:6px">Place all legs in one multi at ${esc(bookName(b))}. It may price the multi a little differently: use the price it shows.</div>${oldPrices(x.multi)}
+        ${nums(x.p, Math.round(x.prob * 100) + "%")}<div class="muted" style="margin-top:6px">Place all legs in one multi at ${esc(bookName(b))}. It may price the multi a little differently: use the price it shows.</div>${priceNote(x.multi, b)}
         <button class="ghost" style="width:100%;margin-top:12px" data-bonusmulti="${x.multi.map(l => l.rec_id).join(",")}" data-book="${esc(b)}">I placed this multi as a bonus bet</button></div>`;
       return `<div class="card"><div class="row"><div><div class="sel">${pico(x.r)}${esc(x.r.selection)}${esc(lineTxt(x.r))}</div>
         <div class="game">${esc(x.r.competition)} · ${esc(x.r.home_team)} v ${esc(x.r.away_team)} · ${esc(when(x.r.start_time))}</div><div class="game">${esc(mkt(x.r.market))}</div></div></div>
-        ${nums(x.p, Math.round(x.r.probability * 100) + "%")}${oldPrices([x.r])}<button class="ghost" style="width:100%;margin-top:12px" data-bonus="${x.r.rec_id}" data-book="${esc(b)}">I placed this as a bonus bet</button></div>`;
+        ${nums(x.p, Math.round(x.r.probability * 100) + "%")}${priceNote([x.r], b)}<button class="ghost" style="width:100%;margin-top:12px" data-bonus="${x.r.rec_id}" data-book="${esc(b)}">I placed this as a bonus bet</button></div>`;
     };
     h += `<details class="bonusd" data-bk="${esc(b)}"${bopen[b] ? " open" : ""}><summary class="card" style="list-style:none;cursor:pointer"><div class="row"><div><div class="sel">${esc(bookName(b))}: ${cs.length} bonus bet${cs.length === 1 ? "" : "s"}, ${money(tot)}</div>
       <div class="game${soon ? " lost" : ""}">${esc(expiryTxt(exp))}</div></div><span class="muted" style="white-space:nowrap">${picks.length} pick${picks.length === 1 ? "" : "s"}</span></div></summary>
@@ -1187,7 +1192,7 @@ function chalCard(sg, stake, attrs, label, bonus) {
   const ret = bonus ? stake * (sg.price - 1) : stake * sg.price;
   return `<div style="margin-top:8px">${sg.legs.map(l => `<div class="leg"><div>${pico(l)}${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.competition)} · ${esc(l.home_team)} v ${esc(l.away_team)} · ${esc(when(l.start_time))}</div></div><b>${odds(priceAt(l, sg.book) || l.sportsbet_price)}</b></div>`).join("")}</div>
     <div class="nums"><div><span>${esc(bookName(sg.book))}</span> <b>${odds(sg.price)}</b></div><div><span>Win chance</span> <b>${Math.round(sg.prob * 100)}%</b></div><div><span>${bonus ? "Bonus bet" : "Stake"}</span> <b>${money(stake)}</b></div><div><span>${bonus ? "Pays" : "Returns"}</span> <b>${money(ret)}</b></div></div>
-    ${oldPrices(sg.legs)}
+    ${priceNote(sg.legs, sg.book)}
     <button class="ghost" style="width:100%;margin-top:12px" data-chal="${sg.legs.map(l => l.rec_id).join(",")}" data-book="${esc(sg.book)}" ${attrs}>${label}</button><div class="bkrow">${bookLink(sg.book)}</div>`;
 }
 function renderChallenge(placed) {
@@ -1287,7 +1292,7 @@ function valueMultiCard() {
   return `<div class="card"><div class="row"><div class="sel">Value multi: ${m.legs.length} legs at ${odds(m.p)}${cad("Updates after each price scan")}</div><span class="tag GOOD_VALUE">MULTI</span></div>
     ${m.legs.map((r, i) => `<div class="setrow"><div style="min-width:0"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}${data.soloOf[r.rec_id] ? " · you have this single" : ""}</div></div><b>${odds(m.prices[i])}</b></div>`).join("")}
     <div class="nums"><div><span>${esc(bookName(m.book))}</span> <b>${odds(m.p)}</b></div><div><span>Win chance</span> <b>${(m.prob * 100).toFixed(0)}%</b></div><div><span>Value</span> <b class="won">${pct(m.ev)}</b></div><div><span>Stake</span> <b>${money(m.stake)}</b></div></div>
-    <div class="verdict bet"><b>BET ${money(m.stake)}</b> at ${esc(bookName(m.book))} if the combined price is still ${odds(m.p)} or better. Each leg pays at least its fair price, so together they pay more than the chance is worth. Wins about ${Math.round(m.prob * 100)} in 100, so expect plenty of losses.${m.legs.length === 3 && m.book === "sportsbet" ? " Three legs, so it counts for Sportsbet bet-return offers if you have one." : ""}</div>
+    <div class="verdict bet"><b>BET ${money(m.stake)}</b> at ${esc(bookName(m.book))} if the combined price is still ${odds(m.p)} or better. Each leg pays at least its fair price, so together they pay more than the chance is worth. Wins about ${Math.round(m.prob * 100)} in 100, so expect plenty of losses.${m.legs.length === 3 && m.book === "sportsbet" ? " Three legs, so it counts for Sportsbet bet-return offers if you have one." : ""}</div>${priceNote(m.legs, m.book)}
     <div class="acts"><button class="primary" data-vmulti="${m.legs.map(r => r.rec_id).join(",")}" data-book="${esc(m.book)}" data-stake="${m.stake}">I placed this multi</button><button class="ghost" data-vmhide="${esc(vk)}" data-until="${esc(m.legs.map(r => r.start_time).sort()[0])}">Hide</button></div><div class="bkrow">${bookLink(m.book)}</div></div>`;
 }
 // Placed already: an open bet with 2+ legs holds every leg of this multi (by game, market and side, so a leg he
@@ -1373,7 +1378,7 @@ function totalsMultiHtml(tm) {
   if (!tm || !(tm.stake > 0)) return "";
   return `<div class="card pb"><div class="row"><div class="sel">Over/under multi: ${tm.legs.length} legs at ${esc(bookName(tm.book))}, about ${odds(tm.p)}${cad("Can change after each price scan")}</div><span class="tag POWERBALL">FUN</span></div>
     ${tm.legs.map((r, i) => `<div class="leg"><div>${pico(r)}${esc(r.selection)} ${esc(String(Number(r.line)))} points<div class="game">${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))} · price from ${esc(when(r.created_at))}</div></div><b>${odds(tm.prices[i])}</b></div>`).join("")}
-    <div class="game" style="margin-top:6px">Wins about ${(tm.prob * 100).toFixed(tm.prob < 0.1 ? 1 : 0)}% of the time (1 in ${Math.round(1 / tm.prob)}) · ${tm.ev >= 0 ? "about break-even" : `loses about ${Math.round(-tm.ev * 100)}c per $1 on average`}. Each leg is the side nearest its fair price. Check the lines match at the bookie: if a line has moved, leave that leg out.</div>
+    <div class="game" style="margin-top:6px">Wins about ${(tm.prob * 100).toFixed(tm.prob < 0.1 ? 1 : 0)}% of the time (1 in ${Math.round(1 / tm.prob)}) · ${tm.ev >= 0 ? "about break-even" : `loses about ${Math.round(-tm.ev * 100)}c per $1 on average`}. Each leg is the side nearest its fair price. Check the lines match at the bookie: if a line has moved, leave that leg out.</div>${priceNote(tm.legs, tm.book)}
     <button class="ghost" style="width:100%;margin-top:10px" data-tmulti="${tm.legs.map(r => r.rec_id).join(",")}" data-book="${esc(tm.book)}" data-stake="${tm.stake}">I placed this over/under multi (${money(tm.stake)})</button>
     <div class="bkrow">${bookLink(tm.book)}</div></div>`;
 }
@@ -1382,7 +1387,7 @@ function funMultiHtml(fm) {
   return `<div class="card" style="margin:8px 0;background:var(--bg2,rgba(255,255,255,.03))"><div class="sel">Fun multi: ${fm.legs.length} legs at ${esc(bookName(fm.book))}, about ${odds(fm.p)}</div>
           ${fm.legs.map((r, i) => `<div class="leg"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}<div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div></div><b>${odds(fm.prices[i])}</b></div>`).join("")}
           <div class="game" style="margin-top:6px">Wins about ${Math.round(fm.prob * 100)} in 100 · ${fm.ev >= 0 ? "about break-even" : `loses about ${Math.round(-fm.ev * 100)}c per $1`}. All legs at one bookie, so it's one bet.${fm.legs.length === 3 && fm.book === "sportsbet" ? " Three legs, so it counts for Sportsbet bet-return offers." : ""}</div>
-          ${oldPrices(fm.legs)}
+          ${priceNote(fm.legs, fm.book)}
           <button class="ghost" style="width:100%;margin-top:10px" data-fmulti="${fm.legs.map(r => r.rec_id).join(",")}" data-book="${esc(fm.book)}" data-stake="${fm.stake}">I placed this fun multi (${money(fm.stake)})</button>
           <div class="bkrow">${bookLink(fm.book)}</div></div>`;
 }
@@ -1488,11 +1493,11 @@ function valueCard(r) {
     <div class="more-t">Details</div>${more}</div>`;
   // Value, but no stake: no "Bet $0" and no bookie button, so it doesn't look like a bet to make.
   if (!(stake > 0)) return `<div class="card pc nostake" data-rec="${r.rec_id}">${name}
-    <div class="game" style="margin-top:6px">${odds(bp)} at ${esc(bookName(bb))}. Wins about ${Math.round(r.probability * 100)} in 100.${r.created_at ? ` Price checked ${ago(r.created_at)}.` : ""}</div>
+    <div class="game" style="margin-top:6px">${odds(bp)} at ${esc(bookName(bb))}. Wins about ${Math.round(r.probability * 100)} in 100.</div>${priceNote([r], bb)}
     <div class="more-t">Details</div>${more}</div>`;
   return `<div class="card pc hot" data-rec="${r.rec_id}">${name}
     <div class="grid3"><div><span>Bet</span><b>${money(stake)}</b></div><div><span>At ${esc(bookName(bb))}</span><b>${odds(bp)}</b></div><div><span>Lowest to accept</span><b>${odds(r.worth_it_at)}</b></div></div>
-    <div class="game" style="margin-top:10px">Wins about ${Math.round(r.probability * 100)} in 100.${r.created_at ? ` Price checked ${ago(r.created_at)}.` : ""}</div>
+    <div class="game" style="margin-top:10px">Wins about ${Math.round(r.probability * 100)} in 100.</div>${priceNote([r], bb)}
     <div class="acts2">${BOOK_URL[bb] ? `<a class="primary btn openbk2" href="${bookHref(bb)}" target="_blank" rel="noopener">Open ${esc(bookName(bb))} ↗</a>` : ""}<button class="ghost" data-place="${r.rec_id}">I placed it</button></div>
     <div class="more-t">Why this pick, other bookies, hide</div>${more}</div>`;
 }
@@ -1547,7 +1552,7 @@ function overUnderHtml() {
   const r = overUnder(), stake = capStake(2);
   if (r && stake > 0) { const [b, p] = recPrices(r)[0] || [recBook(r), r.sportsbet_price];
     return head + `<div class="card ou" id="ou"><div class="row"><div class="sel">${esc(pickName(r))}</div><b style="font-size:18px">${odds(p)}</b></div><div class="game">${esc(gameTxt(r))}</div>
-      <div class="game" style="margin-top:6px">${money(stake)} at most, at ${esc(bookName(b))}. ${r.ev >= 0 ? "About break-even over time" : `Loses about ${Math.max(1, Math.round(-r.ev * 100))}c per $1 on average`}. Price checked ${ago(r.created_at)}.</div>${oldPrices([r])}
+      <div class="game" style="margin-top:6px">${money(stake)} at most, at ${esc(bookName(b))}. ${r.ev >= 0 ? "About break-even over time" : `Loses about ${Math.max(1, Math.round(-r.ev * 100))}c per $1 on average`}.</div>${priceNote([r], b)}
       <div class="acts2">${BOOK_URL[b] ? `<a class="ghost btn" href="${bookHref(b)}" target="_blank" rel="noopener">Open ${esc(bookName(b))} ↗</a>` : ""}<button class="ghost" data-ou="${r.rec_id}" data-stake="${stake}">I placed it</button></div></div>`; }
   if (r && limitHit()) return "";   // the answer at the top already says why
   if (r) return head + `<div class="card ou" id="oulimit"><div class="sel" style="font-size:16px">No fun bet for now</div><div class="game">Your open bets use up what's left of your loss limit. One shows here again once bets settle and leave room.</div></div>`;
@@ -1586,6 +1591,7 @@ function renderTodayInner() {
     const nPlaced = fl.filter(used).length;
     fun += `<details class="funlist card pb"${funListOpen ? " open" : ""}><summary><div class="row" style="width:100%"><div class="sel">Fun picks: ${fl.length} today${nPlaced ? ` · ${nPlaced} already in your bets` : ""}${cad("Once a day")}</div><span class="tag POWERBALL">FUN</span></div>
       <div class="game" style="margin-top:2px">Near-fair bets at 1.50 to 3.50 with the best win chance, one per game. ${noRoom() ? "To look at only: your loss limit has no room for them." : "$3 or less each."}</div></summary>
+      <div class="game pnote">${PRICE_LINE}</div>
       ${funMultiHtml(funMulti(fl))}
       ${fl.map(r => { const [fb, fpr] = recPrices(r)[0] || [recBook(r), r.sportsbet_price]; const done = used(r), inMulti = done && !data.soloOf[r.rec_id];
         return `<div class="setrow" data-rec="${r.rec_id}"><label style="display:flex;gap:10px;align-items:center;margin:0;min-width:0;flex:1">${done || noRoom() ? "" : `<input type="checkbox" class="funtick" value="${r.rec_id}" style="width:auto;margin:0">`}<div style="min-width:0">
@@ -1617,7 +1623,7 @@ function renderTodayInner() {
     fun += `<div class="card pb"><div class="row"><div class="sel">${data.pb.length}-leg multi at ${odds(p.combined_price)}${cad("Can change after each price scan")}</div><span class="tag POWERBALL">POWER BALL</span></div>
       <div class="nums"><div><span>True win chance</span> <b>${(p.true_prob * 100).toFixed(1)}% (1 in ${Math.round(1 / p.true_prob)})</b></div>
       <div><span>Suggested</span> <b>${noRoom() ? "No stake" : money(p.suggested_stake)}</b></div><div><span>Value</span> <b class="${ev >= 0 ? "won" : "lost"}">${pct(ev)}</b></div></div>
-      ${priceAge(p) >= 2 ? `<div class="game lost" style="margin-top:6px">Prices from ${Math.floor(priceAge(p))} h ago. Check each leg at the bookie before you bet; a leg that moved a lot usually has news.</div>` : ""}
+      ${priceNote(data.pb, p.book)}
       <div style="margin-top:10px">${data.pb.map(l => { const st = new Date(l.start_time) <= new Date();
         return `<div class="leg"><div>${pico(l)}${esc(l.selection)}<div class="game">${esc(l.competition)} · ${esc(l.home_team || "")}${l.home_team ? " v " + esc(l.away_team) + " · " : ""}${st ? '<span class="lost">started: leave this leg out</span>' : (full.newsRec || {})[l.rec_id] ? `<span class="lost">late news: ${esc(full.newsRec[l.rec_id].note)}. Leave this leg out.</span>` : esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></div>`; }).join("")}</div>
       ${data.pb.some(l => new Date(l.start_time) <= new Date()) ? `<div class="muted" style="margin-top:6px">A leg has started. Place the rest as one multi; when you log it, untick the started leg and type the price your bookie shows.</div>` : ""}
@@ -2225,6 +2231,7 @@ async function pickSheet(opts = {}) {
   openSheet(`<div class="sel">${title}</div>
     <div class="muted" style="margin-top:4px">${opts.multi ? "Tick the recommended picks you want, or search for anything else. Two or more ticks make a multi." : "Tick a recommended pick or search a player, team or game. Tick one leg for a single, or more for a multi."}</div>
     <input id="lq" placeholder="e.g. Thunder over, Kispert, 218.5" autocomplete="off" style="margin-top:10px">
+    <div class="game pnote">${PRICE_LINE}</div>
     <div id="lsel" class="muted" style="margin-top:8px"></div>
     <div id="lbox" style="max-height:320px;overflow:auto;margin-top:8px"></div>
     <button class="primary" id="lnext" disabled>Next</button>
@@ -2736,7 +2743,7 @@ function howCall(p, price, cond) {
 }
 const HOW_TIPS = () => { const s = P.stake_style in STYLES ? P.stake_style : "standard"; return {
   bet: `<b>Bet</b> is how much to put on. A bigger edge means a bigger stake. This example uses a $100 balance and your ${s[0].toUpperCase() + s.slice(1)} setting, which never goes over ${STYLES[s][1] * 100}% of your balance on one bet.`,
-  price: "<b>The price</b> is the best one we found across your bookies at the last check. Prices move, so look at the bookie before you bet.",
+  price: "<b>The price</b> is the best one we found across your bookies at the last check. The card says when that was. Prices move, so confirm it with the bookie before you bet.",
   low: "<b>Lowest to accept</b> is the fair price plus 3%. If the bookie shows less than this now, skip the bet.",
   win: "<b>Wins about</b> is the real chance, worked out from sharp bookmakers' prices with their margin removed. It's an estimate, and it says nothing about whether the price is worth taking." }; };
 const howMore = (t, body) => `<details class="howd"><summary>${t}</summary><div class="muted">${body}</div></details>`;
@@ -2766,7 +2773,9 @@ function aboutSheet() {
       <div class="howodds"><div><span>People behind after 100 bets</span><b id="hb1"></b></div><div><span>People behind after 1,000 bets</span><b id="hb2"></b></div></div>
       <div class="game" style="margin-top:8px">This assumes our win chance is right. We're still testing that, so keep stakes small.</div></div>
     <div class="sh">The details</div>
-    ${howMore("Where the fair price comes from", `<p>We take the prices from Pinnacle and Betfair, the sharpest markets, and remove their margin. What's left is the real chance and the fair price. Player points use other bookmakers too, with Pinnacle counting most.</p><p>The main check runs about 6 AM Sydney time. Each sport is usually checked again in the last few hours before its first game. Our monthly odds allowance is limited, so some checks get skipped.</p>`)}
+    ${howMore("Where the fair price comes from", `<p>We take the prices from Pinnacle and Betfair, the sharpest markets, and remove their margin. What's left is the real chance and the fair price. Player points use other bookmakers too, with Pinnacle counting most.</p>`)}
+    ${howMore("When prices are checked", `<ul><li><b>About 6 AM:</b> the main check, for every sport with a game in the next day and a half.</li><li><b>About 10 AM:</b> NBA player points.</li><li><b>Before each sport's first game:</b> one more check, usually in the last 4 hours before it starts.</li><li><b>About 7 PM:</b> tomorrow's games.</li><li><b>About ${RUNS.length} times a day,</b> 5:40 AM to 10:30 PM: results and NBA injury news.</li></ul><p>Times are Sydney time, and checks usually start 10 to 40 minutes late. Our monthly odds allowance is limited, so some price checks get skipped, the 7 PM and player points ones first.</p>${full && full.today ? `<p><b>${esc(nextCheckTxt())}</b></p>` : ""}<p>Every price is from the time shown on its card. We don't watch it after that, so confirm it with the bookie before you bet. Once a Good value price is 2 hours old, the card says to wait.</p>`)}
+    ${howMore("When alerts are sent", `<p>Alerts go out at the end of a check, so they can come a while after the news or the final score.</p><ul><li><b>Good value bet:</b> after the check that finds it, once per pick.</li><li><b>Nothing worth betting:</b> after the 10 AM check, if there's no Good value.</li><li><b>Power Ball:</b> after the 6 AM check.</li><li><b>Over/under of the day:</b> once a day at most, in the last 4 hours before a basketball game.</li><li><b>Check your bet:</b> when there's injury news on an NBA bet you have running.</li><li><b>Bet settled:</b> after the next results check. Late-night results come after 5:40 AM.</li><li><b>Your week in review:</b> Mondays after the 10 AM check.</li>${isAdmin ? "<li><b>Failed updates (admin):</b> when a run fails or the app gets slow.</li>" : ""}</ul><p>Turn alerts on or off in Settings. Taking a break stops the pick alerts. Injury news on your bets and the weekly review always come through, and so do results unless you turn them off. Past alerts are under the bell.</p>`)}
     ${howMore("What counts as Good value", `<p>Your bookie pays at least 3% more than fair. We also need a price from Pinnacle or Betfair, updated in the last 2 hours. When we have both, they have to be within 2 points of each other.</p><p>Anything short of that gets no stake. "Lowest to accept" on the card is the price to hold out for.</p>`)}
     ${howMore("Your loss limit", `<p>The limit counts from your best point this month, so it protects winnings too. Once you drop that far, suggestions stop until the 1st.</p><p>Open bets count as if they could all lose. If they'd use up the limit, Today shows no stakes until some settle. You can change the limit in My account.</p>`)}
     ${howMore("Fun bets", `<p>These are entertainment. They usually lose a little on average, and they aren't Good value picks.</p><ul><li><b>Over/under:</b> one basketball total a day, $2 at most.</li><li><b>Fun picks:</b> near-fair bets, $3 or less each.</li><li><b>Power Ball:</b> a daily multi, usually 5 or 6 legs, that wins about 1 time in 25. The card shows the real chance.</li><li><b>Multis:</b> each leg adds more of the bookie's margin. Singles are the better bet.</li></ul>`)}
