@@ -204,7 +204,7 @@ if ("serviceWorker" in navigator) {
 }
 // An installed iPhone app is resumed, not reopened, so it can sit on old code for days. Compare this code's version
 // with the one on the site when he pulls to refresh or comes back to the app, and reload when they differ.
-const APP_V = "edge-v143";   // same as CACHE in sw.js: change both (the smoke test checks)
+const APP_V = "edge-v144";   // same as CACHE in sw.js: change both (the smoke test checks)
 const sheetOpen = () => $("#sheetbg").style.display === "flex";
 // Never reload over an open sheet: he may be halfway through logging a bet.
 function reloadApp() { if (sheetOpen()) setTimeout(reloadApp, 1000); else location.reload(); }
@@ -251,6 +251,28 @@ const sameGame = (a, b) => a.event_id && b.event_id ? a.event_id === b.event_id 
 function clashOf(r) {
   const a = r && clashSide(r); if (!a) return null;
   return ((full && full.openLegs) || []).find(l => { const b = !l.void_reason && sameGame(l, r) && clashSide(l); return b && b[0] === a[0] && b[1] !== a[1]; }) || null;
+}
+// Two open legs that can't both win. Lines matter: Knicks +8 and Spurs to win can both come in, so can Over 210 and Under 220.
+function cantBothWin(a, b) {
+  const x = clashSide(a), y = clashSide(b); if (!x || !y || a.void_reason || b.void_reason || !sameGame(a, b) || x[0] !== y[0] || x[1] === y[1]) return false;
+  if (x[0] === "team") return Number(a.line || 0) + Number(b.line || 0) <= 0;
+  const [over, under] = x[1] === "over" ? [a, b] : [b, a]; return Number(over.line) >= Number(under.line);
+}
+// The best the open bets can do: { back } = cash paid out, { win } = that less the cash staked, { split } = some can't win together,
+// so only the better-paying side counts, { dead } = bets with a leg that has already lost: they pay nothing.
+// A bonus bet stakes no cash and pays its winnings only. A void leg's price comes off a multi.
+function bestCase(bets) {
+  const legs = {}; ((full && full.openLegs) || []).forEach(l => (legs[l.bet_id] = legs[l.bet_id] || []).push(l));
+  const st = {}; bets.forEach(b => { st[b.bet_id] = (legs[b.bet_id] || []).map(legState); });
+  const isDead = b => st[b.bet_id].some(x => x.st === "lost"), alive = bets.filter(b => !isDead(b));
+  const price = b => (legs[b.bet_id] || []).reduce((p, l, i) => st[b.bet_id][i].st === "void" && l.price > 1 ? Math.max(1, p / Number(l.price)) : p, Number(b.price));
+  const pays = b => Number(b.stake) * (price(b) - (data.bonusOf && data.bonusOf[b.bet_id] ? 1 : 0));
+  const against = (a, b) => (legs[a.bet_id] || []).some(x => (legs[b.bet_id] || []).some(y => cantBothWin(x, y)));
+  const hit = alive.filter(b => alive.some(c => c !== b && against(b, c))), free = alive.filter(b => !hit.includes(b));
+  const best = xs => { if (!xs.length) return 0; const [b, ...rest] = xs, ok = rest.filter(c => !against(b, c));
+    const take = pays(b) + best(ok); return ok.length === rest.length ? take : Math.max(take, best(rest)); };
+  const back = free.reduce((t, b) => t + pays(b), 0) + best(hit);
+  return { back, win: back - bets.reduce((t, b) => t + cashStake(b), 0), split: hit.length > 0, dead: bets.length - alive.length };
 }
 const clashBet = l => { const b = ((full && full.open) || []).find(x => x.bet_id === l.bet_id), n = ((full && full.openLegs) || []).filter(x => x.bet_id === l.bet_id).length;
   return `${l.selection}${lineTxt(l)}${b && b.bet_type === "powerball" ? " in your Power Ball" : n > 1 ? ` in your ${n}-leg multi` : ""}${b ? ` (${money(b.stake)})` : ""}`; };
@@ -631,6 +653,7 @@ function header() {
   const monthPl = data.results.filter(r => new Date(r.settled_at).toLocaleDateString("en-AU", { timeZone: TZ, month: "numeric", year: "numeric" }) === m)
     .reduce((s, r) => s + Number(r.profit || 0), 0);
   const openStake = data.open.reduce((s, b) => s + cashStake(b), 0);
+  const top = data.open.length ? bestCase(data.open) : null;
   // Profit over the last 30 days, one point per settled bet, for the trend line.
   const since = Date.now() - 30 * 864e5; let run = 0;
   const trend = [0, ...[...full.results].filter(r => new Date(r.settled_at) >= since).sort((a, b) => a.settled_at.localeCompare(b.settled_at)).map(r => (run += Number(r.profit || 0)))];
@@ -644,8 +667,9 @@ function header() {
   const compact = tab === "today";   // Today opens with the answer, so the balance is one line and there's no sport filter
   return `<header class="top" id="top"><div class="brand"><h1>${LOGO(26)}<span>Sports Edge</span></h1><div style="display:flex;gap:12px;align-items:center"><a href="#" id="about" style="color:var(--lean);font-size:13px">How it works</a><button id="bell" class="gear bell" aria-label="Alerts"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>${newAlerts() ? `<i>${newAlerts()}</i>` : ""}</button><button id="settings" class="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div></div>
     ${compact ? moneyLine(bal, monthPl) : `<div class="hero"><div><div class="k">${data.accts.length > 1 ? "Total balance" : "Balance"}</div><div class="big" data-count="${bal ?? ""}">${money(bal)}</div></div>${sparkline(trend)}</div>
-    <div class="chips"><span class="chip">This month${sport !== "all" ? " · " + esc(sport) : ""} <b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></span><span class="chip">In play${sport !== "all" ? " · " + esc(sport) : ""} <b>${money(openStake)}</b></span>${(full.bonusHeld || []).length ? `<span class="chip">Bonus <b style="color:var(--lean)">${money(full.bonusHeld.reduce((x, c) => x + Number(c.amount), 0))}</b></span>` : ""}
-      <span class="chip">${data.run ? "Prices " + esc(when(data.run.ran_at)) : "No engine run yet"}</span></div>`}${bar}</header>
+    <div class="chips"><span class="chip">This month${sport !== "all" ? " · " + esc(sport) : ""} <b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></span><span class="chip">In play${sport !== "all" ? " · " + esc(sport) : ""} <b>${money(openStake)}</b></span>${top ? `<span class="chip" id="couldwin">Could win <b class="${top.win >= 0 ? "won" : "lost"}">${top.win > 0 ? "+" : ""}${money(top.win)}</b></span><span class="chip" id="totalback">Total back <b>${money(top.back)}</b></span>` : ""}${(full.bonusHeld || []).length ? `<span class="chip">Bonus <b style="color:var(--lean)">${money(full.bonusHeld.reduce((x, c) => x + Number(c.amount), 0))}</b></span>` : ""}
+      <span class="chip">${data.run ? "Prices " + esc(when(data.run.ran_at)) : "No engine run yet"}</span></div>
+    ${top ? `<div class="sub" id="bestcase" style="font-size:12px;color:var(--muted);margin-top:6px">${top.dead === data.open.length ? "None of your open bets can win now." : (top.split ? "Best case. Some of your bets can't win together, so only the better-paying side is counted." : data.open.length - top.dead > 1 ? `Best case, if ${top.dead ? "the other" : "all"} ${data.open.length - top.dead} open bets win.` : top.dead ? "If the other open bet wins." : "If your open bet wins.") + (top.dead ? ` ${top.dead} ${top.dead > 1 ? "bets have" : "bet has"} already lost a leg, so ${top.dead > 1 ? "they pay" : "it pays"} nothing.` : "")}</div>` : ""}`}${bar}</header>
   ${tab === "account" || compact ? "" : `<div class="sports">`}${tab === "account" || compact ? "" : [["all", "All"], ...sportList().map(x => [x, x === "Mixed" ? "Mixed multis" : x])].map(([v, t]) => `<button data-sport="${esc(v)}" class="${v === sport ? "on" : ""}">${v === "all" ? SI.all : (ICON[v] || SI.all)}${esc(t)}</button>`).join("") + "</div>"}`;
 }
 
@@ -2863,6 +2887,7 @@ function aboutSheet() {
     ${howMore("When alerts are sent", `<p>Alerts go out at the end of a check, so they can come a while after the news or the final score.</p><ul><li><b>Good value bet:</b> after the check that finds it, once per pick.</li><li><b>Nothing worth betting:</b> after the 10 AM check, if there's no Good value.</li><li><b>Power Ball:</b> after the 6 AM check.</li><li><b>Over/under of the day:</b> once a day at most, in the last 4 hours before a basketball game.</li><li><b>Check your bet:</b> when there's injury news on an NBA bet you have running.</li><li><b>Bet settled:</b> after the next results check. Late-night results come after 5:40 AM.</li><li><b>Your week in review:</b> Mondays after the 10 AM check.</li>${isAdmin ? "<li><b>Failed updates (admin):</b> when a run fails or the app gets slow.</li>" : ""}</ul><p>Turn alerts on or off in Settings. Taking a break stops the pick alerts. Injury news on your bets and the weekly review always come through, and so do results unless you turn them off. Past alerts are under the bell.</p>`)}
     ${howMore("What counts as Good value", `<p>Your bookie pays at least 3% more than fair. We also need a price from Pinnacle or Betfair, updated in the last 2 hours. When we have both, they have to be within 2 points of each other.</p><p>Anything short of that gets no stake. "Lowest to accept" on the card is the price to hold out for.</p>`)}
     ${howMore("Picks against your open bets", `<p>Prices move, so the other side of a bet you already have can become a pick. The other side means the other team in the same game, or over against under on the same total or player.</p><ul><li><b>Fun bets, suggested multis, bonus bet ideas and the challenge</b> skip it, even when your bet is one leg of a multi.</li><li><b>Good value</b> still shows it, because the price is good, with a note naming your open bet. The alert says so too.</li><li><b>When you log a bet</b> against an open one, you get a warning. You can still save it.</li></ul>`)}
+    ${howMore("In play, could win and total back", `<p>These are at the top of My bets, Results and My account, and cover your open bets.</p><ul><li><b>In play:</b> the cash you've staked. Bonus bets aren't your cash, so they don't count.</li><li><b>Could win:</b> your profit in the best case.</li><li><b>Total back:</b> what the bookies would pay you in the best case, stakes included.</li></ul><p>When two bets can't win together, like both teams in one game, only the better-paying side counts. A multi that has already lost a leg counts as paying nothing. It's the best case, so it's not what to expect: the more bets and multis you have open, the less likely they all win.</p>`)}
     ${howMore("Your loss limit", `<p>The limit counts from your best point this month, so it protects winnings too. Once you drop that far, suggestions stop until the 1st.</p><p>Open bets count as if they could all lose. If they'd use up the limit, Today shows no stakes until some settle. You can change the limit in My account.</p>`)}
     ${howMore("Fun bets", `<p>These are entertainment. They usually lose a little on average, and they aren't Good value picks.</p><ul><li><b>Over/under:</b> one basketball total a day, $2 at most.</li><li><b>Fun picks:</b> near-fair bets, $3 or less each.</li><li><b>Power Ball:</b> a daily multi, usually 5 or 6 legs, that wins about 1 time in 25. The card shows the real chance.</li><li><b>Multis:</b> each leg adds more of the bookie's margin. Singles are the better bet.</li></ul>`)}
     ${howMore("Our own models and the learning system", `<p>We run our own models for NBA player points, NBL and EPL. They don't set the fair price or your stake. We record what they say and compare it with the results.</p><p>The learning system checks the results every morning. For now it can only tune the team ratings inside our NBL and EPL models, and only after a change has clearly worked on new games. It doesn't change fair prices or stakes.</p>`)}
