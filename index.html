@@ -270,9 +270,6 @@
   .alrow.live { cursor: pointer; }
   .alrow .algo { color: var(--lean); font-size: 13px; white-space: nowrap; }
   .alrow.alfocus { background: rgba(96,165,250,.10); border-radius: 10px; box-shadow: inset 3px 0 0 var(--lean); padding-left: 8px; }
-  .mission { margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--good); border-radius: 12px; background: rgba(52,211,153,.06); line-height: 1.55; }
-  .mission p { margin: 6px 0 0; color: var(--text); font-size: 14px; }
-  .mission p + p { color: var(--muted); }
   .pcfoot .age { font-size: 12px; color: var(--muted); margin-left: auto; margin-right: 12px; }
   details.funsec { margin-top: 22px; } details.funsec > summary { list-style: none; display: flex; align-items: baseline; gap: 10px; padding: 0; }
   details.funsec > summary::-webkit-details-marker { display: none; } details.funsec > summary h2 { margin: 0 0 8px; }
@@ -314,6 +311,33 @@
   details.funsec > summary { border-top:1px solid var(--line); padding:12px 2px; }
   .rowl { display:flex; width:100%; justify-content:space-between; align-items:center; background:transparent; color:var(--text); border-radius:0; border-top:1px solid var(--line); padding:12px 2px; }
   .rowl i { font-style:normal; font-size:20px; color:var(--muted); padding-right:12px; }
+  /* How it works: a sample pick to play with */
+  .howp { margin: 6px 0 10px; font-size: 15px; line-height: 1.5; color: var(--muted); }
+  .howopts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; } .howopts button { min-height: 44px; color: var(--muted); }
+  .howopts [aria-pressed=true] { background: rgba(255,255,255,.1); border-color: var(--muted); color: var(--text); }
+  #howcard, .howluck { background: #0f1828; animation: none; }
+  #howcard .grid3 button { background: #0b1220; border: 1px solid transparent; text-align: left; color: var(--text); padding: 8px 10px; min-width: 0; }
+  #howcard .grid3 button span { display: block; font-weight: 500; }
+  #howcard .grid3 { align-items: stretch; } #howcard .grid3 button { display: flex; flex-direction: column; justify-content: space-between; } #howcard .grid3 b { font-size: clamp(18px, 5.6vw, 22px); }
+  #howcard [data-tip][aria-pressed=true] { border-color: var(--lean); }
+  #howcard .grid3 button span, .howwin { text-decoration: underline dotted; text-underline-offset: 3px; }
+  .howwin { background: transparent; border: 1px solid transparent; color: var(--text); font-weight: 500; font-size: 14px; padding: 12px 8px; margin: 4px 0 0 -8px; }
+  .howtip { font-size: 13.5px; line-height: 1.45; color: var(--muted); margin-bottom: 8px; } .howtip b { color: var(--text); }
+  .howr { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 44px; margin: 0; padding: 0; border: 0; background: transparent; touch-action: pan-y; }
+  .howr::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--line); }
+  .howr::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -11px; border-radius: 50%; background: var(--text); box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+  .howr::-moz-range-track { height: 6px; border-radius: 3px; background: var(--line); }
+  .howr::-moz-range-thumb { width: 28px; height: 28px; border: 0; border-radius: 50%; background: var(--text); }
+  .howz { display: flex; gap: 2px; height: 5px; margin: 0 14px; } .howz i { border-radius: 2px; background: var(--bad); } .howz i:nth-child(2) { background: var(--muted); }
+  .howz i:nth-child(3) { background: var(--good); } .howz i:nth-child(4) { background: var(--gold); }
+  .howzl { position: relative; height: 20px; margin: 4px 14px 0; font-size: 12px; color: var(--muted); } .howzl span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  #howcard .verdict { min-height: 78px; }
+  .howdots { display: grid; grid-template-columns: repeat(20, 1fr); gap: 4px; } .howdots i { aspect-ratio: 1; border-radius: 50%; background: var(--line); }
+  .howdots i.w { background: var(--good); animation: fadeUp .25s ease both; } .howdots i.l { background: transparent; border: 1.5px solid var(--bad); animation: fadeUp .25s ease both; }
+  #hres { margin-top: 10px; font-size: 15px; min-height: 21px; }
+  .howodds { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; } .howodds span { display: block; font-size: 12px; color: var(--muted); } .howodds b { font-size: 15px; }
+  .howd { border-top: 1px solid var(--line); } .howd > summary { color: var(--text); padding: 13px 0; font-size: 15px; }
+  .howd .muted { line-height: 1.55; padding-bottom: 8px; } .howd p { margin: 0 0 10px; } .howd ul { margin: 0 0 10px; padding-left: 20px; }
 </style>
 </head>
 <body>

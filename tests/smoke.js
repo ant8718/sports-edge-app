@@ -74,9 +74,20 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       await p2.goto('http://app.test/'); await p2.waitForTimeout(1500);
       if (await p2.locator('nav >> text=Admin').isVisible()) fail(`${name} non-owner: Admin tab shown`);
       await p2.click('#about'); await p2.waitForTimeout(300);
-      { const ab = (await p2.locator('#sheet').innerText()).toLowerCase();
-        for (const w of ['what sports edge is for', 'most days the right call is no bet', 'the learning system']) if (!ab.includes(w)) fail(`${name} about: "${w}" missing`);
-        await p2.locator('#sheet').screenshot({ path: path.join(out, `${name}_About.png`) }); }
+      // How it works: the sample pick follows the engine's rules as the price and the situation change.
+      { const T = s => p2.locator(s).innerText(), about = async (what, sel, want) => { const t = await T(sel); if (!t.includes(want)) fail(`${name} about, ${what}: "${want}" not in "${t}"`); };
+        const price = async c => p2.locator('#hr').evaluate((e, v) => { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }, c);
+        await about('opens on a losing price', '#hv', 'Below fair');
+        for (const [c, want] of [[200, 'About fair'], [205, 'About fair'], [206, 'BET'], [250, 'BET'], [251, 'Too good to be true'], [199, 'NO BET']]) { await price(c); await about(c / 100, '#hv', want); }
+        await price(220); await about('stake at 2.20', '#hbet', '$1.04'); await about('lowest to accept', '#hlow', '2.06');
+        await about('behind after 100', '#hb1', 'About 18 in 100');
+        for (const [k, want] of [['old', "DON'T BET YET"], ['news', 'CHECK FIRST'], ['limit', 'NO STAKE'], ['fresh', 'BET']]) { await p2.click(`[data-cond=${k}]`); await about(k, '#hv', want); }
+        await p2.click('[data-tip=low]'); await about('tap a number', '#htip', 'fair price plus 3%');
+        await p2.click('#hrun'); await about('100 bets', '#hres', 'Won ');
+        await p2.waitForTimeout(1200); await p2.locator('#sheet').screenshot({ path: path.join(out, `${name}_About.png`) });
+        await p2.click('[data-ex=fav]'); await about('favourite', '#hv', 'It wins about 80 in 100');
+        const det = (await p2.locator('#sheet').textContent()).toLowerCase();
+        for (const w of ['the learning system', 'your loss limit', 'is it working yet?']) if (!det.includes(w)) fail(`${name} about: "${w}" missing`); }
       if ((await p2.locator('#sheet').innerText()).toLowerCase().includes('track record')) fail(`${name} non-owner: track record link shown`);
       await p2.goto('http://app.test/record.html'); await p2.waitForTimeout(1200);
       const rp = (await p2.locator('body').innerText()).toLowerCase();

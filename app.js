@@ -199,7 +199,7 @@ if ("serviceWorker" in navigator) {
 }
 // An installed iPhone app is resumed, not reopened, so it can sit on old code for days. Compare this code's version
 // with the one on the site when he pulls to refresh or comes back to the app, and reload when they differ.
-const APP_V = "edge-v137";   // same as CACHE in sw.js: change both (the smoke test checks)
+const APP_V = "edge-v138";   // same as CACHE in sw.js: change both (the smoke test checks)
 const sheetOpen = () => $("#sheetbg").style.display === "flex";
 // Never reload over an open sheet: he may be halfway through logging a bet.
 function reloadApp() { if (sheetOpen()) setTimeout(reloadApp, 1000); else location.reload(); }
@@ -2711,34 +2711,104 @@ function introSheet(i) {
   const sk = $("#iskip"); if (sk) sk.onclick = done;
 }
 
+// ---------- How it works ----------
+// A sample pick to play with. The rules copy the engine's: Good value from 3% above fair (GOOD_VALUE_MIN_EV), over 25% above
+// fair is treated as a wrong price (SUSPECT_EV), quarter Kelly scaled by the stake setting. Change both together.
+const HOW_EX = { even: { p: .5, start: 190 }, fav: { p: .8, start: 120 } };
+// Chance of being behind after n $1 bets at this price (exact binomial, summed in logs).
+function behindChance(p, price, n) {
+  let lg = n * Math.log(1 - p), t = 0;
+  for (let w = 0; w <= n; w++) { if (w * price < n - 1e-9) t += Math.exp(lg); lg += Math.log((n - w) / (w + 1)) + Math.log(p / (1 - p)); }
+  return Math.min(1, t);
+}
+const inHundred = x => { const v = Math.round(x * 100); return v < 1 ? "Fewer than 1 in 100" : v > 99 ? "More than 99 in 100" : `About ${v} in 100`; };
+function howCall(p, price, cond) {
+  const ev = p * price - 1 + 1e-9, per = Math.max(1, Math.round(Math.abs(ev) * 100)), wins = Math.round(p * 100);
+  const [mult, cap] = STYLES[P.stake_style] || STYLES.standard;
+  const stake = Math.max(MIN_STAKE, 100 * Math.min(cap, Math.min(.2, ev / (price - 1) * .25) * mult));
+  if (ev < -.004) return { c: "no", h: "NO BET", t: `Below fair. It wins about ${wins} in 100, but the price doesn't pay enough for that. Over many bets it loses about ${per}c per $1. Today leaves it out.` };
+  if (ev < .03) return { c: "", h: "NO BET", t: "About fair, so roughly break-even over time. The gap is too small to trust. Today leaves it out." };
+  if (ev > .25) return { c: "", h: "NO BET", t: "Too good to be true. A gap this big nearly always means one of the prices is wrong. Today leaves it out." };
+  if (cond === "old") return { c: "", h: "DON'T BET YET", t: "It was good value, but the price is over 2 hours old. Wait for the next price check." };
+  if (cond === "news") return { c: "no", h: "CHECK FIRST", t: "There's player news since we set the price. Read it and check the price again before you do anything." };
+  if (cond === "limit") return { c: "", h: "NO STAKE", t: "Good value, but your loss limit has no room. Open bets count as if they could all lose. Today shows it to look at only." };
+  return { c: "bet", h: "BET", stake, t: `It pays ${per}% more than fair. If our ${wins} in 100 is right, that's worth about ${per}c per $1 over many bets. This one can still lose.` };
+}
+const HOW_TIPS = () => { const s = P.stake_style in STYLES ? P.stake_style : "standard"; return {
+  bet: `<b>Bet</b> is how much to put on. A bigger edge means a bigger stake. This example uses a $100 balance and your ${s[0].toUpperCase() + s.slice(1)} setting, which never goes over ${STYLES[s][1] * 100}% of your balance on one bet.`,
+  price: "<b>The price</b> is the best one we found across your bookies at the last check. Prices move, so look at the bookie before you bet.",
+  low: "<b>Lowest to accept</b> is the fair price plus 3%. If the bookie shows less than this now, skip the bet.",
+  win: "<b>Wins about</b> is the real chance, worked out from sharp bookmakers' prices with their margin removed. It's an estimate, and it says nothing about whether the price is worth taking." }; };
+const howMore = (t, body) => `<details class="howd"><summary>${t}</summary><div class="muted">${body}</div></details>`;
+
 function aboutSheet() {
-  openSheet(`<div class="sel">How Sports Edge works</div>
-    <div class="mission"><b>What Sports Edge is for</b>
-    <p>Sports Edge finds bets where the bookmaker's price pays more than the real chance is worth. It compares your bookies with the sharpest prices in the market and with our own models. It tells you when to bet, how much, and when to skip. It tracks every pick, win or lose, and a learning system checks the results every day so the app keeps getting sharper.</p>
-    <p>Most days the right call is no bet. Bet only what you can afford to lose.</p></div>
-    <div class="muted" style="line-height:1.55;margin-top:8px">
-    <p><b>The goal:</b> grow your balance slowly by only betting when your bookie pays more than a bet is really worth.</p>
-    <p><b>Fair price:</b> several times a day the engine compares your bookies' prices with sharp bookmakers like Pinnacle and Betfair, removes their margin, and works out each bet's real chance of winning.</p>
-    <p><b>Good Value:</b> your bookie pays at least 3% more than fair, and the sharp bookmakers agree on the fair price. These are the only bets with a suggested stake, sized to your balance and capped so one loss never hurts much.</p>
-    <p><b>What each card tells you to do:</b></p>
-    <ul style="margin:0 0 12px;padding-left:20px">
-      <li><b class="won">BET</b>: a Good value pick. Bet the stake shown at that bookie, as long as the price is still at or above "Lowest to accept". The price pays more than the real chance is worth, so it makes money over many bets, even though any single bet can lose.</li>
-      <li><b>DON'T BET YET</b>: it was good value, but the price is over 2 hours old. Wait for the next price check.</li>
-      <li><b>NO BET</b>: a close call (about fair, break-even over time) or our own model's view, which isn't proven yet. Fine to read, not worth money.</li>
-      <li><b class="lost">DON'T BET</b>: below fair. The bookie has the edge, so it loses slowly over time, however likely it looks to win.</li>
-      <li><b>CHECK FIRST</b>: there's player news since we priced it, or the bookie price and our fair price are too far apart.</li></ul>
-    <p><b>Likely to win isn't the same as a good bet.</b> "Wins about 55 in 100" is the chance. Whether it's worth betting depends on the price: it has to pay more than that chance is worth.</p>
-    <p><b>Our analysis:</b> what our own models think, shown to the admin under Our research. Once a model is proven, its picks show on Today as Good value. Shown so you can follow them, with no stake until a model beats the market over 50+ results.</p>
-    <p><b>The learning system:</b> every morning, after the night's games are settled, it checks how our win chances compared with what actually happened, for each market and each of our models. It tests any adjustment on recent results it didn't learn from. A change only counts as proven when it clearly beats leaving things as they are, and it moves in small steps. Until then, it watches and doesn't touch your prices.</p>
-    <p><b>Over/under:</b> one basketball total a day, $2 at most, just for fun. It loses a little on average.</p>
-    <p><b>Power Ball:</b> one fun 5 to 6 leg multi a day for a small stake. It loses on average and wins about 1 in 25.</p>
-    <p><b>Player points:</b> an NBA model built from minutes played and scoring rates, checked at 10 AM after the injury news.</p>
-    <p><b>Scoreboard:</b> every pick is settled, bet or not, so you can see whether the model actually beats the bookies over time.</p>
-    <p><b>Your limits:</b> the monthly loss limit stops suggestions once it's reached. Quiet days with no bet are normal. That's the system working.</p>
-    <p>${HELP}</p></div>
+  let ex = "even", cents = HOW_EX.even.start, cond = "fresh", tip = "";
+  const opt = (g, v, t) => `<button type="button" class="ghost small" data-${g}="${v}">${t}</button>`;
+  openSheet(`<div class="sel" style="font-size:20px">How Sports Edge works</div>
+    <p class="howp">It looks for bookie prices that pay more than the real chance is worth. Some days there are none, and then the right call is no bet.</p>
+    <div class="sh">1. Find the price worth betting</div>
+    <p class="howp">Drag the bookie's price until this turns into a bet.</p>
+    <div class="howopts" role="group" aria-label="Example game">${opt("ex", "even", "Even game")}${opt("ex", "fav", "Strong favourite")}</div>
+    <div class="card" id="howcard"><div class="row"><div class="sel">Home team to win</div><span class="tag WATCH">EXAMPLE</span></div>
+      <div class="grid3"><button type="button" data-tip="bet"><span>Bet</span><b id="hbet"></b></button><button type="button" data-tip="price"><span>Bookie pays</span><b id="hprice"></b></button><button type="button" data-tip="low"><span>Lowest to accept</span><b id="hlow"></b></button></div>
+      <button type="button" class="howwin" data-tip="win" id="hwin"></button>
+      <div class="howtip" id="htip" aria-live="polite"></div>
+      <input type="range" id="hr" class="howr" step="1" aria-label="Bookie price">
+      <div class="howz" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div class="howzl" aria-hidden="true"><span id="hfair"></span></div>
+      <div class="verdict" id="hv" aria-live="polite"></div></div>
+    <p class="howp">Now change what's going on:</p>
+    <div class="howopts" role="group" aria-label="Situation">${opt("cond", "fresh", "Fresh price")}${opt("cond", "old", "Price 3 h old")}${opt("cond", "news", "Player news")}${opt("cond", "limit", "Loss limit used up")}</div>
+    <div class="sh">2. See what luck does</div>
+    <p class="howp">Make the bet above 100 times, $1 each time.</p>
+    <div class="card howluck"><div class="howdots" id="hdots" aria-hidden="true"></div><div id="hres" aria-live="polite"></div>
+      <button type="button" class="ghost" style="width:100%;margin-top:10px" id="hrun">Make this bet 100 times</button>
+      <div class="howodds"><div><span>People behind after 100 bets</span><b id="hb1"></b></div><div><span>People behind after 1,000 bets</span><b id="hb2"></b></div></div>
+      <div class="game" style="margin-top:8px">This assumes our win chance is right. We're still testing that, so keep stakes small.</div></div>
+    <div class="sh">The details</div>
+    ${howMore("Where the fair price comes from", `<p>We take the prices from Pinnacle and Betfair, the sharpest markets, and remove their margin. What's left is the real chance and the fair price. Player points use other bookmakers too, with Pinnacle counting most.</p><p>The main check runs about 6 AM Sydney time. Each sport is usually checked again in the last few hours before its first game. Our monthly odds allowance is limited, so some checks get skipped.</p>`)}
+    ${howMore("What counts as Good value", `<p>Your bookie pays at least 3% more than fair. We also need a Pinnacle price, a sharp price updated in the last 2 hours, and Pinnacle and Betfair within 2 points of each other when we have both.</p><p>Anything short of that gets no stake. "Lowest to accept" on the card is the price to hold out for.</p>`)}
+    ${howMore("Your loss limit", `<p>The limit counts from your best point this month, so it protects winnings too. Once you drop that far, suggestions stop until the 1st.</p><p>Open bets count as if they could all lose. If they'd use up the limit, Today shows no stakes until some settle. You can change the limit in My account.</p>`)}
+    ${howMore("Fun bets", `<p>These are entertainment. They usually lose a little on average, and they aren't Good value picks.</p><ul><li><b>Over/under:</b> one basketball total a day, $2 at most.</li><li><b>Fun picks:</b> near-fair bets, $3 or less each.</li><li><b>Power Ball:</b> a daily multi, usually 5 or 6 legs, that wins about 1 time in 25. The card shows the real chance.</li><li><b>Multis:</b> each leg adds more of the bookie's margin. Singles are the better bet.</li></ul>`)}
+    ${howMore("Our own models and the learning system", `<p>We run our own models for NBA player points, NBL and EPL. They don't set the fair price or your stake. We record what they say and compare it with the results.</p><p>The learning system checks the results every morning. For now it can only tune the team ratings inside our NBL and EPL models, and only after a change has clearly worked on new games. It doesn't change fair prices or stakes.</p>`)}
+    ${howMore("Is it working yet?", `<p>Not proven. A small edge takes hundreds of bets to show up. Every pick gets settled, whether you bet it or not, and we compare our prices with the sharp price just before the game.</p><p>If recent picks stop beating that price, Today warns you. Your own bets are in Results.</p>`)}
+    <p class="howp" style="margin-top:16px">${HELP}</p>
     <button class="ghost" style="width:100%;margin-top:8px" id="abintro">Show the 3-step intro</button>
     ${isAdmin ? `<a class="ghost" style="display:block;text-align:center;width:100%;margin-top:8px;padding:12px;border-radius:12px;text-decoration:none" href="record.html" target="_blank">Track record (admin) ›</a>` : ""}
     <button class="ghost" style="width:100%;margin-top:8px" id="abno">Close</button>`);
+  const sh = $("#sheet"), all = s => sh.querySelectorAll(s), r = $("#hr");
+  const clearRun = () => { $("#hdots").innerHTML = "<i></i>".repeat(100); $("#hres").textContent = ""; };
+  const draw = () => {
+    const { p } = HOW_EX[ex], price = cents / 100, fair = 1 / p, v = howCall(p, price, cond), lo = Number(r.min), hi = Number(r.max);
+    $("#hbet").textContent = v.stake ? money(v.stake) : "-"; $("#hprice").textContent = odds(price); $("#hlow").textContent = odds(1.03 * fair);
+    $("#hwin").textContent = `Wins about ${Math.round(p * 100)} in 100`;
+    $("#hv").className = "verdict " + v.c; $("#hv").innerHTML = `<b>${v.h}</b> · ${v.t}`;
+    $("#howcard").classList.toggle("hot", v.c === "bet");
+    r.value = cents; r.setAttribute("aria-valuetext", `${odds(price)}, ${v.h}`);
+    // Colour strip under the slider: below fair, close to fair, good value, too good to be true. Inset by half the thumb so it lines up.
+    const at = c => Math.max(0, Math.min(100, (c - lo) / (hi - lo) * 100)), f = at(100 * fair), g = at(103 * fair), w = at(125 * fair);
+    all(".howz i").forEach((e, i) => { e.style.width = [f, g - f, w - g, 100 - w][i] + "%"; });
+    $("#hfair").textContent = `Fair ${odds(fair)}`; $("#hfair").style.left = f + "%";
+    $("#htip").innerHTML = tip ? HOW_TIPS()[tip] : "Tap any number to see what it means.";
+    all("[data-tip]").forEach(b => b.setAttribute("aria-pressed", b.dataset.tip === tip));
+    all("[data-ex]").forEach(b => b.setAttribute("aria-pressed", b.dataset.ex === ex));
+    all("[data-cond]").forEach(b => b.setAttribute("aria-pressed", b.dataset.cond === cond));
+    $("#hb1").textContent = inHundred(behindChance(p, price, 100)); $("#hb2").textContent = inHundred(behindChance(p, price, 1000));
+  };
+  const setEx = k => { ex = k; cents = HOW_EX[k].start; const fair = 100 / HOW_EX[k].p; r.min = Math.round(fair * .9); r.max = Math.round(fair * 1.3); };
+  r.oninput = () => { cents = Number(r.value); clearRun(); draw(); };
+  all("[data-tip]").forEach(b => b.onclick = () => { tip = tip === b.dataset.tip ? "" : b.dataset.tip; draw(); });
+  all("[data-ex]").forEach(b => b.onclick = () => { setEx(b.dataset.ex); cond = "fresh"; clearRun(); draw(); });
+  // These only matter on a good value price, so move the example there first.
+  all("[data-cond]").forEach(b => b.onclick = () => { cond = b.dataset.cond; const { p } = HOW_EX[ex], ev = p * cents / 100 - 1 + 1e-9;
+    if (cond !== "fresh" && (ev < .03 || ev > .25)) { cents = Math.round(106 / p); clearRun(); } draw(); });
+  $("#hrun").onclick = () => {
+    const { p } = HOW_EX[ex], price = cents / 100, res = Array.from({ length: 100 }, () => Math.random() < p), won = res.filter(Boolean).length, pl = won * price - 100;
+    $("#hdots").innerHTML = res.map((w, i) => `<i class="${w ? "w" : "l"}" style="animation-delay:${i * 8}ms"></i>`).join("");
+    $("#hres").innerHTML = `Won ${won}, lost ${100 - won}. You'd be <b class="${pl >= 0 ? "won" : "lost"}">${Math.abs(pl) < .005 ? "even" : `${pl > 0 ? "up" : "down"} ${money(Math.abs(pl))}`}</b>.`;
+    $("#hrun").textContent = "Try another 100";
+  };
+  setEx("even"); clearRun(); draw();
   $("#abno").onclick = closeSheet;
   $("#abintro").onclick = () => introSheet(0);
 }
