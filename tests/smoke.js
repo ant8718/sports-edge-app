@@ -13,7 +13,7 @@ const espnSum = {boxscore:{players:[{statistics:[{keys:["minutes","points","rebo
 const types = { '.js':'application/javascript', '.html':'text/html', '.png':'image/png', '.webmanifest':'application/manifest+json' };
 // What each tab must show with the fake data
 const expect = {
-  Today: ['$5 to $1,000 challenge', 'Attempt 2', 'Step 2: turn $10.25 into $20.00', '2 past attempts', 'Value bets only', 'Sydney Kings', '2 bets worth placing now', '1 more is waiting for a fresh price', 'price check', 'Lowest to accept', "DON'T BET YET", 'that price is 3 h old', 'Just for fun', 'Under 229.5 points', '$2.00 at most', 'Multis and other fun bets', '2 bets running', 'Limit left', 'Over/under multi: 2 legs', 'FUN', 'Power Ball', 'Best uses for your bonus bets', 'PointsBet: 1 bonus bet, $25.00', 'Expires in 7 days'],
+  Today: ['$5 to $1,000 challenge', 'Attempt 2', 'Step 2: turn $10.25 into $20.00', '2 past attempts', 'Value bets only', 'Sydney Kings', '2 bets worth placing now', '1 more is waiting for a fresh price', 'price check', 'Lowest to accept', "DON'T BET YET", 'that price is 3 h old', 'Just for fun', 'Under 229.5 points', '$2.00 at most', 'Multis and other fun bets', '2 bets running', 'Over/under multi: 2 legs', 'FUN', 'Power Ball', 'Best uses for your bonus bets', '1 bonus bet, $25.00', 'Expires in 7 days'],
   'My bets': ['Game postponed · leg void', 'Melbourne United', '8 pts, 15 min, 3 reb, 2 ast (line 6.5)', 'Settled bets are in Results'],
   Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%', 'Settled', 'Week', 'Amend'],
   'My account': ['Open ↗', 'Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],
@@ -100,12 +100,17 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       await p.evaluate(() => document.querySelectorAll('details.setg').forEach(d => d.open = true)); await p.waitForTimeout(200);
       const yt = await p.locator('main').innerText();
       if (!yt.includes('BY BET TYPE') && !yt.includes('By bet type')) fail(`${name} results: no bet type split`);
+      if (await p.locator('#weekly').count()) fail(`${name} results: weekly summary shown outside the Week tab`);
+      await p.click('[data-period="today"]'); await p.waitForTimeout(200);
+      if (!/your bets: today/i.test(await p.locator('main').innerText())) fail(`${name} results: no Today period`);
+      await p.click('[data-period="week"]'); await p.waitForTimeout(200);
       if (!(await p.locator('#weekly').count())) fail(`${name} results: no weekly summary`);
       else { await p.locator('#weekly > summary').click(); await p.waitForTimeout(200);
         const wt = await p.locator('#weekly').innerText();
         if (!wt.includes('Your bets') || !wt.includes('Learning')) fail(`${name} weekly: sections missing`);
         await p.screenshot({ path: path.join(out, `${name}_Weekly.png`) });
         await p.locator('#weekly > summary').click(); await p.waitForTimeout(150); }
+      await p.click('[data-period="all"]'); await p.waitForTimeout(200);
       for (const w of ['Desmond Bane Under 21.5 pts · 24 pts', 'Adelaide 36ers 98-91 Perth Wildcats']) if (!yt.includes(w)) fail(`${name} settled legs: "${w}" missing`);
       if ((await p.locator('details.setg').count()) < 1) fail(`${name} settled: no groups`);
       if (!yt.includes('One leg failed: your bet return is due.')) fail(`${name} bet return: due line missing on B8`);
@@ -504,7 +509,7 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     await p.click('nav >> text=My account'); await p.waitForTimeout(800);
     await p.click('[data-bacct="pointsbetau"]'); await p.waitForTimeout(300);
     const bs = (await p.locator('#sheet').innerText()).toLowerCase();
-    if (!bs.includes('pointsbet $25.00') || !bs.includes('add a bonus bet')) fail(`${name} bonus sheet: missing content`);
+    if (!bs.includes('$25.00') || await p.locator('#sheet .setrow img[alt="PointsBet"]').count() < 1 || !bs.includes('add a bonus bet')) fail(`${name} bonus sheet: missing content`);
     await p.click('#bshow');
     if (!(await p.locator('#sheet').innerText()).includes('4 x $25')) fail(`${name} bonus sheet: no split tip`);
     await p.fill('#bamt', '10'); await p.click('#bgo'); await p.waitForTimeout(500);
@@ -514,6 +519,19 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     await p.click('nav >> text=My account'); await p.waitForTimeout(800); await p.click('#achpw'); await p.waitForTimeout(300);
     await p.fill('#np', 'newpassword1'); await p.click('#npsave'); await p.waitForTimeout(400);
     if (await p.locator('#sheetbg').isVisible()) fail(`${name} change password: sheet didn't close`);
+    // Bookie logos: each listed one has a file that loads, and the name shows when a file is missing.
+    { const src = fs.readFileSync(path.join(root, 'app.js'), 'utf8'), keys = JSON.parse(src.match(/BOOK_LOGO = new Set\((\[[^\]]*\])\)/)[1]);
+      const gone = keys.filter(k => !fs.existsSync(path.join(root, 'books', k + '.png')));
+      if (!keys.length || gone.length) fail(`${name} bookie logos: no file for ${gone.join(', ') || 'any'}`);
+      const pl = await c.newPage(); await pl.addInitScript(() => localStorage.setItem('introSeen', '1'));
+      await pl.route('**/books/pointsbetau.png', r => r.fulfill({ status: 404 }));
+      await pl.goto('http://app.test/'); await pl.waitForTimeout(1500);
+      const lg = await pl.evaluate(() => ({ ok: [...document.querySelectorAll('img.bklogo')].filter(i => i.complete && i.naturalWidth && i.alt).length, pb: document.body.textContent.includes('PointsBet'), left: document.querySelectorAll('img.bklogo[alt="PointsBet"]').length }));
+      if (!lg.ok) fail(`${name} bookie logos: none showing on Today`);
+      if (!lg.pb || lg.left) fail(`${name} bookie logos: no name when the logo is missing`);
+      for (const tb of ['Today', 'My bets']) { await pl.click(`nav >> text=${tb}`); await pl.waitForTimeout(800);
+        if (!(await pl.locator('#top .limitbar').count()) || !/loss limit: \$/i.test(await pl.locator('#top').innerText())) fail(`${name} ${tb}: no loss limit bar at the top`); }
+      await pl.close(); }
     // Sign out from Settings: lands on the sign-in screen with no tabs.
     await p.click('nav >> text=My account'); await p.waitForTimeout(800); await p.click('#asout'); await p.waitForTimeout(600);
     if (!(await p.locator('body').innerText()).toLowerCase().includes('forgot password')) fail(`${name} sign out: no sign-in screen`);
