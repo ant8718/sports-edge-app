@@ -152,6 +152,11 @@ const badge = ([code, col]) => `<span class="ico tb" style="--tc:${col}">${code}
 const pico = r => { const t = r && (r.market === "h2h" || r.market === "spreads" || !r.market) ? teamOf(r.competition, r.selection) : null; return t ? badge(t) : ico(r.competition); };
 const BOOKS = { sportsbet: "Sportsbet", pointsbetau: "PointsBet", ladbrokes_au: "Ladbrokes", neds: "Neds", tab: "TAB", unibet: "Unibet", betr_au: "Betr", playup: "PlayUp" };
 const bookName = b => BOOKS[b || "sportsbet"] || b;
+// Bookies with a logo file in books/. The logo stands in for the written name; the name stays as the image's alt text
+// (screen readers) and replaces the image if the file is missing or doesn't load. To add one: save books/<key>.png, list it here and in sw.js.
+const BOOK_LOGO = new Set(["sportsbet", "pointsbetau", "ladbrokes_au", "neds", "tab", "unibet", "betr_au"]);
+const bookTag = b => { b = b || "sportsbet"; const n = esc(bookName(b));
+  return BOOK_LOGO.has(b) ? `<img class="bklogo" src="books/${b}.png" alt="${n}" title="${n}" width="22" height="22" onerror="this.replaceWith(this.alt)">` : n; };
 const recBook = r => (r && r.inputs && r.inputs.book) || "sportsbet";
 // Prices at each of his active accounts, best first (older picks only know one price).
 const recPrices = r => {
@@ -199,7 +204,7 @@ if ("serviceWorker" in navigator) {
 }
 // An installed iPhone app is resumed, not reopened, so it can sit on old code for days. Compare this code's version
 // with the one on the site when he pulls to refresh or comes back to the app, and reload when they differ.
-const APP_V = "edge-v139";   // same as CACHE in sw.js: change both (the smoke test checks)
+const APP_V = "edge-v141";   // same as CACHE in sw.js: change both (the smoke test checks)
 const sheetOpen = () => $("#sheetbg").style.display === "flex";
 // Never reload over an open sheet: he may be halfway through logging a bet.
 function reloadApp() { if (sheetOpen()) setTimeout(reloadApp, 1000); else location.reload(); }
@@ -409,7 +414,7 @@ function goAlert(a) {
     if (b) { if (!inPeriod(b.settled_at)) period = "all"; setOpen[setBy() + setKey(b.settled_at)[0]] = true; }
     goTab("results"); return scrollTo(`tr[data-bet="${String(a.ref).replace(/"/g, "")}"]`, true);
   }
-  if (k === "weekly") { weeklyOpen = true; goTab("results"); return scrollTo("#weekly"); }
+  if (k === "weekly") { weeklyOpen = true; period = "week"; goTab("results"); return scrollTo("#weekly"); }
   if (k === "health" && isAdmin) return goTab("record");
   goTab("today");
 }
@@ -624,15 +629,14 @@ function header() {
   return `<header class="top" id="top"><div class="brand"><h1>${LOGO(26)}<span>Sports Edge</span></h1><div style="display:flex;gap:12px;align-items:center"><a href="#" id="about" style="color:var(--lean);font-size:13px">How it works</a><button id="bell" class="gear bell" aria-label="Alerts"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>${newAlerts() ? `<i>${newAlerts()}</i>` : ""}</button><button id="settings" class="gear" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div></div>
     ${compact ? moneyLine(bal, monthPl) : `<div class="hero"><div><div class="k">${data.accts.length > 1 ? "Total balance" : "Balance"}</div><div class="big" data-count="${bal ?? ""}">${money(bal)}</div></div>${sparkline(trend)}</div>
     <div class="chips"><span class="chip">This month${sport !== "all" ? " · " + esc(sport) : ""} <b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></span><span class="chip">In play${sport !== "all" ? " · " + esc(sport) : ""} <b>${money(openStake)}</b></span>${(full.bonusHeld || []).length ? `<span class="chip">Bonus <b style="color:var(--lean)">${money(full.bonusHeld.reduce((x, c) => x + Number(c.amount), 0))}</b></span>` : ""}
-      <span class="chip">${data.run ? "Prices " + esc(when(data.run.ran_at)) : "No engine run yet"}</span></div>${bar}`}</header>
+      <span class="chip">${data.run ? "Prices " + esc(when(data.run.ran_at)) : "No engine run yet"}</span></div>`}${bar}</header>
   ${tab === "account" || compact ? "" : `<div class="sports">`}${tab === "account" || compact ? "" : [["all", "All"], ...sportList().map(x => [x, x === "Mixed" ? "Mixed multis" : x])].map(([v, t]) => `<button data-sport="${esc(v)}" class="${v === sport ? "on" : ""}">${v === "all" ? SI.all : (ICON[v] || SI.all)}${esc(t)}</button>`).join("") + "</div>"}`;
 }
 
 function moneyLine(bal, monthPl) {
-  const L = data.limit, left = L && L.limit_amount != null ? Math.max(0, Number(L.limit_amount) - Number(L.used)) : null;
   const bonus = (full.bonusHeld || []).reduce((x, c) => x + Number(c.amount), 0);
   return `<div class="mline"><span>Balance <b>${money(bal)}</b></span><span>Month <b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></span>
-    ${bonus ? `<span>Bonus <b>${money(bonus)}</b></span>` : ""}${left != null ? `<span id="limit" role="button" style="cursor:pointer">Limit left <b${left < MIN_STAKE ? ' class="lost"' : ""}>${money(left)}</b></span>` : ""}</div>`;
+    ${bonus ? `<span>Bonus <b>${money(bonus)}</b></span>` : ""}</div>`;
 }
 // Loss limit wording. The limit counts from the month's best point, so winnings are protected (stop_at from v_limit).
 function limitText(L, short) {
@@ -919,13 +923,13 @@ function recCard(r, withButton) {
   return `<div class="card pc" data-rec="${r.rec_id}"><div class="row"><div style="min-width:0"><div class="sel">${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div>
     <div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(mkt(r.market))}</div></div><span class="tag ${r.tier}">${TIER[r.tier] || r.tier}</span></div>
     <div class="pick-main">${ring(r.probability)}<span class="pill">${odds(bp)}</span>
-      <div class="kv">${esc(bookName(bb))}<b>Fair ${odds(r.fair_price)}</b></div>
+      <div class="kv">${bookTag(bb)}<b>Fair ${odds(r.fair_price)}</b></div>
       <span class="badge ${r.ev >= 0 ? "up" : "down"}" style="margin-left:auto">${pct(r.ev)}</span></div>
     ${(full.newsRec || {})[r.rec_id] ? newsCall(full.newsRec[r.rec_id], r) : callOf(r)}
     <div class="row pcfoot">${tipIn(r.start_time)}<span class="age">${r.created_at ? ageTxt(r.created_at) : ""}</span><span class="more-t">Details</span></div>
     <div class="more">
       <div class="books">${(prices.length ? prices : [[bb, bp]]).map(([b, p], i) =>
-        `<span class="book${i === 0 && prices.length > 1 ? " best" : ""}"><i style="background:${bookCol(b)}"></i>${esc(bookName(b))} <b>${odds(p)}</b></span>`).join("")}</div>
+        `<span class="book${i === 0 && prices.length > 1 ? " best" : ""}">${BOOK_LOGO.has(b) ? "" : `<i style="background:${bookCol(b)}"></i>`}${bookTag(b)} <b>${odds(p)}</b></span>`).join("")}</div>
       <div class="muted" style="margin-top:8px;font-size:13px">Worth it at ${odds(r.worth_it_at)} or better.</div>
       ${ourP(r) != null ? `<div class="ours"><span>Market <b>${Math.round(r.probability * 100)}%</b></span><span>Our model <b class="${ourP(r) >= r.probability ? "won" : "lost"}">${Math.round(ourP(r) * 100)}%</b></span></div>` : ""}
       ${r.tier !== "WATCH" ? whyThis(r) : ""}
@@ -1033,7 +1037,7 @@ function renderBonus(placed) {
     const soon = exp && (Date.parse(exp) - Date.parse(sydToday())) / 864e5 <= 2;
     const picks = bonusPicks(placed, b);
     const card = x => {
-      const nums = (pr, win) => `<div class="nums"><div><span>${esc(bookName(b))}</span> <b>${odds(pr)}</b></div><div><span>Win chance</span> <b>${win}</b></div><div><span>Keeps</span> <b>${Math.round(x.keep * 100)}c</b></div></div>`;
+      const nums = (pr, win) => `<div class="nums"><div><span>${bookTag(b)}</span> <b>${odds(pr)}</b></div><div><span>Win chance</span> <b>${win}</b></div><div><span>Keeps</span> <b>${Math.round(x.keep * 100)}c</b></div></div>`;
       if (x.pb) return `<div class="card pb"><div class="row"><div class="sel">Power Ball, ${data.pb.length}-leg multi</div><span class="tag POWERBALL">POWER BALL</span></div>
         ${nums(x.p, "1 in " + Math.round(1 / x.prob))}<button class="ghost" style="width:100%;margin-top:12px" data-bonuspb>I placed the Power Ball as a bonus bet</button></div>`;
       if (x.multi) return `<div class="card"><div class="row"><div class="sel">${x.multi.length}-leg multi</div><span class="tag">MULTI</span></div>
@@ -1044,7 +1048,7 @@ function renderBonus(placed) {
         <div class="game">${esc(x.r.competition)} · ${esc(x.r.home_team)} v ${esc(x.r.away_team)} · ${esc(when(x.r.start_time))}</div><div class="game">${esc(mkt(x.r.market))}</div></div></div>
         ${nums(x.p, Math.round(x.r.probability * 100) + "%")}${oldPrices([x.r])}<button class="ghost" style="width:100%;margin-top:12px" data-bonus="${x.r.rec_id}" data-book="${esc(b)}">I placed this as a bonus bet</button></div>`;
     };
-    h += `<details class="bonusd" data-bk="${esc(b)}"${bopen[b] ? " open" : ""}><summary class="card" style="list-style:none;cursor:pointer"><div class="row"><div><div class="sel">${esc(bookName(b))}: ${cs.length} bonus bet${cs.length === 1 ? "" : "s"}, ${money(tot)}</div>
+    h += `<details class="bonusd" data-bk="${esc(b)}"${bopen[b] ? " open" : ""}><summary class="card" style="list-style:none;cursor:pointer"><div class="row"><div><div class="sel">${bookTag(b)}: ${cs.length} bonus bet${cs.length === 1 ? "" : "s"}, ${money(tot)}</div>
       <div class="game${soon ? " lost" : ""}">${esc(expiryTxt(exp))}</div></div><span class="muted" style="white-space:nowrap">${picks.length} pick${picks.length === 1 ? "" : "s"}</span></div></summary>
       <div class="segc" style="margin:8px 0">${[["today", "Today"], ["tomorrow", "Tomorrow"], ["week", "Next 7 days"]].map(([v, t]) => `<button class="${bday === v ? "on" : ""}" data-bday="${v}">${t}</button>`).join("")}</div>
       ${picks.length ? picks.map(card).join("") : `<div class="card muted">Nothing at ${esc(bookName(b))} for ${bday === "week" ? "the next 7 days" : bday} yet. Try another day, or check after the next update.</div>`}</details>`;
@@ -1100,7 +1104,7 @@ function renderAnalysis(placed) {
     return `<div class="card" data-rec="${r.rec_id}"><div class="row"><div style="min-width:0"><div class="sel">${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div>
       <div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div></div>
       <span class="badge up" style="white-space:nowrap">+${Math.round(d * 100)} pts</span></div>
-      <div class="ours"><span>Market <b>${Math.round(r.probability * 100)}%</b></span><span>Our model <b class="won">${Math.round(p * 100)}%</b></span><span>${esc(bookName(bb))} <b>${odds(bp)}</b></span></div>
+      <div class="ours"><span>Market <b>${Math.round(r.probability * 100)}%</b></span><span>Our model <b class="won">${Math.round(p * 100)}%</b></span><span>${bookTag(bb)} <b>${odds(bp)}</b></span></div>
       <ul class="anr">${analysisReasons(r).map(t => `<li>${t}</li>`).join("")}<li>If our model is right, ${odds(bp)} is ${val >= 0 ? `${pct(val)} value` : `still ${pct(val)} below fair`}.</li></ul>
       <div class="verdict"><b>NO BET</b> · our own model, not proven yet. ${r.tier === "GOOD_VALUE" ? "It's also a Good value pick above: bet it from there." : "The market is usually right when we disagree."}</div>
       ${placed(r) ? `<div class="muted" style="margin-top:8px">You've logged this one.</div>` : `<div class="acts"><button class="ghost" data-place="${r.rec_id}">I placed this bet</button><button class="ghost" data-dismiss="${r.rec_id}">Hide</button></div>`}</div>`;
@@ -1186,7 +1190,7 @@ function chalSuggest(need, placed, opt = {}) {
 function chalCard(sg, stake, attrs, label, bonus) {
   const ret = bonus ? stake * (sg.price - 1) : stake * sg.price;
   return `<div style="margin-top:8px">${sg.legs.map(l => `<div class="leg"><div>${pico(l)}${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.competition)} · ${esc(l.home_team)} v ${esc(l.away_team)} · ${esc(when(l.start_time))}</div></div><b>${odds(priceAt(l, sg.book) || l.sportsbet_price)}</b></div>`).join("")}</div>
-    <div class="nums"><div><span>${esc(bookName(sg.book))}</span> <b>${odds(sg.price)}</b></div><div><span>Win chance</span> <b>${Math.round(sg.prob * 100)}%</b></div><div><span>${bonus ? "Bonus bet" : "Stake"}</span> <b>${money(stake)}</b></div><div><span>${bonus ? "Pays" : "Returns"}</span> <b>${money(ret)}</b></div></div>
+    <div class="nums"><div><span>${bookTag(sg.book)}</span> <b>${odds(sg.price)}</b></div><div><span>Win chance</span> <b>${Math.round(sg.prob * 100)}%</b></div><div><span>${bonus ? "Bonus bet" : "Stake"}</span> <b>${money(stake)}</b></div><div><span>${bonus ? "Pays" : "Returns"}</span> <b>${money(ret)}</b></div></div>
     ${oldPrices(sg.legs)}
     <button class="ghost" style="width:100%;margin-top:12px" data-chal="${sg.legs.map(l => l.rec_id).join(",")}" data-book="${esc(sg.book)}" ${attrs}>${label}</button><div class="bkrow">${bookLink(sg.book)}</div>`;
 }
@@ -1286,7 +1290,7 @@ function valueMultiCard() {
   if (hiddenVM()[vk] !== undefined) return `<div class="muted" style="margin:6px 0 4px;font-size:13px">Value multi hidden. <button class="ghost small" id="vmshow">Show again</button></div>`;
   return `<div class="card"><div class="row"><div class="sel">Value multi: ${m.legs.length} legs at ${odds(m.p)}${cad("Updates after each price scan")}</div><span class="tag GOOD_VALUE">MULTI</span></div>
     ${m.legs.map((r, i) => `<div class="setrow"><div style="min-width:0"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}${data.soloOf[r.rec_id] ? " · you have this single" : ""}</div></div><b>${odds(m.prices[i])}</b></div>`).join("")}
-    <div class="nums"><div><span>${esc(bookName(m.book))}</span> <b>${odds(m.p)}</b></div><div><span>Win chance</span> <b>${(m.prob * 100).toFixed(0)}%</b></div><div><span>Value</span> <b class="won">${pct(m.ev)}</b></div><div><span>Stake</span> <b>${money(m.stake)}</b></div></div>
+    <div class="nums"><div><span>${bookTag(m.book)}</span> <b>${odds(m.p)}</b></div><div><span>Win chance</span> <b>${(m.prob * 100).toFixed(0)}%</b></div><div><span>Value</span> <b class="won">${pct(m.ev)}</b></div><div><span>Stake</span> <b>${money(m.stake)}</b></div></div>
     <div class="verdict bet"><b>BET ${money(m.stake)}</b> at ${esc(bookName(m.book))} if the combined price is still ${odds(m.p)} or better. Each leg pays at least its fair price, so together they pay more than the chance is worth. Wins about ${Math.round(m.prob * 100)} in 100, so expect plenty of losses.${m.legs.length === 3 && m.book === "sportsbet" ? " Three legs, so it counts for Sportsbet bet-return offers if you have one." : ""}</div>
     <div class="acts"><button class="primary" data-vmulti="${m.legs.map(r => r.rec_id).join(",")}" data-book="${esc(m.book)}" data-stake="${m.stake}">I placed this multi</button><button class="ghost" data-vmhide="${esc(vk)}" data-until="${esc(m.legs.map(r => r.start_time).sort()[0])}">Hide</button></div><div class="bkrow">${bookLink(m.book)}</div></div>`;
 }
@@ -1371,7 +1375,7 @@ function totalsMulti() {
 }
 function totalsMultiHtml(tm) {
   if (!tm || !(tm.stake > 0)) return "";
-  return `<div class="card pb"><div class="row"><div class="sel">Over/under multi: ${tm.legs.length} legs at ${esc(bookName(tm.book))}, about ${odds(tm.p)}${cad("Can change after each price scan")}</div><span class="tag POWERBALL">FUN</span></div>
+  return `<div class="card pb"><div class="row"><div class="sel">Over/under multi: ${tm.legs.length} legs at ${bookTag(tm.book)}, about ${odds(tm.p)}${cad("Can change after each price scan")}</div><span class="tag POWERBALL">FUN</span></div>
     ${tm.legs.map((r, i) => `<div class="leg"><div>${pico(r)}${esc(r.selection)} ${esc(String(Number(r.line)))} points<div class="game">${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))} · price from ${esc(when(r.created_at))}</div></div><b>${odds(tm.prices[i])}</b></div>`).join("")}
     <div class="game" style="margin-top:6px">Wins about ${(tm.prob * 100).toFixed(tm.prob < 0.1 ? 1 : 0)}% of the time (1 in ${Math.round(1 / tm.prob)}) · ${tm.ev >= 0 ? "about break-even" : `loses about ${Math.round(-tm.ev * 100)}c per $1 on average`}. Each leg is the side nearest its fair price. Check the lines match at the bookie: if a line has moved, leave that leg out.</div>
     <button class="ghost" style="width:100%;margin-top:10px" data-tmulti="${tm.legs.map(r => r.rec_id).join(",")}" data-book="${esc(tm.book)}" data-stake="${tm.stake}">I placed this over/under multi (${money(tm.stake)})</button>
@@ -1379,7 +1383,7 @@ function totalsMultiHtml(tm) {
 }
 function funMultiHtml(fm) {
   if (!fm || !(fm.stake > 0)) return "";
-  return `<div class="card" style="margin:8px 0;background:var(--bg2,rgba(255,255,255,.03))"><div class="sel">Fun multi: ${fm.legs.length} legs at ${esc(bookName(fm.book))}, about ${odds(fm.p)}</div>
+  return `<div class="card" style="margin:8px 0;background:var(--bg2,rgba(255,255,255,.03))"><div class="sel">Fun multi: ${fm.legs.length} legs at ${bookTag(fm.book)}, about ${odds(fm.p)}</div>
           ${fm.legs.map((r, i) => `<div class="leg"><div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}<div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div></div><b>${odds(fm.prices[i])}</b></div>`).join("")}
           <div class="game" style="margin-top:6px">Wins about ${Math.round(fm.prob * 100)} in 100 · ${fm.ev >= 0 ? "about break-even" : `loses about ${Math.round(-fm.ev * 100)}c per $1`}. All legs at one bookie, so it's one bet.${fm.legs.length === 3 && fm.book === "sportsbet" ? " Three legs, so it counts for Sportsbet bet-return offers." : ""}</div>
           ${oldPrices(fm.legs)}
@@ -1477,7 +1481,7 @@ function valueCard(r) {
   const prices = recPrices(r), [bb, bp] = prices[0] || [recBook(r), r.sportsbet_price];
   const news = (full.newsRec || {})[r.rec_id], ready = legReady(r), stake = Number(r.suggested_stake) || 0, chk = sportCheck(r.competition);
   const more = `<div class="more"><div class="books">${(prices.length ? prices : [[bb, bp]]).map(([b, p], i) =>
-      `<span class="book${i === 0 && prices.length > 1 ? " best" : ""}"><i style="background:${bookCol(b)}"></i>${esc(bookName(b))} <b>${odds(p)}</b></span>`).join("")}</div>
+      `<span class="book${i === 0 && prices.length > 1 ? " best" : ""}">${BOOK_LOGO.has(b) ? "" : `<i style="background:${bookCol(b)}"></i>`}${bookTag(b)} <b>${odds(p)}</b></span>`).join("")}</div>
     <div class="muted" style="margin-top:8px;font-size:13px">Fair price ${odds(r.fair_price)}. At ${odds(bp)} each $1 returns about ${pct(r.ev)} over time.</div>
     ${ourP(r) != null ? `<div class="ours"><span>Market <b>${Math.round(r.probability * 100)}%</b></span><span>Our model <b class="${ourP(r) >= r.probability ? "won" : "lost"}">${Math.round(ourP(r) * 100)}%</b></span></div>` : ""}
     ${ready && stake > 0 ? stakeAdvice(r) : ""}${whyThis(r)}
@@ -1491,9 +1495,9 @@ function valueCard(r) {
     <div class="game" style="margin-top:6px">${odds(bp)} at ${esc(bookName(bb))}. Wins about ${Math.round(r.probability * 100)} in 100.${r.created_at ? ` Price checked ${ago(r.created_at)}.` : ""}</div>
     <div class="more-t">Details</div>${more}</div>`;
   return `<div class="card pc hot" data-rec="${r.rec_id}">${name}
-    <div class="grid3"><div><span>Bet</span><b>${money(stake)}</b></div><div><span>At ${esc(bookName(bb))}</span><b>${odds(bp)}</b></div><div><span>Lowest to accept</span><b>${odds(r.worth_it_at)}</b></div></div>
+    <div class="grid3"><div><span>Bet</span><b>${money(stake)}</b></div><div><span>At ${bookTag(bb)}</span><b>${odds(bp)}</b></div><div><span>Lowest to accept</span><b>${odds(r.worth_it_at)}</b></div></div>
     <div class="game" style="margin-top:10px">Wins about ${Math.round(r.probability * 100)} in 100.${r.created_at ? ` Price checked ${ago(r.created_at)}.` : ""}</div>
-    <div class="acts2">${BOOK_URL[bb] ? `<a class="primary btn openbk2" href="${bookHref(bb)}" target="_blank" rel="noopener">Open ${esc(bookName(bb))} ↗</a>` : ""}<button class="ghost" data-place="${r.rec_id}">I placed it</button></div>
+    <div class="acts2">${BOOK_URL[bb] ? `<a class="primary btn openbk2" href="${bookHref(bb)}" target="_blank" rel="noopener">Open ${bookTag(bb)} ↗</a>` : ""}<button class="ghost" data-place="${r.rec_id}">I placed it</button></div>
     <div class="more-t">Why this pick, other bookies, hide</div>${more}</div>`;
 }
 // Why there's no stake while the header still shows some limit left: the running bets could use it all.
@@ -1548,7 +1552,7 @@ function overUnderHtml() {
   if (r && stake > 0) { const [b, p] = recPrices(r)[0] || [recBook(r), r.sportsbet_price];
     return head + `<div class="card ou" id="ou"><div class="row"><div class="sel">${esc(pickName(r))}</div><b style="font-size:18px">${odds(p)}</b></div><div class="game">${esc(gameTxt(r))}</div>
       <div class="game" style="margin-top:6px">${money(stake)} at most, at ${esc(bookName(b))}. ${r.ev >= 0 ? "About break-even over time" : `Loses about ${Math.max(1, Math.round(-r.ev * 100))}c per $1 on average`}. Price checked ${ago(r.created_at)}.</div>${oldPrices([r])}
-      <div class="acts2">${BOOK_URL[b] ? `<a class="ghost btn" href="${bookHref(b)}" target="_blank" rel="noopener">Open ${esc(bookName(b))} ↗</a>` : ""}<button class="ghost" data-ou="${r.rec_id}" data-stake="${stake}">I placed it</button></div></div>`; }
+      <div class="acts2">${BOOK_URL[b] ? `<a class="ghost btn" href="${bookHref(b)}" target="_blank" rel="noopener">Open ${bookTag(b)} ↗</a>` : ""}<button class="ghost" data-ou="${r.rec_id}" data-stake="${stake}">I placed it</button></div></div>`; }
   if (r && limitHit()) return "";   // the answer at the top already says why
   if (r) return head + `<div class="card ou" id="oulimit"><div class="sel" style="font-size:16px">No fun bet for now</div><div class="game">Your open bets use up what's left of your loss limit. One shows here again once bets settle and leave room.</div></div>`;
   const t = HOOPS.map(sportCheck).filter(Boolean).sort()[0];
@@ -1590,7 +1594,7 @@ function renderTodayInner() {
       ${fl.map(r => { const [fb, fpr] = recPrices(r)[0] || [recBook(r), r.sportsbet_price]; const done = used(r), inMulti = done && !data.soloOf[r.rec_id];
         return `<div class="setrow" data-rec="${r.rec_id}"><label style="display:flex;gap:10px;align-items:center;margin:0;min-width:0;flex:1">${done || noRoom() ? "" : `<input type="checkbox" class="funtick" value="${r.rec_id}" style="width:auto;margin:0">`}<div style="min-width:0">
           <div>${pico(r)}${esc(r.selection)}${esc(lineTxt(r))}</div><div class="game">${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)} · ${esc(when(r.start_time))}</div>
-          <div class="game">${esc(bookName(fb))} ${odds(fpr)} · wins ${Math.round(r.probability * 100)}% · ${r.ev >= 0 ? "about break-even" : `loses about ${Math.round(-r.ev * 100)}c per $1`}</div>${!done && priceAge(r) >= 2 ? `<div class="game lost">Price ${Math.floor(priceAge(r))} h old: check it at the bookie first. A big move usually means news.</div>` : ""}</div></label>
+          <div class="game">${bookTag(fb)} ${odds(fpr)} · wins ${Math.round(r.probability * 100)}% · ${r.ev >= 0 ? "about break-even" : `loses about ${Math.round(-r.ev * 100)}c per $1`}</div>${!done && priceAge(r) >= 2 ? `<div class="game lost">Price ${Math.floor(priceAge(r))} h old: check it at the bookie first. A big move usually means news.</div>` : ""}</div></label>
           ${done ? `<span class="won" style="white-space:nowrap">✓ ${inMulti ? "In a multi" : "Placed"}</span>` : noRoom() ? `<span class="muted" style="white-space:nowrap">No stake</span>` : `<button class="ghost small" style="width:auto;margin:0" data-fun="${r.rec_id}">I placed it</button>`}</div>`; }).join("")}
       ${!noRoom() && fl.filter(r => !used(r)).length >= 2 ? `<button class="ghost" style="width:100%;margin-top:10px" id="funmulti" disabled>Tick 2 or more to make a multi</button>
       <div class="muted" style="margin-top:6px;font-size:13px">A multi of fun picks loses a bit more on average than the singles, because each leg's bookie margin multiplies. Keep it small.</div>` : ""}</details>`;
@@ -1637,7 +1641,7 @@ function renderTodayInner() {
 const RES = { won: "Won", lost: "Lost", void: "Void", cashed_out: "Cashed out", half_won: "Half won", half_lost: "Half lost" };
 function renderBets() {
   const tot = data.results.reduce((s, b) => s + Number(b.profit || 0), 0);
-  let h = `<h2>Open</h2>` + (data.open.length ? data.open.map(b => `<div class="card${b.bet_type === "powerball" ? " pb" : ""}" data-open="${esc(b.bet_id)}"><div class="row"><div class="sel">${ico(data.compOf[b.bet_id])}${esc(betTitle(b))}</div><span class="muted" style="white-space:nowrap">${esc(day(b.placed_at))}${data.accts.length > 1 ? "<br>" + esc(bookName(data.acctOf[b.bet_id])) : ""}</span></div>${liveLegs(b) || legList(b)}
+  let h = `<h2>Open</h2>` + (data.open.length ? data.open.map(b => `<div class="card${b.bet_type === "powerball" ? " pb" : ""}" data-open="${esc(b.bet_id)}"><div class="row"><div class="sel">${ico(data.compOf[b.bet_id])}${esc(betTitle(b))}</div><span class="muted" style="white-space:nowrap">${esc(day(b.placed_at))}${data.accts.length > 1 ? "<br>" + bookTag(data.acctOf[b.bet_id]) : ""}</span></div>${liveLegs(b) || legList(b)}
      <div class="nums"><div><span>${data.bonusOf[b.bet_id] ? "Bonus bet" : "Stake"}</span> <b>${money(b.stake)}</b></div><div><span>Odds</span> <b>${odds(b.price)}</b></div><div><span>${data.bonusOf[b.bet_id] ? "Pays if it wins" : "Returns"}</span> <b>${money(data.bonusOf[b.bet_id] ? b.stake * (b.price - 1) : b.stake * b.price)}</b></div></div>
      ${data.openLegs.some(l => l.bet_id === b.bet_id) ? "" : `<button class="ghost small" style="margin-top:10px" data-settle="${esc(b.bet_id)}">Mark result</button>`}</div>`).join("")
     : `<div class="card empty">No open bets.</div>`);
@@ -1657,7 +1661,7 @@ function legLines(id) {
 // All time = auto (this week by day, earlier this month by week, earlier this year and last month by month, older by year),
 // Week = by day, Month = by week, Year (or a past year) = by month.
 const setOpen = {};
-const setBy = () => ({ all: "auto", week: "day", month: "week" })[period] || "month";
+const setBy = () => ({ all: "auto", today: "day", week: "day", month: "week" })[period] || "month";
 const monOf = ymd => { const x = new Date(ymd + "T12:00:00Z"); return new Date(x.getTime() - ((x.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10); };
 const shortD = (ymd, o) => new Date(ymd + "T12:00:00Z").toLocaleDateString("en-AU", { timeZone: "UTC", ...o });
 function setKey(t, by = setBy()) {
@@ -1742,6 +1746,7 @@ function inPeriod(t, per = period) {
   if (per === "all") return true;
   const f = o => new Date(t).toLocaleDateString("en-CA", { timeZone: TZ, ...o });
   const n = o => new Date().toLocaleDateString("en-CA", { timeZone: TZ, ...o });
+  if (per === "today") return new Date(t).toLocaleDateString("en-CA", { timeZone: TZ }) === sydToday();
   if (per === "month") return f({ year: "numeric", month: "2-digit" }) === n({ year: "numeric", month: "2-digit" });
   if (per === "year") return f({ year: "numeric" }) === n({ year: "numeric" });
   if (per === "week") {   // Monday to Sunday, Sydney time
@@ -1915,7 +1920,7 @@ function scoreboardCard() {
 
 function renderRecord() {
   const rs = data.record.filter(r => inPeriod(r.start_time) && (rtier === "all" || r.tier === rtier));
-  const opts = [["all", "All time"], ["week", "Week"], ["month", "Month"], ["year", "Year"]];
+  const opts = [["all", "All time"], ["today", "Today"], ["week", "Week"], ["month", "Month"], ["year", "Year"]];
   const decided = rs.filter(r => r.result === "won" || r.result === "lost");
   const won = decided.filter(r => r.result === "won").length;
   const exp = decided.reduce((a, r) => a + Number(r.probability || 0), 0);
@@ -1979,7 +1984,7 @@ function profitChart(rs) {
     <div class="legend"><span>${xs.length} bets</span><span>Now <b class="${run >= 0 ? "won" : "lost"}">${run > 0 ? "+" : ""}${money(run)}</b></span><span>Best ${money(mx)}</span><span>Lowest ${money(mn)}</span></div>`;
 }
 // Won and lost per week (Monday start), last 8 weeks.
-// ---------- Weekly summary (top of Results): bets, picks, learning, one takeaway. Worked out here from loaded data: free. ----------
+// ---------- Weekly summary (Results, Week tab): bets, picks, learning, one takeaway. Worked out here from loaded data: free. ----------
 const wkOf = t => { const d = new Date(new Date(t).toLocaleString("en-US", { timeZone: TZ })); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
 function weekStats(w) {
   const bets = (full.results || []).filter(r => wkOf(r.settled_at) === w);
@@ -2032,7 +2037,7 @@ function weeklyCard() {
   return `<details class="card weekly" id="weekly"${weeklyOpen ? " open" : ""}><summary>
       <div class="sel">${esc(title)}</div>
       <div style="margin-top:6px">${esc(weekTakeaway(s))}</div>
-      <div class="nums" style="margin-top:8px"><div><span>Bets</span> <b>${s.all.n}</b></div><div><span>Won</span> <b>${s.all.w}</b></div><div><span>Profit</span> <b class="${cls(s.all.pl)}">${sgn(s.all.pl)}</b></div>
+      <div class="nums" style="margin-top:8px">${s.w === cur && sport === "all" ? "" : `<div><span>Bets</span> <b>${s.all.n}</b></div><div><span>Won</span> <b>${s.all.w}</b></div><div><span>Profit</span> <b class="${cls(s.all.pl)}">${sgn(s.all.pl)}</b></div>`}
         <div><span>Good value</span> <b>${s.gv ? `${s.gvWon} of ${s.gv}` : "-"}</b></div></div></summary>
     <h3 class="wkh">Your bets</h3>${s.bets.length ? `<table><tr><th></th><th>Won</th><th>Staked</th><th>Profit</th></tr>${row("Singles", s.singles)}${row("Multis", s.multis)}${row("Power Ball", s.pb)}</table>
       ${sports.length > 1 ? `<div class="game" style="margin-top:6px">By sport: ${sports.map(([c, v]) => `<span style="white-space:nowrap">${esc(c === "Mixed" ? "Mixed sports" : c)} <span class="${cls(v)}">${sgn(v)}</span></span>`).join(" · ")}</div>` : ""}` : `<div class="muted">No bets settled.</div>`}
@@ -2063,7 +2068,7 @@ function weekBars() {
 function accountsCard() {
   const tb = Number(data.bank && data.bank.balance) || 0;
   return `<h2>My accounts</h2><div class="card">${data.accts.map(a =>
-     `<div class="acct" style="flex-wrap:wrap"><div class="av" style="background:${bookCol(a.account)}">${esc(a.name.slice(0, 1))}</div>
+     `<div class="acct" style="flex-wrap:wrap"><div class="av" style="background:${bookCol(a.account)}">${esc(a.name.slice(0, 1))}${BOOK_LOGO.has(a.account) ? `<img src="books/${a.account}.png" alt="" onerror="this.remove()">` : ""}</div>
       <div style="flex:1;min-width:0"><div style="font-weight:650">${esc(a.name)}</div><div class="game">Cash checked ${esc(day(a.checked_at))}${tb ? ` · ${Math.round(Number(a.balance) / tb * 100)}% of cash` : ""}</div>${bonusLine(a.account)}
         <div style="height:4px;border-radius:3px;background:#0b1220;margin-top:6px;overflow:hidden"><div style="height:100%;width:${tb ? Math.max(0, Number(a.balance) / tb * 100).toFixed(0) : 0}%;background:${bookCol(a.account)}"></div></div></div>
       <div style="text-align:right;white-space:nowrap"><div class="game">Cash</div><div style="font-weight:750;font-size:17px">${money(a.balance)}</div>
@@ -2111,7 +2116,7 @@ function renderResults() {
   const thisYear = new Date().toLocaleDateString("en-CA", { timeZone: TZ, year: "numeric" });
   const years = [...new Set(data.results.map(r => new Date(r.settled_at).toLocaleDateString("en-CA", { timeZone: TZ, year: "numeric" })))]
     .filter(y => y !== thisYear).sort().reverse();
-  const opts = [["all", "All time"], ["week", "Week"], ["month", "Month"], ["year", "Year"], ...years.map(y => [y, y])];
+  const opts = [["all", "All time"], ["today", "Today"], ["week", "Week"], ["month", "Month"], ["year", "Year"], ...years.map(y => [y, y])];
   const rs = data.results.filter(r => inPeriod(r.settled_at));
   const staked = rs.reduce((s, r) => s + cashStake(r), 0);
   const pl = rs.reduce((s, r) => s + Number(r.profit || 0), 0);
@@ -2120,13 +2125,14 @@ function renderResults() {
   const lost = rs.filter(r => r.result === "lost").length;
   const pb = rs.filter(r => r.bet_type === "powerball");
   const pbPl = pb.reduce((s, r) => s + Number(r.profit || 0), 0);
-  let h = `${seg("data-period", opts, period, 16)}${weeklyCard()}
+  let h = `${seg("data-period", opts, period, 16)}
    <h2>Your bets: ${esc(label.toLowerCase())}${sport === "all" ? "" : " · " + esc(sport)}</h2><div class="card"><div class="nums" style="margin-top:0">
      <div><span>Settled</span> <b>${rs.length}</b></div><div><span>Won</span> <b>${won}</b></div><div><span>Lost</span> <b>${lost}</b></div><div><span>Staked</span> <b>${money(staked)}</b></div>
      <div><span>Profit</span> <b class="${pl >= 0 ? "won" : "lost"}">${money(pl)}</b></div><div><span>ROI</span> <b>${staked ? pct(pl / staked) : "-"}</b></div></div>
      ${pb.length ? `<div class="muted" style="margin-top:8px">Power Ball: ${pb.length} settled, <span class="${pbPl >= 0 ? "won" : "lost"}">${money(pbPl)}</span></div>` : ""}
      ${rs.length ? "" : `<div class="muted" style="margin-top:8px">No settled bets in this period.</div>`}
      </div>`;
+  if (period === "week") h += weeklyCard();   // only here, so no "this week" sits under another period
   // Where the money goes: singles, multis and Power Ball for the chosen period (bonus stakes not counted as cash).
   const KINDS = [["Singles", b => b.bet_type === "single"], ["Multis", b => b.bet_type === "multi" || b.bet_type === "same_game_multi"],
     ["· value multis", b => multiKind(b) === "value multi"], ["· fun multis", b => multiKind(b) === "fun multi"], ["· over/under multis", b => multiKind(b) === "totals multi"], ["Power Ball", b => b.bet_type === "powerball"]];
@@ -2614,7 +2620,7 @@ function bonusSheet(addOpen, acct, pre) {
   const held = (full.bonusHeld || []).filter(c => !acct || c.account === acct);
   const accts = full.accts || [];
   openSheet(`<div class="row"><div class="sel">${acct ? esc(bookName(acct)) + " bonus bets" : "Your bonus bets"}</div><button class="ghost small" style="width:auto;margin:0" id="bclose">Done</button></div>
-    ${held.length ? held.map(c => `<div class="setrow"><div><div>${esc(bookName(c.account))} ${money(c.amount)}</div><div class="game">${esc(expiryTxt(c.expires_on))}${c.note ? " · " + esc(c.note) : ""}</div></div>
+    ${held.length ? held.map(c => `<div class="setrow"><div><div>${bookTag(c.account)} ${money(c.amount)}</div><div class="game">${esc(expiryTxt(c.expires_on))}${c.note ? " · " + esc(c.note) : ""}</div></div>
       <button class="ghost small" style="width:auto;margin:0" data-brm="${c.bonus_id}">Remove</button></div>`).join("")
       : `<div class="muted" style="margin-top:8px">None yet. Add each bonus bet the bookie gives you, and the app will show the best uses for it at that bookmaker.</div>`}
     <div class="muted" style="margin-top:8px">When you log a bet with Bonus bet ticked, the bonus is ticked off here.</div>
