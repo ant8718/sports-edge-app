@@ -347,10 +347,10 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       }
       for (const id of ['7', '302']) { if (!seen.false.includes(id)) fail(`${name} opposite side: test pick ${id} isn't suggested without the open bet`);
         if (seen.true.includes(id)) fail(`${name} opposite side: ${id} still suggested`); } }
-    // Could win and Total back: a bonus bet pays winnings only, and only one of two opposite bets counts.
-    for (const [mode, win, back, note] of [['plain', '+$118.50', '$123.50', 'if all 2 open bets win'], ['split', '+$144.10', '$164.10', "can't win together"], ['lines', '+$156.75', '$176.75', 'if all 4 open bets win']]) {
+    // Could win and Total back: a bonus bet pays winnings only, a multi with a lost leg pays nothing, and only one of two opposite bets counts.
+    for (const [mode, win, back, note] of [['plain', '+$0.10', '$5.10', 'If the other open bet wins. 1 bet has already lost a leg'], ['split', '+$25.70', '$45.70', "can't win together"], ['lines', '+$38.35', '$58.35', 'if the other 3 open bets win']]) {
       const pw = await c.newPage(); await pw.addInitScript(v => { globalThis.__WIN = v; localStorage.setItem('introSeen', '1'); }, mode);
-      await pw.goto('http://app.test/'); await pw.waitForTimeout(1200); await pw.click('nav >> text=My bets'); await pw.waitForTimeout(400);
+      await pw.goto('http://app.test/'); await pw.waitForTimeout(1200); await pw.click('nav >> text=My bets'); await pw.waitForTimeout(1300);
       const got = [await pw.locator('#couldwin b').innerText(), await pw.locator('#totalback b').innerText(), await pw.locator('#bestcase').innerText()];
       if (got[0] !== win || got[1] !== back || !got[2].includes(note)) fail(`${name} best case (${mode}): shows ${got.join(' / ')}`);
       if (mode === 'split') await pw.screenshot({ path: path.join(out, `${name}_BestCase.png`) });
