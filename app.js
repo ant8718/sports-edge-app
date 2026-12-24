@@ -204,7 +204,7 @@ if ("serviceWorker" in navigator) {
 }
 // An installed iPhone app is resumed, not reopened, so it can sit on old code for days. Compare this code's version
 // with the one on the site when he pulls to refresh or comes back to the app, and reload when they differ.
-const APP_V = "edge-v141";   // same as CACHE in sw.js: change both (the smoke test checks)
+const APP_V = "edge-v142";   // same as CACHE in sw.js: change both (the smoke test checks)
 const sheetOpen = () => $("#sheetbg").style.display === "flex";
 // Never reload over an open sheet: he may be halfway through logging a bet.
 function reloadApp() { if (sheetOpen()) setTimeout(reloadApp, 1000); else location.reload(); }
@@ -524,6 +524,7 @@ async function loadNow() {
     Promise.resolve(sb.from("v_news_flags").select("*")).then(r => r.error ? { data: [] } : r),
     Promise.resolve(sb.from("bet_return_events").select("*")).then(r => r.error ? { data: [] } : r),
     Promise.resolve(sb.from("v_rec_actuals").select("*").order("rec_id", { ascending: false }).limit(1500)).then(r => r.error ? { data: [] } : r),
+    Promise.resolve(sb.from("v_bet_source").select("*")).then(r => r.error ? { data: [] } : r),   // optional: labels are left off until the database has them
   ]);
   // Only the money core blanks the app. Any other section that fails (e.g. a slow query) loads empty and says so in place.
   const QN = ["bankroll", "run", "today", "powerball", "open", "results", "scoreboard", "legs", "limit", "comps", "accounts", "betAccts", "scoreComp", "record", "openLegs", "shadow", "prefs", "health", "credits", "owner"];
@@ -538,7 +539,7 @@ async function loadNow() {
     const rt = $("#retry"); if (rt) rt.onclick = () => load();
     return;
   }
-  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal, learner, coverage, evening, alerts, betLegs, news, betRet, recAct] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal, learner, coverage, evening, alerts, betLegs, news, betRet, recAct, betSrc] = q.map(r => r.data);
   const acctOf = {}, bonusOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; bonusOf[a.bet_id] = !!a.bonus; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
@@ -599,7 +600,8 @@ async function loadNow() {
     if (!m[k] || rank[f.level] > rank[m[k].level]) m[k] = f; });
   const betReturn = {}; (betRet || []).forEach(e => { (betReturn[e.bet_id] = betReturn[e.bet_id] || {})[e.kind] = true; });
   const actOf = {}; (recAct || []).forEach(x => { actOf[x.rec_id] = x; });
-  full = { actOf, betReturn, newsRec, newsLeg, legsOf, alerts: alerts || [], evening: evening || [], coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [], soloOf, failed };
+  const srcOf = {}; (betSrc || []).forEach(x => { srcOf[x.bet_id] = x; });
+  full = { srcOf, actOf, betReturn, newsRec, newsLeg, legsOf, alerts: alerts || [], evening: evening || [], coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [], soloOf, failed };
   const firstRun = !localStorage.getItem("introSeen");
   if (!firstRun) celebrate(results);   // no confetti over the intro
   refreshLive();
@@ -763,15 +765,16 @@ function render() {
       const mu = () => { document.removeEventListener("pointermove", mm); document.removeEventListener("pointerup", mu); document.body.style.userSelect = ""; end(); };
       document.addEventListener("pointermove", mm); document.addEventListener("pointerup", mu); });
   });
-  app.querySelectorAll("[data-bonus]").forEach(b => b.onclick = () => placeSheet(b.dataset.bonus, { bonus: true, book: b.dataset.book }));
+  app.querySelectorAll("[data-bonus]").forEach(b => b.onclick = () => placeSheet(b.dataset.bonus, { from: "app", bonus: true, book: b.dataset.book }));
   app.querySelectorAll("details.setg").forEach(d => d.ontoggle = () => { setOpen[d.dataset.gk] = d.open; });
+  app.querySelectorAll("[data-src]").forEach(b => b.onclick = e => { e.stopPropagation(); srcSheet(b.dataset.src); });
   app.querySelectorAll("[data-settle]").forEach(b => b.onclick = () => settleSheet(b.dataset.settle));
   app.querySelectorAll("[data-betret]").forEach(b => b.onclick = () => { const x = data.results.find(r => r.bet_id === b.dataset.betret);
     if (x) bonusSheet(true, data.acctOf[x.bet_id] || "sportsbet", { amount: Number(x.stake), note: "Bet return " + x.bet_id, betId: x.bet_id }); });
-  const pbBtn = $("#placepb"); if (pbBtn) pbBtn.onclick = () => placeSheet("pb");
-  app.querySelectorAll("[data-fun]").forEach(b => b.onclick = () => placeSheet(b.dataset.fun, { stake: 3 }));
-  app.querySelectorAll("[data-ou]").forEach(b => b.onclick = () => placeSheet(b.dataset.ou, { stake: Number(b.dataset.stake) }));
-  app.querySelectorAll("[data-bonuspb]").forEach(b => b.onclick = () => placeSheet("pb", { bonus: true }));
+  const pbBtn = $("#placepb"); if (pbBtn) pbBtn.onclick = () => placeSheet("pb", { from: "app" });
+  app.querySelectorAll("[data-fun]").forEach(b => b.onclick = () => placeSheet(b.dataset.fun, { from: "app", stake: 3 }));
+  app.querySelectorAll("[data-ou]").forEach(b => b.onclick = () => placeSheet(b.dataset.ou, { from: "app", stake: Number(b.dataset.stake) }));
+  app.querySelectorAll("[data-bonuspb]").forEach(b => b.onclick = () => placeSheet("pb", { from: "app", bonus: true }));
   const an = app.querySelector("details.an"); if (an) an.ontoggle = () => { anOpen = an.open; };
   const fs = app.querySelector("details.funsec:not(.ressec):not(.nostk)"); if (fs) fs.ontoggle = () => { funOpen = fs.open; };
   const rsx = app.querySelector("details.ressec"); if (rsx) rsx.ontoggle = () => { resOpen = rsx.open; };
@@ -793,18 +796,18 @@ function render() {
     gm.onclick = () => { const xs = ids(); if (xs.length < 2) return;
       // A multi of good value legs: stake no more than the smallest leg's own stake.
       const st = Math.min(...xs.map(id => Number((data.today.find(r => String(r.rec_id) === id) || {}).suggested_stake) || 0));
-      gvTicked.clear(); placeSheet(xs[0], { legs: xs.slice(1), stake: capStake(Math.max(MIN_STAKE, st)) || undefined }); }; }
+      gvTicked.clear(); placeSheet(xs[0], { from: "build", legs: xs.slice(1), stake: capStake(Math.max(MIN_STAKE, st)) || undefined }); }; }
   const fm = $("#funmulti");
   if (fm) { const ticked = () => [...app.querySelectorAll(".funtick:checked")].map(c => c.value);
     app.querySelectorAll(".funtick").forEach(c => c.onchange = () => { const n = ticked().length; fm.disabled = n < 2; fm.textContent = n < 2 ? "Tick 2 or more to make a multi" : `Make a ${n}-leg multi`; });
-    fm.onclick = () => { const ids = ticked(); if (ids.length >= 2) placeSheet(ids[0], { legs: ids.slice(1), stake: 3 }); }; }
+    fm.onclick = () => { const ids = ticked(); if (ids.length >= 2) placeSheet(ids[0], { from: "build", legs: ids.slice(1), stake: 3 }); }; }
   app.querySelectorAll("[data-vmulti],[data-fmulti],[data-tmulti]").forEach(b => { const ids = (b.dataset.vmulti || b.dataset.fmulti || b.dataset.tmulti).split(",");
-    b.onclick = () => placeSheet(ids[0], { book: b.dataset.book, legs: ids.slice(1), stake: Number(b.dataset.stake), kind: b.dataset.vmulti ? "value multi" : b.dataset.tmulti ? "totals multi" : "fun multi" }); });
+    b.onclick = () => placeSheet(ids[0], { from: "app", book: b.dataset.book, legs: ids.slice(1), stake: Number(b.dataset.stake), kind: b.dataset.vmulti ? "value multi" : b.dataset.tmulti ? "totals multi" : "fun multi" }); });
   app.querySelectorAll("[data-vmhide]").forEach(b => b.onclick = () => {
     const h = hiddenVM(); h[b.dataset.vmhide] = b.dataset.until || null; localStorage.setItem(VMKEY, JSON.stringify(h)); render(); toast("Value multi hidden"); });
   const vms = $("#vmshow"); if (vms) vms.onclick = () => { localStorage.removeItem(VMKEY); render(); };
   app.querySelectorAll("[data-bonusmulti]").forEach(b => { const ids = b.dataset.bonusmulti.split(",");
-    b.onclick = () => placeSheet(ids[0], { bonus: true, book: b.dataset.book, legs: ids.slice(1) }); });
+    b.onclick = () => placeSheet(ids[0], { from: "app", bonus: true, book: b.dataset.book, legs: ids.slice(1) }); });
   const sbt = $("#seebets"); if (sbt) sbt.onclick = () => goTab("bets");
   const other = $("#other"); if (other) other.onclick = () => pickSheet();
   ["mkmulti", "mkmulti2"].forEach(id => { const b = $("#" + id); if (b) b.onclick = () => pickSheet({ multi: true }); });
@@ -1647,7 +1650,7 @@ function renderTodayInner() {
 const RES = { won: "Won", lost: "Lost", void: "Void", cashed_out: "Cashed out", half_won: "Half won", half_lost: "Half lost" };
 function renderBets() {
   const tot = data.results.reduce((s, b) => s + Number(b.profit || 0), 0);
-  let h = `<h2>Open</h2>` + (data.open.length ? data.open.map(b => `<div class="card${b.bet_type === "powerball" ? " pb" : ""}" data-open="${esc(b.bet_id)}"><div class="row"><div class="sel">${ico(data.compOf[b.bet_id])}${esc(betTitle(b))}</div><span class="muted" style="white-space:nowrap">${esc(day(b.placed_at))}${data.accts.length > 1 ? "<br>" + bookTag(data.acctOf[b.bet_id]) : ""}</span></div>${liveLegs(b) || legList(b)}
+  let h = `<h2>Open</h2>` + (data.open.length ? data.open.map(b => `<div class="card${b.bet_type === "powerball" ? " pb" : ""}" data-open="${esc(b.bet_id)}"><div class="row"><div class="sel">${ico(data.compOf[b.bet_id])}${esc(betTitle(b))}</div><span class="muted" style="white-space:nowrap">${esc(day(b.placed_at))}${data.accts.length > 1 ? "<br>" + bookTag(data.acctOf[b.bet_id]) : ""}</span></div>${srcTag(b.bet_id)}${liveLegs(b) || legList(b)}
      <div class="nums"><div><span>${data.bonusOf[b.bet_id] ? "Bonus bet" : "Stake"}</span> <b>${money(b.stake)}</b></div><div><span>Odds</span> <b>${odds(b.price)}</b></div><div><span>${data.bonusOf[b.bet_id] ? "Pays if it wins" : "Returns"}</span> <b>${money(data.bonusOf[b.bet_id] ? b.stake * (b.price - 1) : b.stake * b.price)}</b></div></div>
      ${data.openLegs.some(l => l.bet_id === b.bet_id) ? "" : `<button class="ghost small" style="margin-top:10px" data-settle="${esc(b.bet_id)}">Mark result</button>`}</div>`).join("")
     : `<div class="card empty">No open bets.</div>`);
@@ -1692,6 +1695,52 @@ function setKey(t, by = setBy()) {
   const today = sydToday(), yest = new Date(Date.parse(today + "T12:00:00Z") - 864e5).toISOString().slice(0, 10);
   return [ymd, ymd === today ? "Today" : ymd === yest ? "Yesterday" : d.toLocaleDateString("en-AU", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" })];
 }
+// Whose idea was the bet (his choice 24/12): "app" = suggested and bet as suggested, "changed" = started from an app pick, "own" = his.
+// Worked out when a bet is saved, stored with set_bet_source, guessed by v_bet_source for older bets. How it works explains these rules.
+const SRC = { app: "App pick", changed: "Changed", own: "My own" };
+const srcTag = id => { const x = (full.srcOf || {})[id]; return x && SRC[x.source] ? `<button class="srct ${x.source}" data-src="${esc(id)}" aria-label="${SRC[x.source]}. Change this label">${SRC[x.source]}${x.guessed ? "?" : ""}</button>` : ""; };
+// Well over the suggestion: more than half as much again, and at least $1 more (so rounding $1.05 up to $2 is fine).
+const wellOver = (stake, sugg) => !(sugg > 0) || (stake > sugg * 1.5 && stake - sugg >= 1);
+// from: "app" = a card or button that suggests this exact bet, "build" = he ticked the legs himself, nothing = found with the search.
+function betSource({ first, from, offered = [], legs = [], moved, stake, sugg, price, bonus }) {
+  if (!first) return "own";
+  if (from === "build") return "changed";
+  const gv = x => x.tier === "GOOD_VALUE", fun = x => funList().some(y => y.rec_id === x.rec_id) || (overUnder() || {}).rec_id === x.rec_id;
+  if (from !== "app" && !(legs.length === 1 && (gv(first) || fun(first)))) return legs.some(gv) ? "changed" : "own";
+  const key = xs => xs.map(String).sort().join();
+  if (key(legs.map(x => x.rec_id)) !== key(offered) || moved) return "changed";
+  if (bonus) return "app";   // a bonus bet is used whole, so its size says nothing
+  if (wellOver(stake, sugg)) return "changed";
+  return legs.length === 1 && gv(first) && first.worth_it_at && price < Number(first.worth_it_at) ? "changed" : "app";
+}
+const saveSource = (bid, src) => sb.rpc("set_bet_source", { p_bet_id: bid, p_source: src });
+function srcSheet(id) {
+  const x = full.srcOf[id], b = [...(full.open || []), ...(full.results || [])].find(y => y.bet_id === id);
+  openSheet(`<div class="sel">Whose bet was this?</div><div class="muted" style="margin-top:4px">${b ? esc(betTitle(b)) + ". " : ""}${x.guessed ? "The app guessed this one, because the bet was saved before labels. Tap the right one to confirm it." : "Tap a label to change it."}</div>
+    ${[["app", "The app suggested it and you bet it as suggested."], ["changed", "You started from an app pick, then changed the legs, the line or the stake."], ["own", "Your own idea."]].map(([k, t]) =>
+      `<button class="ghost srcopt${x.source === k ? " on" : ""}" data-pick="${k}" aria-pressed="${x.source === k}"><b>${SRC[k]}</b><span class="game">${t}</span></button>`).join("")}
+    <button class="ghost" style="width:100%;margin-top:8px" id="srcno">Cancel</button><div class="err" id="srcerr"></div>`);
+  $("#srcno").onclick = closeSheet;
+  $("#sheet").querySelectorAll("[data-pick]").forEach(p => p.onclick = async () => {
+    const { error } = await saveSource(id, p.dataset.pick);
+    if (error) return ($("#srcerr").textContent = error.message);
+    full.srcOf[id] = { ...x, source: p.dataset.pick, guessed: false }; closeSheet(); render(); toast("Label saved"); });
+}
+// Results: his calls against the app's, for the chosen period.
+function vsApp(rs) {
+  const of = b => (full.srcOf || {})[b.bet_id];
+  if (!rs.some(of)) return "";
+  const clv = {}; (full.betClv || []).forEach(c => { clv[c.bet_id] = Number(c.clv); });
+  const st = f => { const x = rs.filter(b => of(b) && f(of(b))), cash = x.reduce((a, b) => a + cashStake(b), 0), pl = x.reduce((a, b) => a + Number(b.profit || 0), 0), c = x.map(b => clv[b.bet_id]).filter(v => v != null && !isNaN(v));
+    return { n: x.length, w: x.filter(b => Number(b.profit) > 0).length, cash, pl, roi: cash ? pl / cash : null, c: c.length ? c.reduce((a, b) => a + b, 0) / c.length : null, cn: c.length }; };
+  const A = st(x => x.source === "app"), C = st(x => x.source === "changed"), O = st(x => x.source === "own");
+  const rows = [["App picks", A], ["· good value", st(x => x.source === "app" && !x.fun)], ["· just for fun", st(x => x.source === "app" && x.fun)], ["Changed", C], ["My own", O]].filter(([t, k]) => k.n || !t.startsWith("·"));
+  const cl = [["app picks", A], ["changed", C], ["my own", O]].filter(([, k]) => k.cn), few = Math.min(A.n, C.n + O.n) < 50;
+  return `<h2>You vs the app</h2><div class="card" id="vsapp"><table><tr><th></th><th>Bets</th><th>Won</th><th>Profit</th><th>Return</th></tr>${rows.map(([t, k]) =>
+    `<tr><td>${t}</td><td>${k.n}</td><td>${k.n ? k.w : "-"}</td><td class="${k.pl > 0 ? "won" : k.pl < 0 ? "lost" : ""}">${k.n ? `<b>${k.pl > 0 ? "+" : k.pl < 0 ? "-" : ""}${money(Math.abs(k.pl))}</b>` : "-"}</td><td>${k.roi == null ? "-" : pct(k.roi)}</td></tr>`).join("")}</table>
+    ${cl.length ? `<div class="game" style="margin-top:8px">Against the closing price: ${cl.map(([t, k]) => `${t} <b class="${k.c >= 0 ? "won" : "lost"}">${pct(k.c)}</b> (${k.cn})`).join(" · ")}</div>` : ""}
+    <div class="muted" style="margin-top:8px;font-size:13px">${few ? "Too early to call. Luck decides small groups, so wait for about 50 bets on each side." : "Return is profit for each cash dollar staked."}${rs.some(b => (of(b) || {}).guessed) ? " A ? on a label means the app guessed it. Tap a label on any bet to fix it." : ""}</div></div>`;
+}
 // Bet return: a covered multi that lost on exactly one leg (or a typed-in one with no legs to check) earns a bonus bet.
 function betReturnDue(b) {
   const br = (full.betReturn || {})[b.bet_id];
@@ -1704,7 +1753,7 @@ function betReturnDue(b) {
 const betRetLine = b => { const d = betReturnDue(b); if (!d) return "";
   return d.claimed ? `<div class="game">Bet return: bonus bet added</div>`
     : `<div class="game" style="color:var(--lean)">${d.sure ? "One leg failed: your bet return is due." : "Bet return ticked: if just one leg failed, add the bonus bet."} <button class="ghost small" data-betret="${esc(b.bet_id)}">Add bonus bet</button></div>`; };
-const setRow = b => `<tr data-bet="${esc(b.bet_id)}"><td>${esc(betTitle(b))}${legLines(b.bet_id)}${betRetLine(b)}<div class="game">${esc(day(b.settled_at))} <button class="ghost small amend" data-settle="${esc(b.bet_id)}">Amend</button></div></td><td>${odds(b.price)}</td><td>${money(b.stake)}${data.bonusOf[b.bet_id] ? '<div class="game">bonus</div>' : ""}</td><td class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}<div class="game">${RES[b.result] || b.result}</div></td></tr>`;
+const setRow = b => `<tr data-bet="${esc(b.bet_id)}"><td>${esc(betTitle(b))}${legLines(b.bet_id)}${betRetLine(b)}<div class="game">${srcTag(b.bet_id)}${esc(day(b.settled_at))} <button class="ghost small amend" data-settle="${esc(b.bet_id)}">Amend</button></div></td><td>${odds(b.price)}</td><td>${money(b.stake)}${data.bonusOf[b.bet_id] ? '<div class="game">bonus</div>' : ""}</td><td class="${Number(b.profit) > 0 ? "won" : Number(b.profit) < 0 ? "lost" : "void"}">${Number(b.profit) > 0 ? "+" : ""}${money(b.profit)}<div class="game">${RES[b.result] || b.result}</div></td></tr>`;
 function settledHtml() {
   let h = `<h2>Settled</h2>`;
   const list = data.results.filter(r => inPeriod(r.settled_at));
@@ -2146,6 +2195,7 @@ function renderResults() {
   if (kr.length > 1) h += `<h2>By bet type</h2><div class="card"><table><tr><th></th><th>Bets</th><th>Won</th><th>Staked</th><th>Profit</th></tr>${kr.map(([t, n, w, st, pl]) =>
     `<tr><td>${t}</td><td>${n}</td><td>${w}</td><td>${money(st)}</td><td class="${pl >= 0 ? "won" : "lost"}"><b>${pl > 0 ? "+" : pl < 0 ? "-" : ""}${money(Math.abs(pl))}</b></td></tr>`).join("")}</table>
     <div class="muted" style="margin-top:8px;font-size:13px">A multi multiplies each bookie's margin, so it loses more often than it feels. Keep multis small.</div></div>`;
+  h += vsApp(rs);
   h += `<h2>Profit over time</h2><div class="card">${profitChart(rs)}</div>`;
   h += `<h2>Week by week</h2><div class="card">${weekBars()}</div>`;
   // Winnings, losses and net for this week, month and year (bonus bets count their winnings only).
@@ -2297,6 +2347,7 @@ function chalSheet(ids, book, stake, bonus, run, step) {
     if (bonus) { const c = (full.bonusHeld || []).filter(x => x.account === book).sort((a, b) => Math.abs(a.amount - s) - Math.abs(b.amount - s))[0];
       if (c) await sb.rpc("close_bonus", { p_bonus_id: Number(c.bonus_id), p_kind: "used", p_bet_id: bid }); }
     await sb.rpc("add_challenge_bet", { p_bet_id: bid, p_run: run, p_step: step });
+    await saveSource(bid, bonus || !wellOver(s, Number(stake)) ? "app" : "changed");
     await savedGo(bid, legs, legs.length > 1 ? "multi" : "single");
   };
 }
@@ -2473,12 +2524,18 @@ function placeSheet(id, opt = {}) {
       p_competition: id ? null : $("#pc").value,
       p_account: $("#pa") ? $("#pa").value : acct, p_bonus: bonusBet, ...(multiArgs || {}),
       ...(Object.keys(lines).length ? { p_lines: lines } : {}) };
+    // Whose idea it was. A Power Ball leg that had already started couldn't be bet, so leaving it out isn't a change.
+    const pbCould = id === "pb" ? legs.filter(l => new Date(l.start_time) > new Date() || pbTicked().includes(l)) : [];
+    const src = betSource(id === "pb" ? { first: legs[0], from: opt.from, offered: pbCould.map(l => l.rec_id), legs: pbTicked(), stake: s, sugg: Number(legs[0].suggested_stake), price: p, bonus: bonusBet }
+      : { first: r, from: opt.from, offered: [id, ...(opt.from === "app" ? opt.legs || [] : [])], legs: r ? [r, ...legsX] : [], moved: Object.keys(lines).length > 0,
+        stake: s, sugg: opt.stake != null ? Number(opt.stake) : r && r.tier !== "GOOD_VALUE" ? 3 : sugg, price: p, bonus: bonusBet });
     $("#pgo").disabled = true;
     const usedId = bonusBet && $("#pbid") ? $("#pbid").value : "";
     const { data: bid, error } = await sb.rpc("log_bet", args);
     if (error) { $("#pgo").disabled = false; return ($("#perr").textContent = error.message); }
     if (usedId) await sb.rpc("close_bonus", { p_bonus_id: Number(usedId), p_kind: "used", p_bet_id: bid });
     if ($("#bret").checked) await sb.from("bet_return_events").insert({ bet_id: bid, kind: "covered" });
+    await saveSource(bid, src);
     if (opt.challenge) await sb.rpc("add_challenge_bet", { p_bet_id: bid, p_run: opt.challenge.run, p_step: opt.challenge.step });
     await savedGo(bid, (args.p_rec_ids || []).map(findRec), args.p_bet_type);
   };
@@ -2786,6 +2843,7 @@ function aboutSheet() {
     ${howMore("Your loss limit", `<p>The limit counts from your best point this month, so it protects winnings too. Once you drop that far, suggestions stop until the 1st.</p><p>Open bets count as if they could all lose. If they'd use up the limit, Today shows no stakes until some settle. You can change the limit in My account.</p>`)}
     ${howMore("Fun bets", `<p>These are entertainment. They usually lose a little on average, and they aren't Good value picks.</p><ul><li><b>Over/under:</b> one basketball total a day, $2 at most.</li><li><b>Fun picks:</b> near-fair bets, $3 or less each.</li><li><b>Power Ball:</b> a daily multi, usually 5 or 6 legs, that wins about 1 time in 25. The card shows the real chance.</li><li><b>Multis:</b> each leg adds more of the bookie's margin. Singles are the better bet.</li></ul>`)}
     ${howMore("Our own models and the learning system", `<p>We run our own models for NBA player points, NBL and EPL. They don't set the fair price or your stake. We record what they say and compare it with the results.</p><p>The learning system checks the results every morning. For now it can only tune the team ratings inside our NBL and EPL models, and only after a change has clearly worked on new games. It doesn't change fair prices or stakes.</p>`)}
+    ${howMore("Your bets and the app's", `<p>Every bet gets a label when you save it.</p><ul><li><b>App pick:</b> the app suggested it and you bet it as suggested.</li><li><b>Changed:</b> you started from an app pick, then added or dropped a leg, took another line, staked well over the suggestion, took less than the lowest price to accept, or bet it when the app said no stake.</li><li><b>My own:</b> your own idea.</li></ul><p>Multis you build yourself from Good value or fun picks count as Changed. Results compares the three under You vs the app. A ? means the app guessed the label on an older bet. Tap any label to fix it.</p>`)}
     ${howMore("Is it working yet?", `<p>Not proven. A small edge takes hundreds of bets to show up. Every pick gets settled, whether you bet it or not, and we compare our prices with the sharp price just before the game.</p><p>If recent picks stop beating that price, Today warns you. Your own bets are in Results.</p>`)}
     <p class="howp" style="margin-top:16px">${HELP}</p>
     <button class="ghost" style="width:100%;margin-top:8px" id="abintro">Show the 3-step intro</button>

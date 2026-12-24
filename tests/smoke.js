@@ -519,6 +519,39 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
     await p.click('nav >> text=My account'); await p.waitForTimeout(800); await p.click('#achpw'); await p.waitForTimeout(300);
     await p.fill('#np', 'newpassword1'); await p.click('#npsave'); await p.waitForTimeout(400);
     if (await p.locator('#sheetbg').isVisible()) fail(`${name} change password: sheet didn't close`);
+    // Whose bet: tags on open and settled bets, the comparison table, correcting a label, and the label saved with a new bet.
+    { const ps = await c.newPage(); ps.on('pageerror', e => errs.push(e.message)); await ps.addInitScript(() => { localStorage.setItem('introSeen', '1'); localStorage.removeItem('justPlaced'); });
+      await ps.goto('http://app.test/'); await ps.waitForTimeout(1500);
+      const saved = async (what, want, open, edit) => { await ps.click('nav >> text=Today'); await ps.waitForTimeout(700); await open(); await ps.waitForTimeout(300); if (edit) await edit();
+        await ps.evaluate(() => { globalThis.__lastSrc = null; }); await ps.click('#pgo'); await ps.waitForTimeout(700);
+        const got = await ps.evaluate(() => globalThis.__lastSrc && globalThis.__lastSrc.p_source); if (got !== want) fail(`${name} bet label, ${what}: ${got}, not ${want}`); };
+      const gv = () => ps.locator('.card.pc.hot [data-place]').first().click();
+      await saved('good value as suggested', 'app', gv);
+      await ps.reload(); await ps.waitForTimeout(1500);
+      await saved('good value at 10 times the stake', 'changed', gv, () => ps.fill('#ps', '12'));
+      await ps.reload(); await ps.waitForTimeout(1500);
+      await saved('good value under the lowest price', 'changed', gv, () => ps.fill('#pp', '1.2'));
+      await ps.reload(); await ps.waitForTimeout(1500);
+      await saved('over/under of the day', 'app', () => ps.click('[data-ou]'));
+      await ps.reload(); await ps.waitForTimeout(1500);
+      await saved('over/under on another line', 'changed', () => ps.click('[data-ou]'), () => ps.locator('.pline').first().fill('199.5'));
+      await ps.click('nav >> text=My bets'); await ps.waitForTimeout(700);
+      if (await ps.locator('main .srct.app').count() !== 1 || !(await ps.locator('main .srct.changed').innerText()).includes('Changed?')) fail(`${name} My bets: labels missing`);
+      await ps.screenshot({ path: path.join(out, `${name}_Labels.png`) });
+      await ps.locator('main .srct.changed').click(); await ps.waitForTimeout(300);
+      await ps.screenshot({ path: path.join(out, `${name}_LabelSheet.png`) });
+      await ps.click('[data-pick="own"]'); await ps.waitForTimeout(400);
+      if ((await ps.locator('main .srct.own').innerText()).trim() !== 'My own') fail(`${name} My bets: label not corrected`);
+      await ps.click('nav >> text=Results'); await ps.waitForTimeout(900);
+      const vs = await ps.locator('#vsapp').innerText();
+      if (!/App picks\s+2\s+2/.test(vs) || !/Changed\s+1\s+0/.test(vs) || !/My own\s+2\s+1/.test(vs) || !vs.includes('Too early to call')) fail(`${name} You vs the app: ${vs}`);
+      await ps.locator('#vsapp').scrollIntoViewIfNeeded(); await ps.screenshot({ path: path.join(out, `${name}_VsApp.png`) });
+      await ps.close();
+      // Before the database has labels: no tags, no table, nothing broken.
+      const pn = await c.newPage(); pn.on('pageerror', e => errs.push(e.message)); await pn.addInitScript(() => { globalThis.__NOSRC = true; localStorage.setItem('introSeen', '1'); });
+      await pn.goto('http://app.test/'); await pn.waitForTimeout(1500); await pn.click('nav >> text=Results'); await pn.waitForTimeout(700);
+      if (await pn.locator('.srct, #vsapp').count()) fail(`${name} labels shown without data`);
+      await pn.close(); }
     // Bookie logos: each listed one has a file that loads, and the name shows when a file is missing.
     { const src = fs.readFileSync(path.join(root, 'app.js'), 'utf8'), keys = JSON.parse(src.match(/BOOK_LOGO = new Set\((\[[^\]]*\])\)/)[1]);
       const gone = keys.filter(k => !fs.existsSync(path.join(root, 'books', k + '.png')));
