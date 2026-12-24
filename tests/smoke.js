@@ -87,7 +87,8 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
         await p2.waitForTimeout(1200); await p2.locator('#sheet').screenshot({ path: path.join(out, `${name}_About.png`) });
         await p2.click('[data-ex=fav]'); await about('favourite', '#hv', 'It wins about 80 in 100');
         const det = (await p2.locator('#sheet').textContent()).toLowerCase();
-        for (const w of ['the learning system', 'your loss limit', 'is it working yet?']) if (!det.includes(w)) fail(`${name} about: "${w}" missing`); }
+        if (!/next price check: about|price check is due any minute/.test(det)) fail(`${name} about: no live next check`);
+        for (const w of ['the learning system', 'your loss limit', 'when prices are checked', 'about 14 times a day', 'when alerts are sent', 'check your bet:', 'is it working yet?']) if (!det.includes(w)) fail(`${name} about: "${w}" missing`); }
       if ((await p2.locator('#sheet').innerText()).toLowerCase().includes('track record')) fail(`${name} non-owner: track record link shown`);
       await p2.goto('http://app.test/record.html'); await p2.waitForTimeout(1200);
       const rp = (await p2.locator('body').innerText()).toLowerCase();
@@ -140,6 +141,10 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       await pv.goto('http://app.test/'); await pv.waitForTimeout(1500);
       const bet = await pv.locator('[data-vmulti]').count(), wait = await pv.locator('#vmwait').count();
       if (old ? bet || !wait : !bet || wait) fail(`${name} value multi, ${old ? 'old' : 'fresh'} prices: bet ${bet}, wait ${wait}`);
+      // Every card with a bet or "I placed" button says when its price was checked and to confirm it with the bookie.
+      { const bare = await pv.evaluate(() => [...document.querySelectorAll('main .card')].filter(c => !c.querySelector('.card') && !c.closest('.wait')
+          && c.querySelector('[data-place],[data-vmulti],[data-tmulti],[data-fmulti],[data-ou],[data-chal],[data-bonus],[data-bonusmulti],[data-bonuspb],#placepb') && !/confirm/i.test(c.querySelector('.pnote')?.textContent || '')).map(c => c.textContent.slice(0, 60)));
+        if (bare.length) fail(`${name} price note missing (${old ? 'old' : 'fresh'} prices): ${bare.join(' | ')}`); }
       const ans = await pv.locator('.ans').innerText();
       if (old ? !ans.includes('No bet right now') || await pv.locator('.card.hot').count() : !ans.includes('worth placing now')) fail(`${name} answer line, ${old ? 'old' : 'fresh'} prices: ${ans}`);
       if (await pv.locator('.ans .radar').count() !== (old ? 1 : 0)) fail(`${name} radar: wrong on ${old ? 'a no bet' : 'a bet'} day`);
