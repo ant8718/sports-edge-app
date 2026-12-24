@@ -63,6 +63,8 @@ if (globalThis.__TIGHT) D.v_limit = { ...D.v_limit, used: Number(D.v_limit.limit
 if (globalThis.__OLD) D.v_today = D.v_today.map(r => ({ ...r, created_at: new Date(now-3*H).toISOString() }));
 // __OUALERT: today's fun alert was about a total that isn't the best one now.
 if (globalThis.__OUALERT) D.v_alerts = [{log_id:20,kind:"funpick",ref:"x",title:"Over/under of the day",body:"Over 221.5 at 1.91 (Boston Celtics v Miami Heat). Just for fun: $2.00 at most.",sent_at:new Date(now-6e4).toISOString()}];
+// __NEWSALERT: late news on an open bet, and on one that has settled.
+if (globalThis.__NEWSALERT) D.v_alerts = [["1|team|x","BET-PBX"],["2|team|y","BET-GONE"]].map(([ref,bet],i) => ({log_id:30-i,kind:"news_leg",ref,title:"Check your bet: Detroit Pistons",body:bet+": Cade Cunningham (Detroit Pistons) ruled out after our price. Knee.",sent_at:new Date(now-(i+1)*3e6).toISOString()}));
 if (globalThis.__LIMIT) D.v_limit = { ...D.v_limit, used: 100 };
 function q(name){ const o={_d:D[name],select(){return o},not(){return o},neq(){return o},or(){return o},gt(){return o},order(){return o},limit(){return o},
   maybeSingle(){return Promise.resolve(o._r())}, then(r){return Promise.resolve(o._r()).then(r)},

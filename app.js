@@ -353,8 +353,11 @@ function alertGone(a) {
   if (k === "good_value") { const r = alertRec(a); return r && data.soloOf[r.rec_id] ? "placed, it's in My bets" : "gone: the price moved or the game started"; }
   if (k === "powerball") return data.pb.some(r => data.betOf[r.rec_id]) ? "placed, it's in My bets" : "gone: a newer Power Ball replaced it or the games started";
   if (k === "funpick") { const r = alertedPick(a, data.today); return r && data.betOf[r.rec_id] ? "placed, it's in My bets" : "gone: the price moved or the game started"; }
+  if (k === "news_leg") return "that bet has settled";
   return "";
 }
+// The bet a "Check your bet" alert is about: its words start with the bet's id ("BET-20261223-03: ...").
+const alertBet = a => (String(a.body || a.ref).match(/^(BET-[\w-]+)/) || [])[1];
 // Where an alert points, while it's still current. An alert's ref is the pick key (game|market|side|line), or a rec_id for older ones.
 const pickKeyOf = r => `${r.event_id}|${r.market}|${r.selection}|${r.line == null ? "" : String(Number(r.line))}`;
 const sideOf = k => String(k).split("|").slice(0, 3).join("|");
@@ -368,6 +371,7 @@ function alertLive(a) {
   if (k === "good_value") { const r = alertRec(a); return !!r && !data.soloOf[r.rec_id]; }
   if (k === "powerball") return data.pb.length > 0 && !data.pb.some(r => data.betOf[r.rec_id]) && Date.now() - new Date(a.sent_at || 0).getTime() < 36 * 36e5;
   if (k === "funpick") { const r = overUnder(); return !!r && alertedPick(a, [r]) === r; }
+  if (k === "news_leg") return data.open.some(b => b.bet_id === alertBet(a));
   return k === "settled" || k === "quiet" || k === "weekly" || (k === "health" && isAdmin);
 }
 function goTab(t) { const b = $(`#nav [data-tab=${t}]`); sport = "all"; if (tab !== t && b) b.click(); else render(); }
@@ -395,6 +399,10 @@ function goAlert(a) {
     if (k === "funpick") { goTab("today"); return scrollTo("#ou"); }
     funOpen = true; goTab("today");
     return scrollTo(() => { const b = $("#placepb") || $("#pbnoroom"); return b && b.closest(".card"); });
+  }
+  if (k === "news_leg") {   // late news on an open bet: go to that bet
+    if (!alertLive(a)) return alertsSheet(a);
+    goTab("bets"); return scrollTo(`.card[data-open="${alertBet(a)}"]`);
   }
   if (k === "settled") {   // open the drop-down that holds the bet, then go to it
     const b = data.results.find(x => x.bet_id === a.ref);
@@ -1629,7 +1637,7 @@ function renderTodayInner() {
 const RES = { won: "Won", lost: "Lost", void: "Void", cashed_out: "Cashed out", half_won: "Half won", half_lost: "Half lost" };
 function renderBets() {
   const tot = data.results.reduce((s, b) => s + Number(b.profit || 0), 0);
-  let h = `<h2>Open</h2>` + (data.open.length ? data.open.map(b => `<div class="card${b.bet_type === "powerball" ? " pb" : ""}"><div class="row"><div class="sel">${ico(data.compOf[b.bet_id])}${esc(betTitle(b))}</div><span class="muted" style="white-space:nowrap">${esc(day(b.placed_at))}${data.accts.length > 1 ? "<br>" + esc(bookName(data.acctOf[b.bet_id])) : ""}</span></div>${liveLegs(b) || legList(b)}
+  let h = `<h2>Open</h2>` + (data.open.length ? data.open.map(b => `<div class="card${b.bet_type === "powerball" ? " pb" : ""}" data-open="${esc(b.bet_id)}"><div class="row"><div class="sel">${ico(data.compOf[b.bet_id])}${esc(betTitle(b))}</div><span class="muted" style="white-space:nowrap">${esc(day(b.placed_at))}${data.accts.length > 1 ? "<br>" + esc(bookName(data.acctOf[b.bet_id])) : ""}</span></div>${liveLegs(b) || legList(b)}
      <div class="nums"><div><span>${data.bonusOf[b.bet_id] ? "Bonus bet" : "Stake"}</span> <b>${money(b.stake)}</b></div><div><span>Odds</span> <b>${odds(b.price)}</b></div><div><span>${data.bonusOf[b.bet_id] ? "Pays if it wins" : "Returns"}</span> <b>${money(data.bonusOf[b.bet_id] ? b.stake * (b.price - 1) : b.stake * b.price)}</b></div></div>
      ${data.openLegs.some(l => l.bet_id === b.bet_id) ? "" : `<button class="ghost small" style="margin-top:10px" data-settle="${esc(b.bet_id)}">Mark result</button>`}</div>`).join("")
     : `<div class="card empty">No open bets.</div>`);

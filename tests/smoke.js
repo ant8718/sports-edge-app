@@ -256,6 +256,23 @@ const fail = (m) => { failed++; console.log('FAIL ' + m); };
       const gv = p.locator('.card.pc.hot').first();
       if (!(await gv.count()) || !(await gv.locator('a.openbk2').isVisible()) || !(await gv.locator('[data-place]').isVisible())) fail(`${name} GV card: bookie link or I placed it hidden on the closed card`);
       if (await p.locator('.card.pc.wait .grid3').count()) fail(`${name} waiting card: shows a stake`); }
+    // Late news on an open bet: listed under the bell, and tapping it (there or on the phone) lands on that bet.
+    { const pn = await c.newPage(), en = [];
+      pn.on('pageerror', e => en.push(e.message));
+      await pn.addInitScript(() => { globalThis.__NEWSALERT = true; localStorage.setItem('introSeen', '1'); });
+      const onBet = () => pn.locator('.card.flash[data-open="BET-PBX"]').isVisible();
+      await pn.goto('http://app.test/#alert=' + encodeURIComponent('news_leg:1|team|x')); await pn.waitForTimeout(1800);
+      if (!(await onBet())) fail(`${name} bet news alert: tap didn't land on the bet`);
+      await pn.goto('http://app.test/?r=2'); await pn.waitForTimeout(1500);
+      await pn.click('#bell'); await pn.waitForTimeout(400);
+      const rows = pn.locator('#sheet .alrow');
+      if (await rows.count() !== 2) fail(`${name} bell: bet news alerts not listed`);
+      else if (!(await rows.nth(1).innerText()).includes('that bet has settled')) fail(`${name} bell: settled bet's news has no reason`);
+      await pn.screenshot({ path: path.join(out, `${name}_BellNews.png`) });
+      await rows.nth(0).click(); await pn.waitForTimeout(600);
+      if (!(await onBet())) fail(`${name} bell: bet news row didn't open the bet`);
+      if (en.length) fail(`${name} bet news errors: ${en.join(' | ')}`);
+      await pn.evaluate(() => localStorage.removeItem('alertsSeen')); await pn.close(); }
     // The daily over/under alert: Today keeps the pick that was sent, and tapping the alert lands on it.
     { const po = await c.newPage(); await po.addInitScript(() => { globalThis.__OUALERT = true; localStorage.setItem('introSeen', '1'); });
       await po.goto('http://app.test/#alert=funpick%3Ax'); await po.waitForTimeout(2000);
