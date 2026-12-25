@@ -467,6 +467,34 @@ async function multiFlow(p, name, tight) {
       const got = await pc.locator('.ans').innerText();
       if (!got.includes(want)) fail(`${name} price check, priced ${at}: "${got}"`);
       await pc.close(); }
+    // Today left open (Sydney, 26 Dec): a 1 PM game priced at 10:35 AM. The bet goes by itself once the price is 2 hours old, with no check
+    // left to promise, and goes again once the game starts. A player points pick isn't promised a game line check either.
+    { const cg = await b.newContext(opt); await routes(cg); const pg = await cg.newPage(); pg.on('pageerror', e => errs.push(e.message));
+      await pg.clock.install({ time: new Date('2026-12-26T00:30:00Z') });
+      await pg.addInitScript(() => { globalThis.__EXPIRE = true; localStorage.setItem('introSeen', '1'); localStorage.setItem('seenWins', '["zzz"]'); });
+      await pg.goto('http://app.test/'); await pg.waitForSelector('.ans'); const txt = () => pg.locator('main').innerText();
+      if (!(await txt()).includes('2 bets worth placing now')) fail(`${name} left open: no bets at the start: ${(await txt()).slice(0, 300)}`);
+      await pg.locator('.card.pc .more-t').first().click(); await pg.clock.runFor(10 * 60e3);
+      if (!(await txt()).includes('(1 h ago)')) fail(`${name} left open: price age didn't move`);
+      if (!(await pg.locator('.card.pc.open').count())) fail(`${name} left open: the open card closed`);
+      await pg.clock.runFor(65 * 60e3); let x = await txt();
+      if (x.includes('worth placing now') || !x.includes("2 picks' prices are too old, with no check left before the game") || !x.includes('No more checks before this game, so skip it') || x.includes('We check again')) fail(`${name} left open: 12:45 PM shows ${x.slice(0, 400)}`);
+      await pg.clock.runFor(20 * 60e3); x = await txt();
+      if (x.includes('A Team to win')) fail(`${name} left open: a started game still shows`);
+      await cg.close(); }
+    // $1.50 of the loss limit is left with two Good value bets: together they stay inside it.
+    { const pr = await c.newPage(); await pr.addInitScript(() => { globalThis.__ROOM = true; localStorage.setItem('introSeen', '1'); }); await pr.goto('http://app.test/'); await pr.waitForSelector('.ans');
+      const st = (await pr.locator('.card.hot .grid3 div:first-child b').allInnerTexts()).map(x => Number(x.replace('$', ''))), sum = st.reduce((a, v) => a + v, 0);
+      if (!st.length || sum > 1.5 + 1e-9) fail(`${name} shared limit: stakes ${st} go over $1.50`);
+      if (await pr.locator('#ou').count()) fail(`${name} shared limit: over/under still has a stake`);
+      // Logging a bet under the lowest price warns, and still saves.
+      await pr.locator('.card.hot [data-place]').first().click(); await pr.fill('#pp', '1.5');
+      if (!(await pr.locator('#plow').innerText()).includes('below the lowest price to accept')) fail(`${name} low price: no warning`);
+      await pr.click('#paybonus'); if (await pr.locator('#plow').innerText()) fail(`${name} low price: warns on a bonus bet`);
+      await pr.click('#paycash'); await pr.fill('#pp', '3'); if (await pr.locator('#plow').innerText()) fail(`${name} low price: warns on a good price`);
+      await pr.fill('#pp', '1.5'); await pr.click('#pgo'); await pr.waitForTimeout(500);
+      if (!(await pr.evaluate(() => globalThis.__lastBet && globalThis.__lastBet.p_price === 1.5))) fail(`${name} low price: didn't save`);
+      await pr.close(); }
     // A newer version on the site: refreshing loads it, coming back to the app loads it once, but never over an open sheet.
     { const swv = fs.readFileSync(path.join(root, 'sw.js'), 'utf8').match(/CACHE = "([^"]+)"/)[1];
       if (!fs.readFileSync(path.join(root, 'app.js'), 'utf8').includes(`APP_V = "${swv}"`)) fail(`${name} APP_V in app.js and CACHE in sw.js differ`);
