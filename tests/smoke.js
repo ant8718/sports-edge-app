@@ -9,6 +9,9 @@ const stub = fs.readFileSync(path.join(__dirname, 'stub.js'), 'utf8');
 const espnSB = {events:[
  {id:"401",competitions:[{status:{type:{state:"post",shortDetail:"Final"}},competitors:[{homeAway:"home",score:"86",team:{displayName:"Detroit Pistons"}},{homeAway:"away",score:"109",team:{displayName:"Phoenix Suns"}}]}]},
  {id:"403",competitions:[{status:{type:{state:"in",shortDetail:"4:10 - 3rd"}},competitors:[{homeAway:"home",score:"70",team:{displayName:"Orlando Magic"}},{homeAway:"away",score:"88",team:{displayName:"Cleveland Cavaliers"}}]}]}]};
+// The real box score line of three players from Hawks at Kings, 25 Dec 2026.
+const nblSB = {events:[{id:"401875333",competitions:[{status:{type:{state:"post",completed:true,shortDetail:"Final"}},competitors:[{homeAway:"home",score:"97",team:{displayName:"Sydney Kings"}},{homeAway:"away",score:"98",team:{displayName:"Illawarra Hawks"}}]}]}]};
+const nblSum = {boxscore:{players:[{statistics:[{keys:["minutes","points","threePointFieldGoalsMade-threePointFieldGoalsAttempted","rebounds","assists","fouls"],athletes:[{athlete:{displayName:"Xavier Cooks"},stats:["32","20","0-0","8","4","0"]},{athlete:{displayName:"Kelan Martin"},stats:["27","14","3-7","4","0","2"]},{athlete:{displayName:"Harry Wessels"},didNotPlay:true,stats:[]}]}]}]}};
 const espnSum = {boxscore:{players:[{statistics:[{keys:["minutes","points","rebounds","assists","fouls"],athletes:[{athlete:{displayName:"Meleek Thomas"},stats:["15","8","3","2","1"]}]}]}]}};
 const types = { '.js':'application/javascript', '.html':'text/html', '.png':'image/png', '.webmanifest':'application/manifest+json' };
 // What each tab must show with the fake data
@@ -66,7 +69,7 @@ async function multiFlow(p, name, tight) {
     const routes = async c => {
     await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: stub }));
     await c.route('https://site.api.espn.com/**', r => r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
-      body: JSON.stringify(r.request().url().includes('summary') ? espnSum : espnSB) }));
+      body: JSON.stringify(r.request().url().includes('/nbl/') ? (r.request().url().includes('summary') ? nblSum : nblSB) : r.request().url().includes('summary') ? espnSum : espnSB) }));
     await c.route('http://app.test/**', r => {
       const rel = new URL(r.request().url()).pathname.replace(/^\/$/, '/index.html');
       const f = path.join(root, rel);
@@ -159,7 +162,11 @@ async function multiFlow(p, name, tight) {
       await pd.addInitScript(() => { globalThis.__DEAD = true; localStorage.setItem('introSeen', '1'); });
       await pd.goto('http://app.test/'); await pd.waitForSelector('.ans'); await pd.click('nav >> text=My bets'); await pd.waitForTimeout(700);
       const card = id => pd.locator(`.card[data-open="${id}"]`), has = async (id, w) => { const t = await card(id).innerText(); if (!t.includes(w)) fail(`${name} ${id}: "${w}" missing in ${t}`); };
-      await has('BET-DEAD', "1 leg can't win now. It settles as lost at the next results check.");
+      await has('BET-DEAD', "2 legs can't win now. It settles as lost at the next results check.");
+      await has('BET-DEAD', '8 reb, 20 pts, 32 min, 4 ast (needs 6+)');
+      await has('BET-DEAD', '3 threes, 14 pts, 27 min, 4 reb, 0 ast (needs 1+)');
+      await has('BET-DEAD', '0 threes, 20 pts');
+      await has('BET-DEAD', 'Not playing (DNP): leg should be void');
       await has('BET-STUCK', "the app can't check every leg");
       for (const id of ['BET-DEAD', 'BET-STUCK']) if (await card(id).locator('[data-settle]').count() !== 1) fail(`${name} ${id}: no Mark result`);
       if (await pd.getByText('It settles when the games finish').count()) fail(`${name} lost multi: old wording still shown`);
