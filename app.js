@@ -1,11 +1,16 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
+import { BOOKIES, countryName, zonesOf, zoneName, helpFor, helpLine, covered, findCountries, defaultZone, savedCountry, checked } from "./countries.js";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 const $ = s => document.querySelector(s);
 const app = $("#app");
-const TZ = "Australia/Sydney";
-const HELP = "Gambling Help Online 1800 858 858. Only bet what you can afford to lose.";
+// The country and time zone chosen in My account. Every time, day, week and month in the app uses TZ. The engine's own
+// schedule stays on Sydney time (SYD): see RUNS.
+const SYD = "Australia/Sydney";
+let { c: COUNTRY, z: TZ } = savedCountry();
+const setCountry = (c, z) => { ({ c: COUNTRY, z: TZ } = checked(c, z)); try { localStorage.setItem("country", JSON.stringify({ c: COUNTRY, z: TZ })); } catch (e) {} };
+const helpText = () => `${helpLine(COUNTRY)}. Only bet what you can afford to lose.`;
 let tab = "today";
 let data = {};
 
@@ -150,7 +155,12 @@ const teamOf = (comp, name) => {
 const badge = ([code, col]) => `<span class="ico tb" style="--tc:${col}">${code}</span>`;
 // The icon for a pick or leg: the team's badge when the selection is a team, otherwise the sport icon.
 const pico = r => { const t = r && (r.market === "h2h" || r.market === "spreads" || !r.market) ? teamOf(r.competition, r.selection) : null; return t ? badge(t) : ico(r.competition); };
-const BOOKS = { sportsbet: "Sportsbet", pointsbetau: "PointsBet", ladbrokes_au: "Ladbrokes", neds: "Neds", tab: "TAB", unibet: "Unibet", betr_au: "Betr", playup: "PlayUp" };
+const ALL_BOOKS = Object.assign({}, ...Object.values(BOOKIES));   // every country's, so past bets keep their bookie's name
+const BOOKS = Object.fromEntries(Object.entries(ALL_BOOKS).map(([k, [n]]) => [k, n]));
+const localBooks = (c = COUNTRY) => Object.keys(BOOKIES[c] || {});
+// The account to use when nothing else says which one: one from his country, Sportsbet if he has it.
+const mainAcct = () => { const xs = ((full && full.accts) || []).map(a => a.account), mine = xs.filter(b => localBooks().includes(b)), ys = mine.length ? mine : xs;
+  return !ys.length || ys.includes("sportsbet") ? "sportsbet" : ys[0]; };
 const bookName = b => BOOKS[b || "sportsbet"] || b;
 // Bookies with a logo file in books/. The logo stands in for the written name; the name stays as the image's alt text
 // (screen readers) and replaces the image if the file is missing or doesn't load. To add one: save books/<key>.png, list it here and in sw.js.
@@ -170,8 +180,7 @@ const cashStake = b => (data.bonusOf && data.bonusOf[b.bet_id]) ? 0 : Number(b.s
 const BOOK_COL = { sportsbet: "#1d6ef0", pointsbetau: "#e3263b", ladbrokes_au: "#d9262c", neds: "#f47b20", tab: "#00a651", unibet: "#14805e", betr_au: "#7c3aed", playup: "#0ea5e9" };
 const bookCol = b => BOOK_COL[b] || "#8fa1bd";
 // Each bookie's own site. On iPhone this opens their app if it's installed. We never sign in for him.
-const BOOK_URL = { sportsbet: "https://www.sportsbet.com.au/", pointsbetau: "https://pointsbet.com.au/", ladbrokes_au: "https://www.ladbrokes.com.au/",
-  neds: "https://www.neds.com.au/", tab: "https://www.tab.com.au/", unibet: "https://www.unibet.com.au/", betr_au: "https://www.betr.com.au/", playup: "https://www.playup.com.au/" };
+const BOOK_URL = Object.fromEntries(Object.entries(ALL_BOOKS).map(([k, [, host]]) => [k, `https://${host}/`]));
 // From the home-screen app, iPhone opens links in a sheet on top of the app; x-safari-https opens Safari itself (iOS 17+),
 // so he can switch between the app and the bookie. Falls back to a new tab elsewhere.
 const IOS_APP = navigator.standalone === true;
@@ -204,7 +213,7 @@ if ("serviceWorker" in navigator) {
 }
 // An installed iPhone app is resumed, not reopened, so it can sit on old code for days. Compare this code's version
 // with the one on the site when he pulls to refresh or comes back to the app, and reload when they differ.
-const APP_V = "edge-v149";   // same as CACHE in sw.js: change both (the smoke test checks)
+const APP_V = "edge-v151";   // same as CACHE in sw.js: change both (the smoke test checks)
 const sheetOpen = () => $("#sheetbg").style.display === "flex";
 // Never reload over an open sheet: he may be halfway through logging a bet.
 function reloadApp() { if (sheetOpen()) setTimeout(reloadApp, 1000); else location.reload(); }
@@ -345,7 +354,7 @@ function signInScreen(msg = "") {
     <button class="primary" id="si">Sign in</button>
     <button class="ghost" style="width:100%;margin-top:8px" id="fp">Forgot password?</button>
     <div class="err" id="er">${esc(msg)}</div></div>
-    <div class="muted" style="text-align:center;font-size:12px;margin-top:14px">Invite only while in testing. 18+. Gambling Help Online 1800 858 858.</div></div>`;
+    <div class="muted" style="text-align:center;font-size:12px;margin-top:14px">Invite only while in testing. 18+. ${esc(helpLine(COUNTRY))}.</div></div>`;
   const creds = () => ({ email: $("#em").value.trim(), password: $("#pw").value });
   const filled = () => { const c = creds(); if (!c.email || c.password.length < 8) { $("#er").textContent = "Type your email and a password of at least 8 characters first."; return false; } return true; };
   $("#si").onclick = async () => {
@@ -606,6 +615,7 @@ async function loadNow() {
     if (!betOf[r.rec_id] && jp[sideKey(r)]) betOf[r.rec_id] = "just placed";
   }
   P = Object.assign({ alert_good_value: "on", alert_powerball: "on", alert_settled: "on", alert_health: "on", stake_style: "standard", sports_hidden: "", break_until: null }, prefs || {});
+  if (prefs) setCountry(prefs.country, prefs.time_zone);
   const hidden = hiddenSports();
   // Stake style scales every suggested stake and caps it at a share of the balance. Hidden sports drop out of picks and the Power Ball.
   const [mult, cap] = STYLES[P.stake_style] || STYLES.standard;
@@ -747,7 +757,7 @@ function render() {
   const LBL = { today: "today's picks", powerball: "Power Ball", limit: "loss limit", record: "record", openLegs: "live legs", run: "last price scan", scoreboard: "scoreboard", accounts: "accounts" };
   const miss = (full.failed || []).map(n => LBL[n] || n);
   const failNote = miss.length ? `<div class="card" style="border-color:var(--gold)"><div class="muted">Couldn't load ${esc(miss.join(", "))} just now. Everything else is up to date. Pull down to try again.</div></div>` : "";
-  app.innerHTML = header() + `<main class="${slideDir ? "slide-" + slideDir : ""}">${failNote}${body}<div class="help">${HELP}</div></main>`;
+  app.innerHTML = header() + `<main class="${slideDir ? "slide-" + slideDir : ""}">${failNote}${tab === "today" ? countryNote() : ""}${body}<div class="help">${esc(helpText())}</div></main>`;
   slideDir = "";
   app.querySelectorAll("main .card").forEach((c, i) => c.style.setProperty("--i", Math.min(i, 10)));
   // Count the balance up once per load, not on every tab change.
@@ -808,7 +818,7 @@ function render() {
   app.querySelectorAll("[data-src]").forEach(b => b.onclick = e => { e.stopPropagation(); srcSheet(b.dataset.src); });
   app.querySelectorAll("[data-settle]").forEach(b => b.onclick = () => settleSheet(b.dataset.settle));
   app.querySelectorAll("[data-betret]").forEach(b => b.onclick = () => { const x = data.results.find(r => r.bet_id === b.dataset.betret);
-    if (x) bonusSheet(true, data.acctOf[x.bet_id] || "sportsbet", { amount: Number(x.stake), note: "Bet return " + x.bet_id, betId: x.bet_id }); });
+    if (x) bonusSheet(true, data.acctOf[x.bet_id] || mainAcct(), { amount: Number(x.stake), note: "Bet return " + x.bet_id, betId: x.bet_id }); });
   const pbBtn = $("#placepb"); if (pbBtn) pbBtn.onclick = () => placeSheet("pb", { from: "app" });
   app.querySelectorAll("[data-fun]").forEach(b => b.onclick = () => placeSheet(b.dataset.fun, { from: "app", stake: 3 }));
   app.querySelectorAll("[data-ou]").forEach(b => b.onclick = () => placeSheet(b.dataset.ou, { from: "app", stake: Number(b.dataset.stake) }));
@@ -859,7 +869,7 @@ function render() {
   app.querySelectorAll("[data-bal]").forEach(b => b.onclick = () => balanceSheet(b.dataset.bal));
   const addA = $("#addacct"); if (addA) addA.onclick = addAccountSheet;
   const on = (id, fn) => { const el = $("#" + id); if (el) el.onclick = fn; };
-on("alimit", limitSheet); on("asettings", settingsSheet); app.querySelectorAll("main [data-break]").forEach(b => b.onclick = () => breakSheet(Number(b.dataset.break)));
+on("alimit", limitSheet); on("asettings", settingsSheet); on("acountry", () => countrySheet()); on("cnote", () => localBooks().length ? addAccountSheet() : countrySheet()); app.querySelectorAll("main [data-break]").forEach(b => b.onclick = () => breakSheet(Number(b.dataset.break)));
   on("achpw", newPasswordSheet); on("asout", signOut);
   app.querySelectorAll("main [data-brm]").forEach(b => b.onclick = async () => {
     if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap to confirm"; return; }
@@ -883,7 +893,7 @@ on("alimit", limitSheet); on("asettings", settingsSheet); app.querySelectorAll("
     rf.textContent = "Refreshing…"; rf.disabled = true;
     if (await updateApp()) return;
     await load();
-    toast("Up to date. Prices update at 6 AM, player points at 10 AM, and each sport again shortly before its first game.");
+    toast(`Up to date. Prices update at ${runTxt(6)}, player points at ${runTxt(10)}, and each sport again shortly before its first game.`);
   };
 }
 
@@ -1038,7 +1048,7 @@ function bonusPicks(placed, book) {
   return out.sort((a, b) => b.keep - a.keep);
 }
 let bday = "week", resOpen = false, funOpen = false, noStakeOpen = false, funListOpen = false, weeklyOpen = false, pbOpen = false;
-// Today's fun picks: chosen once per day (Sydney) and kept, so placing one doesn't bring up a new one.
+// Today's fun picks: chosen once per day (his time zone) and kept, so placing one doesn't bring up a new one.
 // Up to 5 of the closest-to-fair bets priced 1.50 to 3.50 in the next 30 hours. Matched to the latest scan by game, market and side.
 function funList() {
   const day = sydToday(), src = (full && full.today) || [], now = Date.now(), until = now + 30 * 36e5;
@@ -1498,9 +1508,10 @@ function singlesNote() {
 const RUNS = [[5, 40], [6, 0], [8, 20], [10, 0], [12, 20], [13, 20], [14, 20], [15, 20], [16, 50], [19, 0], [19, 20], [20, 20], [21, 20], [22, 30]];
 const SCANS = [[6, 0, "all sports"], [10, 0, "NBA player points"], [19, 0, "tomorrow's games"]];
 const ymdIn = t => new Date(t).toLocaleDateString("en-CA", { timeZone: TZ });
+const sydYmd = t => new Date(t).toLocaleDateString("en-CA", { timeZone: SYD });
 function sydAt(ymd, h, m) {   // Sydney wall time -> timestamp, in or out of daylight saving
   const [y, mo, d] = ymd.split("-").map(Number), base = Date.UTC(y, mo - 1, d, h, m);
-  for (const off of [11, 10]) { const t = base - off * 36e5; if (Number(new Date(t).toLocaleString("en-AU", { timeZone: TZ, hour: "numeric", hourCycle: "h23" })) === h) return t; }
+  for (const off of [11, 10]) { const t = base - off * 36e5; if (Number(new Date(t).toLocaleString("en-AU", { timeZone: SYD, hour: "numeric", hourCycle: "h23" })) === h) return t; }
   return base - 10 * 36e5;
 }
 const LATE = 40 * 6e4;   // a run up to 40 minutes past its time may still be on its way
@@ -1511,18 +1522,20 @@ function sportCheck(comp) {
   const now = Date.now(), starts = full.today.filter(r => r.competition === comp).map(r => +new Date(r.start_time)).filter(t => t > now);
   if (!starts.length) return null;
   const g = Math.min(...starts);
-  const ts = [ymdIn(g - 864e5), ymdIn(g)].flatMap(d => RUNS.map(([h, m]) => sydAt(d, h, m))).filter(t => t + 80 * 6e4 < g);
+  const ts = [sydYmd(g - 864e5), sydYmd(g)].flatMap(d => RUNS.map(([h, m]) => sydAt(d, h, m))).filter(t => t + 80 * 6e4 < g);
   const t = Math.max(...ts);
   // The engine only looks 4 hours ahead. Once the sport is priced, the check is done.
   return g - t <= 4 * 36e5 && t + LATE > now && pricedAt(comp) < t - FRESH ? t : null;
 }
 function nextCheckTxt() {
-  const now = Date.now(), xs = [ymdIn(now), ymdIn(now + 864e5)].flatMap(d => SCANS.map(([h, m, l]) => ({ t: sydAt(d, h, m), l })))
+  const now = Date.now(), xs = [sydYmd(now), sydYmd(now + 864e5)].flatMap(d => SCANS.map(([h, m, l]) => ({ t: sydAt(d, h, m), l })))
     .filter(x => x.t + LATE > now && pricedAt("", x.l === "NBA player points") < x.t);
   [...new Set(full.today.map(r => r.competition))].forEach(c => { const t = sportCheck(c); if (t) xs.push({ t, l: c }); });
   const x = xs.sort((a, b) => a.t - b.t)[0];
   return x.t <= now ? `A price check is due any minute (${x.l}).` : `Next price check: ${aboutTxt(x.t)} (${x.l}).`;
 }
+// A run's usual time on his clock, like "6 AM".
+const runTxt = (h, m = 0) => timeTxt(sydAt(sydYmd(Date.now()), h, m)).toUpperCase();
 const timeTxt = t => new Date(t).toLocaleTimeString("en-AU", { timeZone: TZ, hour: "numeric", minute: "2-digit" }).replace(":00", "");
 const dayTxt = t => ymdIn(t) === ymdIn(Date.now()) ? (Number(new Date(t).toLocaleString("en-AU", { timeZone: TZ, hour: "numeric", hourCycle: "h23" })) >= 17 ? "Tonight" : "Today")
   : ymdIn(t) === ymdIn(Date.now() + 864e5) ? "Tomorrow" : new Date(t).toLocaleDateString("en-AU", { timeZone: TZ, weekday: "short", day: "numeric", month: "short" });
@@ -1616,7 +1629,7 @@ function renderTodayInner() {
   const placed = r => data.soloOf[r.rec_id];   // bet as a single: hide it as a single
   if (onBreak()) return healthBanner() + `<div class="card brk"><div class="sel">You're taking a break</div>
     <div class="muted" style="margin-top:6px">Picks and pick alerts are off until ${esc(whenD(P.break_until))}. Your bets, record and results still work.</div>
-    <div class="muted" style="margin-top:10px">Need to talk? <a href="tel:1800858858" style="color:var(--lean)">Gambling Help Online 1800 858 858</a> (free, 24/7).</div></div>`;
+    <div class="muted" style="margin-top:10px">Need to talk? ${helpLink()}.</div></div>`;
   const gv = data.today.filter(r => r.tier === "GOOD_VALUE"), good = gv.filter(r => !placed(r));
   const news = r => (full.newsRec || {})[r.rec_id];
   // Ready to bet, then no stake (loss limit), then late news, then waiting for a fresh price.
@@ -1714,7 +1727,7 @@ function legLines(id) {
   if (!ls.length) return "";
   return `<div class="leglist">${ls.map(l => `<div>${LEGMARK[l.result] || '<b class="void">·</b>'} ${esc(l.selection)}${esc(lineTxt(l))}${l.actual ? `<span> · ${esc(l.actual)}</span>` : l.result ? "" : `<span> · ${new Date(l.start_time) > new Date() ? "starts " + esc(when(l.start_time)) : Date.now() - new Date(l.start_time) < 4 * 36e5 ? "in play" : Date.now() - new Date(l.start_time) < 24 * 36e5 ? "waiting for the result" : "no result in the app"}</span>`}</div>`).join("")}</div>`;
 }
-// Settled bets in drop-downs (Sydney time), newest first; the newest group starts open.
+// Settled bets in drop-downs (his time zone), newest first; the newest group starts open.
 // The grouping follows the period tabs at the top of Results:
 // All time = auto (this week by day, earlier this month by week, earlier this year and last month by month, older by year),
 // Week = by day, Month = by week, Year (or a past year) = by month.
@@ -1924,7 +1937,7 @@ function inPeriod(t, per = period) {
   if (per === "today") return new Date(t).toLocaleDateString("en-CA", { timeZone: TZ }) === sydToday();
   if (per === "month") return f({ year: "numeric", month: "2-digit" }) === n({ year: "numeric", month: "2-digit" });
   if (per === "year") return f({ year: "numeric" }) === n({ year: "numeric" });
-  if (per === "week") {   // Monday to Sunday, Sydney time
+  if (per === "week") {   // Monday to Sunday, his time
     const syd = d => new Date(new Date(d).toLocaleString("en-US", { timeZone: TZ }));
     const now = syd(Date.now()); const start = new Date(now); start.setHours(0, 0, 0, 0);
     start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
@@ -2244,7 +2257,7 @@ function accountsCard() {
   const tb = Number(data.bank && data.bank.balance) || 0;
   return `<h2>My accounts</h2><div class="card">${data.accts.map(a =>
      `<div class="acct" style="flex-wrap:wrap"><div class="av" style="background:${bookCol(a.account)}">${esc(a.name.slice(0, 1))}${BOOK_LOGO.has(a.account) ? `<img src="books/${a.account}.png" alt="" onerror="this.remove()">` : ""}</div>
-      <div style="flex:1;min-width:0"><div style="font-weight:650">${esc(a.name)}</div><div class="game">Cash checked ${esc(day(a.checked_at))}${tb ? ` · ${Math.round(Number(a.balance) / tb * 100)}% of cash` : ""}</div>${bonusLine(a.account)}
+      <div style="flex:1;min-width:0"><div style="font-weight:650">${esc(a.name)}</div>${COUNTRY !== "AU" && localBooks().length && !localBooks().includes(a.account) ? `<div class="game">Not used for picks in ${esc(countryName(COUNTRY))}</div>` : ""}<div class="game">Cash checked ${esc(day(a.checked_at))}${tb ? ` · ${Math.round(Number(a.balance) / tb * 100)}% of cash` : ""}</div>${bonusLine(a.account)}
         <div style="height:4px;border-radius:3px;background:#0b1220;margin-top:6px;overflow:hidden"><div style="height:100%;width:${tb ? Math.max(0, Number(a.balance) / tb * 100).toFixed(0) : 0}%;background:${bookCol(a.account)}"></div></div></div>
       <div style="text-align:right;white-space:nowrap"><div class="game">Cash</div><div style="font-weight:750;font-size:17px">${money(a.balance)}</div>
         <div class="game" style="margin-top:4px">Bonus</div><div style="font-weight:700;font-size:15px;color:var(--lean)">${money(bonusAt(a.account))}</div></div>
@@ -2259,6 +2272,62 @@ function accountsCard() {
      <button class="ghost small" style="margin-top:12px" id="addacct">Add an account</button></div>`;
 }
 
+// ---------- country ----------
+const nBooks = c => { const n = localBooks(c).length; return `${n} bookie${n === 1 ? "" : "s"}`; };
+const telLink = h => `<a href="tel:${h.tel.replace(/[^0-9+]/g, "")}" style="color:var(--lean)">${esc(h.n)} ${esc(h.tel)}</a>`;
+const helpLink = () => { const h = helpFor(COUNTRY); return (h.tel ? telLink(h) : `<a href="${h.url}" target="_blank" rel="noopener" style="color:var(--lean)">${esc(h.n)}</a>`) + (h.note ? ` (${esc(h.note)})` : ""); };
+const helpLinks = c => { const h = helpFor(c), site = new URL(h.url).hostname.replace(/^www\./, "");
+  return `${h.ex ? `<a href="${h.ex[1]}" target="_blank" rel="noopener">${esc(h.ex[0])} ›</a>` : ""}<a href="${h.url}" target="_blank" rel="noopener">${esc(h.n)}: ${esc(site)} ›</a>
+    ${h.tel ? `<a href="tel:${h.tel.replace(/[^0-9+]/g, "")}">Call ${esc(h.tel)}${h.note ? ` (${esc(h.note)})` : ""} ›</a>` : ""}`; };
+// Today: says so when the prices don't come from an account in his country.
+function countryNote() {
+  if (COUNTRY === "AU" || onBreak()) return "";
+  const mine = localBooks(), name = esc(countryName(COUNTRY));
+  if (!mine.length) return `<div class="card warnb" id="cnotec"><b>We don't have bookie prices for ${name} yet.</b> These picks use Australian bookies. The fair price still holds, so compare your own bookie with "Lowest to accept", and check online betting is legal where you are.</div>`;
+  if ((full.accts || []).some(a => mine.includes(a.account))) return "";
+  return `<div class="card warnb" id="cnotec"><b>Add your ${name} bookie.</b> Until you do, picks use ${esc(bookName(mine[0]))}'s prices from the next check.<button class="ghost small" style="width:100%;margin-top:10px" id="cnote">Add an account</button></div>`;
+}
+// Pick a country from a searchable list, then check what changes before saving.
+function countrySheet() {
+  const row = c => `<button type="button" class="crow" data-c="${c}"${c === COUNTRY ? ' aria-current="true"' : ""}><span>${esc(countryName(c))}</span><span class="game">${c === COUNTRY ? "Selected" : covered(c) ? nBooks(c) : ""}</span></button>`;
+  openSheet(`<div class="row"><div class="sel">Your country</div><button class="ghost small" style="width:auto;margin:0" id="cno">Cancel</button></div>
+    <div class="muted" style="margin-top:4px">Sets your times, bookies and gambling help.</div>
+    <label for="cq">Search</label><input id="cq" type="search" placeholder="e.g. Ireland" autocomplete="off" autocorrect="off" enterkeyhint="search">
+    <div id="clist" class="clist"></div>`);
+  const list = () => { const q = $("#cq").value, xs = findCountries(q), top = q.trim() ? [] : [COUNTRY, ...Object.keys(BOOKIES).filter(c => c !== COUNTRY)];
+    $("#clist").innerHTML = (top.length ? `<div class="sh">Bookies covered</div>${top.filter(covered).map(row).join("")}<div class="sh">All countries</div>` : "")
+      + (xs.map(row).join("") || `<div class="empty">No country matches "${esc(q)}".</div>`);
+    $("#clist").querySelectorAll("[data-c]").forEach(b => b.onclick = () => countryConfirm(b.dataset.c)); };
+  $("#cq").oninput = () => { $("#clist").scrollTop = 0; list(); };
+  $("#cq").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); const xs = findCountries($("#cq").value); if ($("#cq").value.trim() && xs.length) countryConfirm(xs[0]); } };
+  $("#cno").onclick = closeSheet; list();
+}
+function countryConfirm(c) {
+  const zs = zonesOf(c), z0 = c === COUNTRY ? TZ : defaultZone(c), mine = localBooks(c), name = esc(countryName(c));
+  const now = z => new Date().toLocaleTimeString("en-AU", { timeZone: z, hour: "numeric", minute: "2-digit" });
+  const h = helpFor(c), others = (full.accts || []).filter(a => !mine.includes(a.account));
+  openSheet(`<div class="sel">${name}</div>
+    ${zs.length > 1 ? `<label for="cz">Time zone</label><select id="cz">${zs.map(z => `<option value="${z}"${z === z0 ? " selected" : ""}>${esc(zoneName(z))} · ${now(z)} now</option>`).join("")}</select>`
+      : `<div class="sh">Times</div><div>${esc(zoneName(zs[0]))} time, ${now(zs[0])} now</div>`}
+    <div class="muted" style="margin-top:6px;font-size:13px">Game times, days, weeks and your loss limit month all follow this.</div>
+    <div class="sh">Bookies</div>${mine.length ? `<div>${mine.map(b => esc(bookName(b))).join(", ")}</div>
+      <div class="muted" style="margin-top:6px;font-size:13px">Picks use these from the next price check.${c === "AU" ? "" : " Not every one covers every sport, and some only take bets in certain areas."}</div>`
+      : `<div class="muted">We don't have bookie prices here yet. Picks keep using Australian prices, so treat them as a guide. Check online betting is legal where you are.</div>`}
+    ${mine.length && others.length ? `<div class="muted" style="margin-top:6px;font-size:13px">${esc(others.map(a => a.name).join(", "))} ${others.length === 1 ? "stays" : "stay"} in My account and still count${others.length === 1 ? "s" : ""} in your balance, but picks stop using ${others.length === 1 ? "it" : "them"}.</div>` : ""}
+    <div class="sh">Gambling help</div><div>${esc(h.n)}${h.tel ? " " + esc(h.tel) : ""}</div>
+    <div class="muted" style="margin-top:14px;font-size:13px">Dollar amounts and past bets don't change. Odds stay decimal.</div>
+    <button class="primary" id="cgo">${c === COUNTRY ? "Save" : `Use ${name}`}</button><button class="ghost" style="width:100%;margin-top:8px" id="cback">Back</button><div class="err" id="cerr"></div>`);
+  $("#sheet").scrollTop = 0;
+  $("#cback").onclick = countrySheet;
+  $("#cgo").onclick = async () => {
+    const z = $("#cz") ? $("#cz").value : zs[0];
+    $("#cgo").disabled = true;
+    const { error } = await sb.rpc("set_country", { p_country: c, p_zone: z });
+    if (error) { $("#cgo").disabled = false; return ($("#cerr").textContent = error.message); }
+    setCountry(c, z); closeSheet(); await load(); toast(`Country set to ${countryName(c)}`);
+  };
+}
+
 function renderAccount() {
   const held = full.bonusHeld || [];
   const cash = Number(full.bank && full.bank.balance) || 0, bonus = held.reduce((x, c) => x + Number(c.amount), 0);
@@ -2270,15 +2339,15 @@ function renderAccount() {
     <div><span>Cash in play</span> <b>${money(inPlay)}</b></div><div><span>This month</span> <b class="${monthPl >= 0 ? "won" : "lost"}">${monthPl > 0 ? "+" : ""}${money(monthPl)}</b></div></div>
     <div class="muted" style="margin-top:8px">Stakes are worked out from cash only. Bonus bets are bookie credit and are kept apart.</div></div>`;
   h += accountsCard();
+  h += `<h2>Country</h2><div class="card"><div class="setrow" style="border-top:0;padding-top:0"><div><div>${esc(countryName(COUNTRY))}</div><div class="game">${esc(zoneName(TZ))} time · ${localBooks().length ? "prices from " + nBooks(COUNTRY) : "no bookies covered yet"}</div></div>
+    <button class="ghost small" style="width:auto;margin:0" id="acountry">Change</button></div></div>`;
   const L = full.limit;
   h += `<h2>Safer betting</h2><div class="card">
     <div class="setrow"><div><div>Monthly loss limit</div><div class="game">${L && L.limit_amount != null ? esc(limitText(L, true)) : "Not set"}</div></div><button class="ghost small" style="width:auto;margin:0" id="alimit">Change</button></div>
     <div class="setrow"><div><div>Take a break</div><div class="game">${onBreak() ? "On a break until " + esc(whenD(P.break_until)) : "Hides picks and pick alerts. Can't be ended early."}</div></div></div>
     <div class="seg">${[1, 7, 30].map(d => `<button class="ghost small" data-break="${d}">${d === 1 ? "24 hours" : d + " days"}</button>`).join("")}</div>
     <div class="links">
-      <a href="https://www.betstop.gov.au/" target="_blank" rel="noopener">BetStop: block yourself from every Australian bookmaker ›</a>
-      <a href="https://www.gamblinghelponline.org.au/" target="_blank" rel="noopener">Gambling Help Online: free chat and counselling ›</a>
-      <a href="tel:1800858858">Call 1800 858 858 (free, 24/7) ›</a></div></div>`;
+${helpLinks(COUNTRY)}</div></div>`;
   h += `<h2>Settings and sign-in</h2><div class="card">
     <button class="ghost" style="width:100%" id="asettings">Settings: alerts, stake size, sports</button>
     <button class="ghost" style="width:100%;margin-top:8px" id="achpw">Change password</button>
@@ -2532,7 +2601,7 @@ function placeSheet(id, opt = {}) {
     stake = r.suggested_stake > 0 ? Number(r.suggested_stake).toFixed(2) : "";
     desc = `${r.home_team} v ${r.away_team} | ${mkt(r.market)} | ${r.selection}${lineTxt(r)}`;
   }
-  const acct = opt.book || (id === "pb" ? (data.pb[0].book || "sportsbet") : id ? recBook(r) : "sportsbet");
+  const acct = opt.book || (id === "pb" ? (data.pb[0].book || "sportsbet") : id ? recBook(r) : mainAcct());
   if (r && opt.book && priceAt(r, acct)) price = odds(priceAt(r, acct));
   if (opt.prices) { title = `Log your ${opt.legs.length + 1}-leg multi`; stake = ""; }
   const where = r && opt.prices ? "" : r ? `<div class="muted" style="margin-top:4px">Best price: ${esc(bookName(acct))} ${odds(r.sportsbet_price)}</div>`
@@ -2754,7 +2823,7 @@ function bonusLine(acct) {
 }
 const bonusAt = acct => (full.bonusHeld || []).filter(c => c.account === acct).reduce((x, c) => x + Number(c.amount), 0);
 
-function balanceSheet(acct = "sportsbet") {
+function balanceSheet(acct = mainAcct()) {
   openSheet(`<div class="sel">Update ${esc(bookName(acct))} balance</div><div class="muted">Type the cash balance your ${esc(bookName(acct))} app shows now. Leave out any bonus bets: add those with Bonus bets.</div>
     <label>Balance ($)</label><input id="ba" inputmode="decimal">
     <button class="primary" id="bgo">Save</button><button class="ghost" style="width:100%;margin-top:8px" id="bno">Cancel</button><div class="err" id="berr"></div>`);
@@ -2769,7 +2838,12 @@ function balanceSheet(acct = "sportsbet") {
 
 function addAccountSheet() {
   const have = new Set(data.accts.map(a => a.account));
-  const opts = Object.entries(BOOKS).filter(([k]) => !have.has(k));
+  const opts = localBooks().filter(k => !have.has(k)).map(k => [k, BOOKS[k]]);
+  if (!opts.length) {
+    openSheet(`<div class="sel">Add an account</div><div class="muted">${localBooks().length ? "You've added every bookie we get prices for in " + esc(countryName(COUNTRY)) + "." : "We don't get bookie prices for " + esc(countryName(COUNTRY)) + " yet. You can change your country in My account."}</div>
+      <button class="ghost" style="width:100%;margin-top:12px" id="ano">Close</button>`);
+    $("#ano").onclick = closeSheet; return;
+  }
   openSheet(`<div class="sel">Add an account</div><div class="muted">Pick the bookmaker and type its balance now. The value check then uses the best price across your accounts.</div>
     <label>Bookmaker</label><select id="aa">${opts.map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join("")}</select>
     <label>Cash balance ($)</label><input id="ab" inputmode="decimal" placeholder="0.00">
@@ -2945,10 +3019,10 @@ const INTRO_ART = [
 const INTRO = [
   ["Bet only when the price is wrong", "Bookmakers build a margin into every price. Sports Edge works out what each bet is really worth from the sharpest markets, then flags the rare times your bookie pays more than that. Most days that's only a few bets, and some days none."],
   ["True chance, not hunches", "Every pick shows its true chance of winning and the price to accept. Good value means your bookie pays at least 3% more than fair, judged against the sharpest bookmakers only. That's a small edge. It only shows over hundreds of bets, and plenty of good bets still lose."],
-  ["Small stakes, firm limits", "Stakes are a small slice of your balance: on the Standard setting, never more than 10% on one bet. Set a monthly loss limit and a break if you need one, in Settings. Only bet what you can afford to lose. Gambling Help Online: 1800 858 858."],
+  ["Small stakes, firm limits", "Stakes are a small slice of your balance: on the Standard setting, never more than 10% on one bet. Set a monthly loss limit and a break if you need one, in Settings. Only bet what you can afford to lose. {HELP}."],
 ];
 function introSheet(i) {
-  const [t, body] = INTRO[i], last = i === INTRO.length - 1;
+  const [t, words] = INTRO[i], body = words.replace("{HELP}", helpLine(COUNTRY)), last = i === INTRO.length - 1;
   openSheet(`<div class="dots">${INTRO.map((_, k) => `<i class="${k === i ? "on" : ""}"></i>`).join("")}</div>
     ${INTRO_ART[i]}
     <div class="sel" style="font-size:22px;margin-top:6px">${esc(t)}</div><div class="muted" style="margin-top:10px;line-height:1.55;font-size:16px">${esc(body)}</div>
@@ -3015,9 +3089,10 @@ function aboutSheet() {
       <div class="game" style="margin-top:8px">This assumes our win chance is right. We're still testing that, so keep stakes small.</div></div>
     <div class="sh">The details</div>
     ${howMore("Where the fair price comes from", `<p>We take the prices from Pinnacle and Betfair, the sharpest markets, and remove their margin. What's left is the real chance and the fair price. Player points use other bookmakers too, with Pinnacle counting most.</p>`)}
-    ${howMore("When prices are checked", `<ul><li><b>About 6 AM:</b> the main check, for every sport with a game in the next day and a half.</li><li><b>About 10 AM:</b> NBA player points.</li><li><b>Before each sport's first game:</b> one more check, usually in the last 4 hours before it starts.</li><li><b>About 7 PM:</b> tomorrow's games.</li><li><b>About ${RUNS.length} times a day,</b> 5:40 AM to 10:30 PM: results and NBA injury news.</li></ul><p>Times are Sydney time, and checks usually start 10 to 40 minutes late. Our monthly odds allowance is limited, so some price checks get skipped, the 7 PM and player points ones first.</p>${full && full.today ? `<p><b>${esc(nextCheckTxt())}</b></p>` : ""}<p>Every price is from the time shown on its card. We don't watch it after that, so confirm it with the bookie before you bet. Once a Good value price is 2 hours old, the card says to wait.</p>`)}
-    ${howMore("When alerts are sent", `<p>Alerts go out at the end of a check, so they can come a while after the news or the final score.</p><ul><li><b>Good value bet:</b> after the check that finds it, once per pick.</li><li><b>Nothing worth betting:</b> after the 10 AM check, if there's no Good value.</li><li><b>Power Ball:</b> after the 6 AM check.</li><li><b>Over/under of the day:</b> once a day at most, in the last 4 hours before a basketball game.</li><li><b>Check your bet:</b> when there's injury news on an NBA bet you have running.</li><li><b>Bet settled:</b> after the next results check. Late-night results come after 5:40 AM. If you ticked Bet Return on a lost multi, it reminds you to check for a bonus bet.</li><li><b>Your week in review:</b> Mondays after the 10 AM check.</li>${isAdmin ? "<li><b>Failed updates (admin):</b> when a run fails or the app gets slow.</li>" : ""}</ul><p>Turn alerts on or off in Settings. Taking a break stops the pick alerts. Injury news on your bets and the weekly review always come through, and so do results unless you turn them off. Past alerts are under the bell.</p>`)}
+    ${howMore("When prices are checked", `<ul><li><b>About ${runTxt(6)}:</b> the main check, for every sport with a game in the next day and a half.</li><li><b>About ${runTxt(10)}:</b> NBA player points.</li><li><b>Before each sport's first game:</b> one more check, usually in the last 4 hours before it starts.</li><li><b>About ${runTxt(19)}:</b> tomorrow's games.</li><li><b>About ${RUNS.length} times a day,</b> ${runTxt(5, 40)} to ${runTxt(22, 30)}: results and NBA injury news.</li></ul><p>Times are ${esc(zoneName(TZ))} time, and checks usually start 10 to 40 minutes late. Our monthly odds allowance is limited, so some price checks get skipped, the ${runTxt(19)} and player points ones first.</p>${full && full.today ? `<p><b>${esc(nextCheckTxt())}</b></p>` : ""}<p>Every price is from the time shown on its card. We don't watch it after that, so confirm it with the bookie before you bet. Once a Good value price is 2 hours old, the card says to wait.</p>`)}
+    ${howMore("When alerts are sent", `<p>Alerts go out at the end of a check, so they can come a while after the news or the final score.</p><ul><li><b>Good value bet:</b> after the check that finds it, once per pick.</li><li><b>Nothing worth betting:</b> after the ${runTxt(10)} check, if there's no Good value.</li><li><b>Power Ball:</b> after the ${runTxt(6)} check.</li><li><b>Over/under of the day:</b> once a day at most, in the last 4 hours before a basketball game.</li><li><b>Check your bet:</b> when there's injury news on an NBA bet you have running.</li><li><b>Bet settled:</b> after the next results check. Overnight in Sydney there are no checks, so those results come after ${runTxt(5, 40)}. If you ticked Bet Return on a lost multi, it reminds you to check for a bonus bet.</li><li><b>Your week in review:</b> Mondays after the ${runTxt(10)} check.</li>${isAdmin ? "<li><b>Failed updates (admin):</b> when a run fails or the app gets slow.</li>" : ""}</ul><p>Turn alerts on or off in Settings. Taking a break stops the pick alerts. Injury news on your bets and the weekly review always come through, and so do results unless you turn them off. Past alerts are under the bell.</p>`)}
     ${howMore("What counts as Good value", `<p>Your bookie pays at least 3% more than fair. We also need a price from Pinnacle or Betfair, updated in the last 2 hours. When we have both, they have to be within 2 points of each other.</p><p>Anything short of that gets no stake. "Lowest to accept" on the card is the price to hold out for.</p>`)}
+    ${howMore("Your country", `<p>It's set to ${esc(countryName(COUNTRY))}. Change it in My account.</p><ul><li><b>Times:</b> game times, days, weeks and your loss limit month follow your time zone. The checks run on a Sydney schedule, shown here in your time.</li><li><b>Bookies:</b> picks use bookies from your country that you have accounts with. We cover ${Object.keys(BOOKIES).map(c => esc(countryName(c))).join(", ")}.</li><li><b>Other countries:</b> picks use Australian prices as a guide only, and Today says so.</li><li><b>Gambling help:</b> the phone number and links are local where we have them.</li></ul><p>The fair price comes from the same sharp markets everywhere. Dollar amounts don't get converted, and odds stay decimal.</p>`)}
     ${howMore("Picks against your open bets", `<p>Prices move, so the other side of a bet you already have can become a pick. The other side means the other team in the same game, or over against under on the same total or player.</p><ul><li><b>Fun bets, suggested multis, bonus bet ideas and the challenge</b> skip it, even when your bet is one leg of a multi.</li><li><b>Good value</b> still shows it, because the price is good, with a note naming your open bet. The alert says so too.</li><li><b>When you log a bet</b> against an open one, you get a warning. You can still save it.</li></ul>`)}
     ${howMore("In play, could win and total back", `<p>These are at the top of My bets, Results and My account, and cover your open bets.</p><ul><li><b>In play:</b> the cash you've staked. Bonus bets aren't your cash, so they don't count.</li><li><b>Could win:</b> your profit in the best case.</li><li><b>Total back:</b> what the bookies would pay you in the best case, stakes included.</li></ul><p>When two bets can't win together, like both teams in one game, only the better-paying side counts. A multi that has already lost a leg counts as paying nothing. It's the best case, so it's not what to expect: the more bets and multis you have open, the less likely they all win.</p>`)}
     ${howMore("Your legs in Results", `<p>Pick Today, Week, Month or Year in Results to see every leg you had in that period, with its score.</p><ul><li><b>A leg counts on the day of its game,</b> so a multi that's still running shows the legs that have finished.</li><li><b>Profit, Won and Lost</b> only count whole bets, once they settle.</li><li><b>No result yet</b> means the app has no score or player stats for that leg. Check it with your bookie.</li><li><b>Bets saved without separate legs</b> are listed, but the app can't check them. They show on the day they settle, or the day you placed them if they're still open.</li></ul>`)}
@@ -3027,7 +3102,7 @@ function aboutSheet() {
     ${howMore("Our own models and the learning system", `<p>We run our own models for NBA player points, NBL and EPL. They don't set the fair price or your stake. We record what they say and compare it with the results.</p><p>The learning system checks the results every morning. For now it can only tune the team ratings inside our NBL and EPL models, and only after a change has clearly worked on new games. It doesn't change fair prices or stakes.</p>`)}
     ${howMore("Your bets and the app's", `<p>Every bet gets a label when you save it.</p><ul><li><b>App pick:</b> the app suggested it and you bet it as suggested.</li><li><b>Changed:</b> you started from an app pick, then added or dropped a leg, took another line, staked well over the suggestion, took less than the lowest price to accept, or bet it when the app said no stake.</li><li><b>My own:</b> your own idea.</li></ul><p>Multis you build yourself from Good value or fun picks count as Changed. Results compares the three under You vs the app. A ? means the app guessed the label on an older bet. Tap any label to fix it.</p>`)}
     ${howMore("Is it working yet?", `<p>Not proven. A small edge takes hundreds of bets to show up. Every pick gets settled, whether you bet it or not, and we compare our prices with the sharp price just before the game.</p><p>If recent picks stop beating that price, Today warns you. Your own bets are in Results.</p>`)}
-    <p class="howp" style="margin-top:16px">${HELP}</p>
+    <p class="howp" style="margin-top:16px">${esc(helpText())}</p>
     <button class="ghost" style="width:100%;margin-top:8px" id="abintro">Show the 3-step intro</button>
     ${isAdmin ? `<a class="ghost" style="display:block;text-align:center;width:100%;margin-top:8px;padding:12px;border-radius:12px;text-decoration:none" href="record.html" target="_blank">Track record (admin) ›</a>` : ""}
     <button class="ghost" style="width:100%;margin-top:8px" id="abno">Close</button>`);

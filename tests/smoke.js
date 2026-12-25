@@ -149,6 +149,10 @@ async function multiFlow(p, name, tight) {
       if (!t.includes('Tasmania JackJumpers') || !t.includes('4 other legs not shown here') || t.includes('Detroit')) fail(`${name} legs NBL: ${t}`);
       await pg.click('[data-sport="all"]'); await pg.click('[data-period="all"]'); await pg.click('#legsec > summary'); t = await T();
       if (!t.includes('24 pts') || !t.includes('2-leg multi')) fail(`${name} legs all time: ${t}`);
+      // The same moment in Honolulu is still 24 December, so the legs of the day and their times change with the country.
+      const ph = await cg.newPage(); ph.on('pageerror', e => errs.push(e.message)); await ph.addInitScript(() => { globalThis.__COUNTRY = 'US'; globalThis.__ZONE = 'Pacific/Honolulu'; localStorage.setItem('introSeen', '1'); });
+      await ph.goto('http://app.test/'); await ph.waitForSelector('.ans'); await ph.click('nav >> text=Results'); await ph.click('[data-period="today"]'); await ph.waitForTimeout(700);
+      const th = await ph.locator('#legsec').innerText(); if (!th.includes('Starts Thu') || th.includes('Starts Fri')) fail(`${name} legs in Honolulu: ${th}`);
       await cg.close(); }
     // A multi with a lost leg and legs the app can't check: when it settles, Mark result, and the Bet Return reminder.
     { const pd = await c.newPage(); pd.on('pageerror', e => errs.push(e.message));
@@ -675,6 +679,49 @@ async function multiFlow(p, name, tight) {
       for (const tb of ['Today', 'My bets']) { await pl.click(`nav >> text=${tb}`); await pl.waitForTimeout(800);
         if (!(await pl.locator('#top .limitbar').count()) || !/loss limit: \$/i.test(await pl.locator('#top').innerText())) fail(`${name} ${tb}: no loss limit bar at the top`); }
       await pl.close(); }
+    // Country: search, pick, and the times, bookies and help that follow it.
+    { const pc = await c.newPage(); pc.on('pageerror', e => errs.push(e.message)); await pc.addInitScript(() => localStorage.setItem('introSeen', '1'));
+      await pc.goto('http://app.test/'); await pc.waitForSelector('.ans');
+      const tm = z => pc.evaluate(z => new Date(document.querySelector('.ans') && window.__t).toLocaleTimeString('en-AU', { timeZone: z, hour: 'numeric', minute: '2-digit' }).replace(':00', ''), z);
+      await pc.evaluate(() => { window.__t = Date.now() + 5 * 36e5; });
+      const acct = async () => { await pc.click('nav >> text=My account'); await pc.waitForSelector('#acountry'); await pc.waitForTimeout(400); };
+      const main = () => pc.locator('main').innerText();
+      if (await pc.locator('#cnotec').count()) fail(`${name} country: note on Today for Australia`);
+      await acct(); if (!(await main()).includes('Sydney, Melbourne, Hobart time · prices from 8 bookies')) fail(`${name} country: Australia isn't the default`);
+      await pc.locator('#acountry').scrollIntoViewIfNeeded(); await pc.screenshot({ path: path.join(out, `${name}_CountryRow.png`) });
+      await pc.click('#acountry'); await pc.waitForTimeout(300); await pc.screenshot({ path: path.join(out, `${name}_CountryList.png`) });
+      if (await pc.locator('.crow').count() < 240) fail(`${name} country list: too short`);
+      const find = async (q, first) => { await pc.fill('#cq', q); const t = await pc.locator('.crow').first().innerText(); if (!t.startsWith(first)) fail(`${name} country search "${q}": ${t}`); };
+      await find('usa', 'United States'); await find('zeal', 'New Zealand'); await find('türk', 'Türkiye'); await find('England', 'United Kingdom'); await find('uk', 'United Kingdom');
+      await pc.screenshot({ path: path.join(out, `${name}_CountrySearch.png`) });
+      await pc.fill('#cq', 'zzz'); if (!(await pc.locator('#clist').innerText()).includes('No country matches')) fail(`${name} country search: no empty message`);
+      await pc.fill('#cq', 'uk'); await pc.press('#cq', 'Enter'); await pc.waitForTimeout(200);
+      const cf = await pc.locator('#sheet').innerText();
+      for (const w of ['London time', 'Paddy Power', '0808 8020 133', 'picks stop using']) if (!cf.includes(w)) fail(`${name} country confirm: "${w}" missing`);
+      await pc.screenshot({ path: path.join(out, `${name}_CountryConfirm.png`) });
+      await pc.click('#cgo'); await pc.waitForTimeout(700);
+      const ac = await main();
+      for (const w of ['United Kingdom', 'London time', 'GAMSTOP', '0808 8020 133', 'Not used for picks in United Kingdom']) if (!ac.includes(w)) fail(`${name} country saved: "${w}" missing`);
+      for (const w of ['BetStop', '1800 858']) if (ac.includes(w)) fail(`${name} country saved: "${w}" still showing`);
+      await pc.click('#addacct'); const ops = await pc.locator('#aa option').allInnerTexts();
+      if (ops.length !== 8 || !ops.includes('Sky Bet') || ops.includes('Sportsbet')) fail(`${name} UK accounts: ${ops}`);
+      await pc.click('#ano');
+      await pc.click('nav >> text=Today'); await pc.waitForTimeout(700);
+      if (!(await pc.locator('#cnotec').innerText()).includes('Add your United Kingdom bookie')) fail(`${name} country: no note on Today`);
+      const td = await main(), ldn = await tm('Europe/London'); if (!td.includes(ldn)) fail(`${name} country: game time ${ldn} missing on Today`);
+      await pc.screenshot({ path: path.join(out, `${name}_CountryToday.png`) });
+      await pc.click('#about'); await pc.waitForTimeout(300); const hw = await pc.locator('#sheet').evaluate(e => e.textContent);
+      const six = await pc.evaluate(() => { for (let t = Math.floor(Date.now() / 36e5) * 36e5, i = 0; i < 25; i++, t += 36e5) if (new Date(t).toLocaleString('en-AU', { timeZone: 'Australia/Sydney', hour: 'numeric', hourCycle: 'h23' }) === '06') return new Date(t).toLocaleTimeString('en-AU', { timeZone: 'Europe/London', hour: 'numeric' }).toUpperCase(); });
+      for (const w of [`About ${six}:`, 'Times are London time', "It's set to United Kingdom"]) if (!hw.includes(w)) fail(`${name} How it works abroad: "${w}" missing`);
+      await pc.click('#abno');
+      // A country with no covered bookies, and one with several clocks.
+      await acct(); await pc.click('#acountry'); await find('new zea', 'New Zealand'); await pc.locator('.crow').first().click();
+      if (await pc.locator('#cz option').count() !== 2) fail(`${name} New Zealand: time zones`);
+      await pc.click('#cgo'); await pc.waitForTimeout(700); await pc.click('nav >> text=Today'); await pc.waitForTimeout(600);
+      if (!(await pc.locator('#cnotec').innerText()).includes("We don't have bookie prices for New Zealand")) fail(`${name} New Zealand: no note`);
+      // Kept on the phone for the sign-in screen; back to Australia for the rest.
+      if (JSON.parse(await pc.evaluate(() => localStorage.getItem('country'))).c !== 'NZ') fail(`${name} country: not kept on the phone`);
+      await pc.evaluate(() => localStorage.removeItem('country')); await pc.close(); }
     // Sign out from Settings: lands on the sign-in screen with no tabs.
     await p.click('nav >> text=My account'); await p.waitForTimeout(800); await p.click('#asout'); await p.waitForTimeout(600);
     if (!(await p.locator('body').innerText()).toLowerCase().includes('forgot password')) fail(`${name} sign out: no sign-in screen`);

@@ -1,10 +1,11 @@
 // Public track record: every pick, published before the game, with its result. Read-only, no login.
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
+import { savedCountry, helpFor } from "./countries.js";
 
 // Uses the app's sign-in, so only signed-in users can see the record (the views refuse anonymous visitors).
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
-const TZ = "Australia/Sydney";
+const { c: COUNTRY, z: TZ } = savedCountry();   // set in the app, My account
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const pct = (x, d = 1) => x == null || !isFinite(x) ? "-" : (x > 0 ? "+" : "") + (x * 100).toFixed(d) + "%";
@@ -111,9 +112,9 @@ function render() {
         + (list.length > shown ? `<button class="btn ghost" id="more">Show more (${list.length - shown} left)</button>` : "")
       : `<div class="empty">No settled picks for this filter yet.</div>`}</div>
     <a class="btn ghost" href="./">Open the app</a>
-    <footer><p>How it works: for each game we build a fair price from the sharpest bookmakers with their margin removed, then flag Australian prices that beat it. "Good value" means at least 3% better than fair. Lean is 0 to 3%. Paper picks are tracked but not recommended.</p>
+    <footer><p>How it works: for each game we build a fair price from the sharpest bookmakers with their margin removed, then flag bookie prices that beat it. "Good value" means at least 3% better than fair. Lean is 0 to 3%. Paper picks are tracked but not recommended.</p>
       <p>This is information, not financial advice. Past results don't predict future results. Betting is for people 18 and over. Only bet what you can afford to lose.</p>
-      <p>Gambling Help Online: <a href="tel:1800858858">1800 858 858</a> or <a href="https://www.gamblinghelponline.org.au/" rel="noopener">gamblinghelponline.org.au</a>. Block yourself from every Australian bookmaker at <a href="https://www.betstop.gov.au/" rel="noopener">BetStop</a>.</p></footer>`;
+<p>Gambling help: ${(h => `${h.tel ? `${esc(h.n)} <a href="tel:${h.tel.replace(/[^0-9+]/g, "")}">${esc(h.tel)}</a> or ` : ""}<a href="${h.url}" rel="noopener">${esc(new URL(h.url).hostname.replace(/^www\./, ""))}</a>.${h.ex ? ` <a href="${h.ex[1]}" rel="noopener">${esc(h.ex[0])}</a>.` : ""}`)(helpFor(COUNTRY))}</p></footer>`;
   document.querySelectorAll("[data-tier]").forEach(b => b.onclick = () => { tier = b.dataset.tier; shown = 30; render(); });
   document.querySelectorAll("[data-comp]").forEach(b => b.onclick = () => { comp = b.dataset.comp; shown = 30; render(); });
   document.querySelectorAll("[data-phase]").forEach(b => b.onclick = () => { phase = b.dataset.phase; shown = 30; render(); });
