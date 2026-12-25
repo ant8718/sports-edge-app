@@ -63,6 +63,7 @@ async function multiFlow(p, name, tight) {
     p.on('pageerror', e => errs.push(e.message));
     p.on('console', m => m.type() === 'error' && errs.push(m.text()));
     await p.addInitScript(() => { localStorage.setItem('seenWins', '["zzz"]'); if (!sessionStorage.getItem('introTest')) { sessionStorage.setItem('introTest', '1'); localStorage.removeItem('introSeen'); } });
+    const routes = async c => {
     await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: stub }));
     await c.route('https://site.api.espn.com/**', r => r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
       body: JSON.stringify(r.request().url().includes('summary') ? espnSum : espnSB) }));
@@ -71,7 +72,8 @@ async function multiFlow(p, name, tight) {
       const f = path.join(root, rel);
       if (!f.startsWith(root) || !fs.existsSync(f)) return r.fulfill({ status: 404 });
       r.fulfill({ contentType: types[path.extname(f)] || 'application/json', body: fs.readFileSync(f) });
-    });
+    }); };
+    await routes(c);
     await p.goto('http://app.test/');
     await p.waitForTimeout(1500);
     // First visit: the 3-step intro.
@@ -130,7 +132,8 @@ async function multiFlow(p, name, tight) {
       if (!rp.includes('admin only') || rp.includes('settled picks')) fail(`${name} non-owner: record page not blocked`);
       await p2.close(); }
     // Each leg in Results, by the day of its game. The clock is fixed at 2:10 PM Sydney so "today" doesn't depend on when the test runs.
-    { const pg = await c.newPage(); pg.on('pageerror', e => errs.push(e.message)); await pg.clock.install({ time: new Date('2026-12-25T03:10:00Z') });
+    // Its own context: a fixed clock applies to every page in one, which would change the later checks.
+    { const cg = await b.newContext(opt); await routes(cg); const pg = await cg.newPage(); pg.on('pageerror', e => errs.push(e.message)); await pg.clock.install({ time: new Date('2026-12-25T03:10:00Z') });
       await pg.addInitScript(() => localStorage.setItem('introSeen', '1')); await pg.goto('http://app.test/'); await pg.waitForSelector('.ans');
       await pg.click('nav >> text=Results'); const T = () => pg.locator('#legsec').innerText();
       if (await pg.locator('#legsec[open]').count()) fail(`${name} legs: open by default on All time`);
@@ -146,7 +149,7 @@ async function multiFlow(p, name, tight) {
       if (!t.includes('Tasmania JackJumpers') || !t.includes('4 other legs not shown here') || t.includes('Detroit')) fail(`${name} legs NBL: ${t}`);
       await pg.click('[data-sport="all"]'); await pg.click('[data-period="all"]'); await pg.click('#legsec > summary'); t = await T();
       if (!t.includes('24 pts') || !t.includes('2-leg multi')) fail(`${name} legs all time: ${t}`);
-      await pg.close(); }
+      await cg.close(); }
     // A multi with a lost leg and legs the app can't check: when it settles, Mark result, and the Bet Return reminder.
     { const pd = await c.newPage(); pd.on('pageerror', e => errs.push(e.message));
       await pd.addInitScript(() => { globalThis.__DEAD = true; localStorage.setItem('introSeen', '1'); });
