@@ -129,6 +129,24 @@ async function multiFlow(p, name, tight) {
       const rp = (await p2.locator('body').innerText()).toLowerCase();
       if (!rp.includes('admin only') || rp.includes('settled picks')) fail(`${name} non-owner: record page not blocked`);
       await p2.close(); }
+    // Each leg in Results, by the day of its game. The clock is fixed at 2:10 PM Sydney so "today" doesn't depend on when the test runs.
+    { const pg = await c.newPage(); pg.on('pageerror', e => errs.push(e.message)); await pg.clock.install({ time: new Date('2026-12-25T03:10:00Z') });
+      await pg.addInitScript(() => localStorage.setItem('introSeen', '1')); await pg.goto('http://app.test/'); await pg.waitForSelector('.ans');
+      await pg.click('nav >> text=Results'); const T = () => pg.locator('#legsec').innerText();
+      if (await pg.locator('#legsec[open]').count()) fail(`${name} legs: open by default on All time`);
+      await pg.click('[data-period="today"]'); await pg.waitForTimeout(700);
+      let t = await T();
+      for (const w of ['8 legs · 3 won · 2 lost · 1 to play · 1 no result yet · 1 void', "Can't win now", 'Charlotte Hornets', 'LA Clippers at Charlotte Hornets · 99-110 · Final', 'Meleek Thomas Over 6.5 pts', 'Starts Fri', 'leg void', 'Mark the result in My bets']) if (!t.includes(w)) fail(`${name} legs today: "${w}" missing in ${t}`);
+      if (t.includes('Desmond Bane')) fail(`${name} legs today: shows a leg from 9 days ago`);
+      if (!/Settled 2\s/.test((await pg.locator('main .card').first().innerText()).replace(/\n/g, ' '))) fail(`${name} legs today: settled total changed`);
+      await pg.evaluate(() => document.querySelector('#legsec').scrollIntoView()); await pg.screenshot({ path: path.join(out, `${name}_LegsToday.png`) });
+      await pg.click('[data-sport="EPL"]'); t = await T();
+      if (!t.includes('None of your legs play today.') || !t.includes('5 more legs in other sports')) fail(`${name} legs EPL: ${t}`);
+      await pg.click('[data-sport="NBL"]'); t = await T();
+      if (!t.includes('Tasmania JackJumpers') || !t.includes('4 other legs not shown here') || t.includes('Detroit')) fail(`${name} legs NBL: ${t}`);
+      await pg.click('[data-sport="all"]'); await pg.click('[data-period="all"]'); await pg.click('#legsec > summary'); t = await T();
+      if (!t.includes('24 pts') || !t.includes('2-leg multi')) fail(`${name} legs all time: ${t}`);
+      await pg.close(); }
     // Amend a settled bet: an auto-settled one (has legs) offers only Void and Cashed out.
     { await p.click('nav >> text=Results'); await p.waitForTimeout(800);
       if (await p.locator('[data-setby]').count()) fail(`${name} settled: separate grouping tabs still shown`);

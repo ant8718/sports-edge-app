@@ -204,7 +204,7 @@ if ("serviceWorker" in navigator) {
 }
 // An installed iPhone app is resumed, not reopened, so it can sit on old code for days. Compare this code's version
 // with the one on the site when he pulls to refresh or comes back to the app, and reload when they differ.
-const APP_V = "edge-v146";   // same as CACHE in sw.js: change both (the smoke test checks)
+const APP_V = "edge-v148";   // same as CACHE in sw.js: change both (the smoke test checks)
 const sheetOpen = () => $("#sheetbg").style.display === "flex";
 // Never reload over an open sheet: he may be halfway through logging a bet.
 function reloadApp() { if (sheetOpen()) setTimeout(reloadApp, 1000); else location.reload(); }
@@ -1845,6 +1845,76 @@ function shortDesc(b) {
   return n.split(" || ")[0].split(" | ").slice(-1)[0].slice(0, 60);
 }
 
+// ---------- Each leg in Results ----------
+// Legs count by the day of their game, not the day the bet settles, so a running multi shows its finished legs here.
+// Nothing here feeds the settled totals, profit or loss limit.
+const LEGWORD = [["won", "won"], ["lost", "lost"], ["live", "in play"], ["pending", "to play"], ["none", "no result yet"], ["void", "void"]];
+const legInPeriod = t => period === "week" ? monOf(setKey(t, "day")[0]) === monOf(sydToday()) : inPeriod(t);   // inPeriod's week has no end, and games can be next week
+// The leg's own sport, so an EPL leg of a mixed multi shows under EPL. Settled legs don't carry it: use the bet's, else the team's.
+function legComp(l) {
+  const c = l.competition || full.compOf[l.bet_id];
+  if (c && c !== "Mixed") return c;
+  const k = Object.keys(TEAMS).find(x => x.split("|")[1] === String(l.home_team || "").toLowerCase().trim());
+  return k ? k.split("|")[0] : c;
+}
+function legNow(l, open) {
+  if (l.result) return { st: l.result, txt: esc(l.actual || "") };   // the engine's official result
+  const age = Date.now() - new Date(l.start_time), s = open ? legState(l) : { st: "pending", txt: "" };
+  if (s.st !== "pending") return s;
+  if (age < 0) return { st: "pending", txt: "Starts " + esc(when(l.start_time)) };
+  // Some legs never get a result here (e.g. player points with no box score): say so rather than look busy forever.
+  if (age > 6 * 36e5) return { st: "none", txt: /^Not/.test(s.txt) ? s.txt : "No result yet. Check it with your bookie." };
+  return { st: "live", txt: !s.txt || /class="tip"/.test(s.txt) ? "Started, waiting for the score" : s.txt };
+}
+function legGroups() {
+  const openIds = new Set((full.open || []).map(b => b.bet_id)), res = {}, by = {};
+  Object.values(full.legsOf || {}).flat().forEach(l => { res[l.leg_id] = l; });
+  const live = full.openLegs.map(l => ({ ...l, ...(res[l.leg_id] && res[l.leg_id].result ? { result: res[l.leg_id].result, actual: res[l.leg_id].actual } : {}) }));
+  const seen = new Set(live.map(l => l.leg_id));
+  const all = [...live, ...Object.values(res).filter(l => !seen.has(l.leg_id))];
+  let other = 0;
+  for (const l of all) {
+    const g = by[l.bet_id] = by[l.bet_id] || { b: betById(l.bet_id), n: 0, legs: [] }; g.n++;
+    if (!legInPeriod(l.start_time)) continue;
+    if (sport === "all" || (sport === "Mixed" ? full.compOf[l.bet_id] : legComp(l)) === sport) g.legs.push({ l, s: legNow(l, seen.has(l.leg_id)) }); else other++;
+  }
+  const out = Object.values(by).filter(g => g.b && g.legs.length);
+  out.forEach(g => { g.legs.sort((a, b) => new Date(a.l.start_time) - new Date(b.l.start_time)); g.at = Math.max(...g.legs.map(x => new Date(x.l.start_time))); });
+  // Bets saved without legs (typed in by hand) go under the day they settled, or were placed if still open.
+  if (Object.keys(res).length) [...data.open, ...data.results].filter(b => !by[b.bet_id]).forEach(b => {
+    const at = b.settled_at || b.placed_at; if (inPeriod(at)) out.push({ b, n: 0, legs: [], at: +new Date(at) }); });
+  out.forEach(g => { g.open = openIds.has(g.b.bet_id); });
+  return { groups: out.sort((a, b) => b.at - a.at), other };
+}
+function legsSum(groups) {
+  // A single saved without a leg is one leg itself, with the bet's own result.
+  const one = b => ["won", "lost", "void"].includes(b.result) ? b.result : "none";
+  const st = groups.flatMap(g => g.legs.length ? g.legs.map(x => x.s.st) : legList(g.b) ? [] : [one(g.b)]);
+  return [`${st.length} leg${st.length === 1 ? "" : "s"}`, ...LEGWORD.map(([k, t]) => [st.filter(x => x === k).length, t]).filter(x => x[0]).map(x => x.join(" "))].join(" · ");
+}
+function legsBody({ groups, other }) {
+  const more = other ? `<div class="muted" style="margin-top:8px;font-size:13px">${other} more leg${other === 1 ? "" : "s"} in other sports. Tap All at the top to see ${other === 1 ? "it" : "them"}.</div>` : "";
+  if (!groups.length) return `<div class="muted" style="margin-top:8px">${period === "today" ? "None of your legs play today." : "No legs in this period."}</div>${more}`;
+  const mark = { won: "✓", lost: "✕", live: "•", pending: "", none: "?", void: "–" };
+  return groups.map(({ b, n, legs, open }) => {
+    const pl = Number(b.profit || 0), dead = open && legs.some(x => x.s.st === "lost"), rest = n - legs.length;
+    const st = open ? (dead ? `<b class="lost">Can't win now</b>` : `<b>Open</b>`) : `<b class="${pl > 0 ? "won" : pl < 0 ? "lost" : "void"}">${esc(RES[b.result] || b.result)}</b>`;
+    return `<div class="lgbet"><div class="row"><div><b>${n > 1 && b.bet_type !== "powerball" ? `${n}-leg multi` : esc(betTitle(b))}</b><div class="game">${money(b.stake)}${full.bonusOf[b.bet_id] ? " bonus" : ""} at ${odds(b.price)}${rest > 0 ? ` · ${rest} other leg${rest === 1 ? "" : "s"} not shown here` : ""}</div></div>${st}</div>
+      ${legs.length ? `<div class="lglist">${legs.map(({ l, s }) => `<div class="lg"><span class="st ${s.st}">${mark[s.st] || ""}</span><div class="info">${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${period === "today" || s.st === "pending" ? "" : esc(day(l.start_time)) + " · "}${l.home_team && !(l.result && l.market !== "player_points") ? `${esc(l.away_team)} at ${esc(l.home_team)}${s.txt ? " · " : ""}` : ""}${s.txt}</div></div><b>${odds(l.price)}</b></div>`).join("")}</div>`
+        : legList(b) ? `${legList(b)}<div class="game">Saved without separate legs, so the app can't check each one.</div>` : open ? `<div class="game">The app can't check this one. Mark the result in My bets.</div>` : ""}</div>`;
+  }).join("") + more;
+}
+function legsHtml(label) {
+  const x = legGroups(), key = "legs" + period, open = setOpen[key] ?? period === "today";
+  return `<h2>Your legs: ${esc(label.toLowerCase())}${sport === "all" ? "" : " · " + esc(sport)}</h2>
+    <details class="card setg" id="legsec" data-gk="${esc(key)}"${open ? " open" : ""}><summary><span id="legsum">${legsSum(x.groups)}</span></summary><div id="legin">${legsBody(x)}</div></details>`;
+}
+// New live scores: refresh the legs alone, so the charts and the scroll position stay put.
+function paintLegs() {
+  if (!$("#legsec")) return;
+  const x = legGroups(); $("#legsum").textContent = legsSum(x.groups); $("#legin").innerHTML = legsBody(x);
+}
+
 let period = "all", sport = "all";
 function inPeriod(t, per = period) {
   if (per === "all") return true;
@@ -2236,6 +2306,7 @@ function renderResults() {
      ${pb.length ? `<div class="muted" style="margin-top:8px">Power Ball: ${pb.length} settled, <span class="${pbPl >= 0 ? "won" : "lost"}">${money(pbPl)}</span></div>` : ""}
      ${rs.length ? "" : `<div class="muted" style="margin-top:8px">No settled bets in this period.</div>`}
      </div>`;
+  h += legsHtml(label);
   if (period === "week") h += weeklyCard();   // only here, so no "this week" sits under another period
   // Where the money goes: singles, multis and Power Ball for the chosen period (bonus stakes not counted as cash).
   const KINDS = [["Singles", b => b.bet_type === "single"], ["Multis", b => b.bet_type === "multi" || b.bet_type === "same_game_multi"],
@@ -2948,6 +3019,7 @@ function aboutSheet() {
     ${howMore("What counts as Good value", `<p>Your bookie pays at least 3% more than fair. We also need a price from Pinnacle or Betfair, updated in the last 2 hours. When we have both, they have to be within 2 points of each other.</p><p>Anything short of that gets no stake. "Lowest to accept" on the card is the price to hold out for.</p>`)}
     ${howMore("Picks against your open bets", `<p>Prices move, so the other side of a bet you already have can become a pick. The other side means the other team in the same game, or over against under on the same total or player.</p><ul><li><b>Fun bets, suggested multis, bonus bet ideas and the challenge</b> skip it, even when your bet is one leg of a multi.</li><li><b>Good value</b> still shows it, because the price is good, with a note naming your open bet. The alert says so too.</li><li><b>When you log a bet</b> against an open one, you get a warning. You can still save it.</li></ul>`)}
     ${howMore("In play, could win and total back", `<p>These are at the top of My bets, Results and My account, and cover your open bets.</p><ul><li><b>In play:</b> the cash you've staked. Bonus bets aren't your cash, so they don't count.</li><li><b>Could win:</b> your profit in the best case.</li><li><b>Total back:</b> what the bookies would pay you in the best case, stakes included.</li></ul><p>When two bets can't win together, like both teams in one game, only the better-paying side counts. A multi that has already lost a leg counts as paying nothing. It's the best case, so it's not what to expect: the more bets and multis you have open, the less likely they all win.</p>`)}
+    ${howMore("Your legs in Results", `<p>Pick Today, Week, Month or Year in Results to see every leg you had in that period, with its score.</p><ul><li><b>A leg counts on the day of its game,</b> so a multi that's still running shows the legs that have finished.</li><li><b>Profit, Won and Lost</b> only count whole bets, once they settle.</li><li><b>No result yet</b> means the app has no score or player stats for that leg. Check it with your bookie.</li><li><b>Bets saved without separate legs</b> are listed, but the app can't check them. They show on the day they settle, or the day you placed them if they're still open.</li></ul>`)}
     ${howMore("Your loss limit", `<p>The limit counts from your best point this month, so it protects winnings too. Once you drop that far, suggestions stop until the 1st.</p><p>Open bets count as if they could all lose. If they'd use up the limit, Today shows no stakes until some settle. You can change the limit in My account.</p><p>You can still log a bet you've already placed, including a multi of fun picks.</p>`)}
     ${howMore("Fun bets", `<p>These are entertainment. They usually lose a little on average, and they aren't Good value picks.</p><ul><li><b>Over/under:</b> one basketball total a day, $2 at most.</li><li><b>Fun picks:</b> near-fair bets, $3 or less each. Tick two or more to see them as one multi. You can switch bookie and change any leg's price before you log it. All legs of a multi have to be at one bookie.</li><li><b>Power Ball:</b> a daily multi, usually 5 or 6 legs, that wins about 1 time in 25. The card shows the real chance.</li><li><b>Multis:</b> each leg adds more of the bookie's margin. Singles are the better bet.</li></ul>`)}
     ${howMore("Our own models and the learning system", `<p>We run our own models for NBA player points, NBL and EPL. They don't set the fair price or your stake. We record what they say and compare it with the results.</p><p>The learning system checks the results every morning. For now it can only tune the team ratings inside our NBL and EPL models, and only after a change has clearly worked on new games. It doesn't change fair prices or stakes.</p>`)}
@@ -3046,7 +3118,7 @@ async function refreshLive() {
       g.box = pts; g.line = line; g.boxAt = Date.now();
     }
   } catch (e) { /* offline or blocked: leave the last known state */ }
-  if (tab === "bets") render();
+  if (tab === "bets") render(); else if (tab === "results") paintLegs();
   clearTimeout(refreshLive.t);
   if (due.some(l => !live[l.event_id] || live[l.event_id].state !== "post")) refreshLive.t = setTimeout(refreshLive, 60000);
 }
