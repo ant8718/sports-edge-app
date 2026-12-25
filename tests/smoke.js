@@ -63,6 +63,7 @@ async function multiFlow(p, name, tight) {
     p.on('pageerror', e => errs.push(e.message));
     p.on('console', m => m.type() === 'error' && errs.push(m.text()));
     await p.addInitScript(() => { localStorage.setItem('seenWins', '["zzz"]'); if (!sessionStorage.getItem('introTest')) { sessionStorage.setItem('introTest', '1'); localStorage.removeItem('introSeen'); } });
+    const routes = async c => {
     await c.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: stub }));
     await c.route('https://site.api.espn.com/**', r => r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
       body: JSON.stringify(r.request().url().includes('summary') ? espnSum : espnSB) }));
@@ -71,7 +72,8 @@ async function multiFlow(p, name, tight) {
       const f = path.join(root, rel);
       if (!f.startsWith(root) || !fs.existsSync(f)) return r.fulfill({ status: 404 });
       r.fulfill({ contentType: types[path.extname(f)] || 'application/json', body: fs.readFileSync(f) });
-    });
+    }); };
+    await routes(c);
     await p.goto('http://app.test/');
     await p.waitForTimeout(1500);
     // First visit: the 3-step intro.
@@ -129,6 +131,29 @@ async function multiFlow(p, name, tight) {
       const rp = (await p2.locator('body').innerText()).toLowerCase();
       if (!rp.includes('admin only') || rp.includes('settled picks')) fail(`${name} non-owner: record page not blocked`);
       await p2.close(); }
+    // Each leg in Results, by the day of its game. The clock is fixed at 2:10 PM Sydney so "today" doesn't depend on when the test runs.
+    // Its own context: a fixed clock applies to every page in one, which would change the later checks.
+    { const cg = await b.newContext(opt); await routes(cg); const pg = await cg.newPage(); pg.on('pageerror', e => errs.push(e.message)); await pg.clock.install({ time: new Date('2026-12-25T03:10:00Z') });
+      await pg.addInitScript(() => localStorage.setItem('introSeen', '1')); await pg.goto('http://app.test/'); await pg.waitForSelector('.ans');
+      await pg.click('nav >> text=Results'); const T = () => pg.locator('#legsec').innerText();
+      if (await pg.locator('#legsec[open]').count()) fail(`${name} legs: open by default on All time`);
+      await pg.click('[data-period="today"]'); await pg.waitForTimeout(700);
+      let t = await T();
+      for (const w of ['8 legs · 3 won · 2 lost · 1 to play · 1 no result yet · 1 void', "Can't win now", 'Charlotte Hornets', 'LA Clippers at Charlotte Hornets · 99-110 · Final', 'Meleek Thomas Over 6.5 pts', 'Starts Fri', 'leg void', 'Mark the result in My bets']) if (!t.includes(w)) fail(`${name} legs today: "${w}" missing in ${t}`);
+      if (t.includes('Desmond Bane')) fail(`${name} legs today: shows a leg from 9 days ago`);
+      if (!/Settled 2\s/.test((await pg.locator('main .card').first().innerText()).replace(/\n/g, ' '))) fail(`${name} legs today: settled total changed`);
+      await pg.evaluate(() => document.querySelector('#legsec').scrollIntoView()); await pg.screenshot({ path: path.join(out, `${name}_LegsToday.png`) });
+      await pg.click('[data-sport="EPL"]'); t = await T();
+      if (!t.includes('None of your legs play today.') || !t.includes('5 more legs in other sports')) fail(`${name} legs EPL: ${t}`);
+      await pg.click('[data-sport="NBL"]'); t = await T();
+      if (!t.includes('Tasmania JackJumpers') || !t.includes('4 other legs not shown here') || t.includes('Detroit')) fail(`${name} legs NBL: ${t}`);
+      await pg.click('[data-sport="all"]'); await pg.click('[data-period="all"]'); await pg.click('#legsec > summary'); t = await T();
+      if (!t.includes('24 pts') || !t.includes('2-leg multi')) fail(`${name} legs all time: ${t}`);
+      // The same moment in Honolulu is still 24 December, so the legs of the day and their times change with the country.
+      const ph = await cg.newPage(); ph.on('pageerror', e => errs.push(e.message)); await ph.addInitScript(() => { globalThis.__COUNTRY = 'US'; globalThis.__ZONE = 'Pacific/Honolulu'; localStorage.setItem('introSeen', '1'); });
+      await ph.goto('http://app.test/'); await ph.waitForSelector('.ans'); await ph.click('nav >> text=Results'); await ph.click('[data-period="today"]'); await ph.waitForTimeout(700);
+      const th = await ph.locator('#legsec').innerText(); if (!th.includes('Starts Thu') || th.includes('Starts Fri')) fail(`${name} legs in Honolulu: ${th}`);
+      await cg.close(); }
     // Amend a settled bet: an auto-settled one (has legs) offers only Void and Cashed out.
     { await p.click('nav >> text=Results'); await p.waitForTimeout(800);
       if (await p.locator('[data-setby]').count()) fail(`${name} settled: separate grouping tabs still shown`);
