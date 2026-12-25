@@ -67,6 +67,8 @@ if (globalThis.__OUALERT) D.v_alerts = [{log_id:20,kind:"funpick",ref:"x",title:
 // __NEWSALERT: late news on an open bet, and on one that has settled.
 if (globalThis.__NEWSALERT) D.v_alerts = [["1|team|x","BET-PBX"],["2|team|y","BET-GONE"]].map(([ref,bet],i) => ({log_id:30-i,kind:"news_leg",ref,title:"Check your bet: Detroit Pistons",body:bet+": Cade Cunningham (Detroit Pistons) ruled out after our price. Knee.",sent_at:new Date(now-(i+1)*3e6).toISOString()}));
 if (globalThis.__LIMIT) D.v_limit = { ...D.v_limit, used: 100 };
+// __LIMVIEW: any v_limit row, like his December (peak +41.44, now -130.54) or one that reached the limit and then won.
+if (globalThis.__LIMVIEW) D.v_limit = { ...D.v_limit, ...globalThis.__LIMVIEW };
 // __CLASH: a 4-leg multi is open on the other side of a Good value pick, a fun pick, a total and a Power Ball leg.
 if (globalThis.__CLASH) { const L = (i, event_id, market, selection, line, r) => ({ bet_id:"BET-CL", leg_id:80+i, market, selection, line, price:1.9, event_id, home_team:r.home_team, away_team:r.away_team, start_time:r.start_time, competition:r.competition, espn_id:null, home_score:null, away_score:null });
   const by = id => today.find(r => r.rec_id === id);
