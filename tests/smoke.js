@@ -384,6 +384,21 @@ async function multiFlow(p, name, tight) {
       await pl.goto('http://app.test/'); await pl.waitForTimeout(1500);
       if (!(await pl.locator('.ans').innerText()).includes('No bets: loss limit reached') || await pl.locator('main .card.pc').count() || await pl.locator('#ou').count()) fail(`${name} loss limit: picks still shown`);
       await pl.close(); }
+    // Loss limit in My account: his real result (not the stop point), what open bets could change, and off until the 1st even after a win.
+    for (const [nm, v, acc, ans] of [
+      ['past', { used: 171.98, month_pl: -130.54, peak_pl: 41.44, pending_limit: 200, pending_from: '2026-12-31T13:00:00Z', reached: true },
+        ['Reached. No suggestions until the 1st', '-$130.54', '-$58.56', '+$41.44', '$200.00 on 1 Jan', "2 open bets don't count yet", 'If they all lose', '-$135.54', 'either way'], "you're at -$130.54 this month, $71.98 past the stop point of -$58.56"],
+      ['won back', { used: 40, month_pl: 1.44, peak_pl: 41.44, reached: true }, ['Reached. No suggestions until the 1st', '+$1.44', "even though you're above it now"], "you're at +$1.44 this month. You dropped to your stop point earlier"],
+      ['room', { used: 29.3, month_pl: -29.3, peak_pl: 0, reached: false }, ['$70.70 left before suggestions stop', '-$29.30', '-$100.00', 'below $0, where the month started'], null]]) {
+      const pl = await c.newPage(); pl.on('pageerror', e => errs.push(e.message)); await pl.addInitScript(v => { globalThis.__LIMVIEW = v; localStorage.setItem('introSeen', '1'); }, v);
+      await pl.goto('http://app.test/'); await pl.waitForSelector('.ans');
+      const at = await pl.locator('.ans').innerText();
+      if (ans ? !at.toLowerCase().includes(ans.toLowerCase()) || !at.includes('No bets: loss limit reached') || await pl.locator('main .card.pc').count() : at.includes('loss limit reached')) fail(`${name} loss limit ${nm}: Today says "${at}"`);
+      await pl.click('nav >> text=My account'); await pl.waitForSelector('#limcard');
+      const ac = await pl.locator('#limcard').innerText();
+      for (const w of acc) if (!ac.includes(w)) fail(`${name} loss limit ${nm}: "${w}" missing from My account`);
+      await pl.waitForTimeout(500); await pl.locator('#limcard').scrollIntoViewIfNeeded(); await pl.screenshot({ path: path.join(out, `${name}_Limit_${nm.replace(' ', '_')}.png`) });
+      await pl.close(); }
     // Open bets use up what's left of the loss limit: the over/under says so, and the closed section doesn't list a multi it can't show.
     { const pt = await c.newPage(); await pt.addInitScript(() => { globalThis.__TIGHT = true; localStorage.setItem('introSeen', '1'); });
       await pt.goto('http://app.test/'); await pt.waitForTimeout(1500);
