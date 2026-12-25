@@ -79,7 +79,8 @@ if (globalThis.__CLASH) { const L = (i, event_id, market, selection, line, r) =>
 if (globalThis.__DEAD) { const g = { event_id:"nbl1", home_team:"Sydney Kings", away_team:"Illawarra Hawks", start_time:new Date(now-15*H).toISOString(), competition:"NBL", competition_id:"basketball_nbl", espn_id:null, home_score:97, away_score:98, price:null, line:null };
   const reb = { ...g, market:"player_rebounds", selection:"Xavier Cooks 6+ rebounds" }, team = t => ({ ...g, market:"h2h", selection:t }), bet = (bet_id, stake) => ({ bet_id, bet_type:"same_game_multi", stake, price:3.6, placed_at:new Date(now-20*H).toISOString(), notes:"Hawks at Kings multi" });
   D.v_open_bets = [bet("BET-DEAD", 15), bet("BET-STUCK", 5), ...D.v_open_bets];
-  D.v_open_legs = [{ ...reb, bet_id:"BET-DEAD", leg_id:201 }, { ...team("Sydney Kings"), bet_id:"BET-DEAD", leg_id:202 }, { ...reb, bet_id:"BET-STUCK", leg_id:203 }, { ...team("Illawarra Hawks"), bet_id:"BET-STUCK", leg_id:204 }, ...D.v_open_legs];
+  const threes = (n, who) => ({ ...g, market:"player_threes", selection:`${who} 1+ made threes`, bet_id:"BET-DEAD", leg_id:n }), steals = { ...g, market:"player_steals", selection:"Xavier Cooks 1+ steals" };
+  D.v_open_legs = [{ ...reb, bet_id:"BET-DEAD", leg_id:201 }, threes(211, "Kelan Martin"), threes(212, "Xavier Cooks"), threes(213, "Harry Wessels"), { ...team("Sydney Kings"), bet_id:"BET-DEAD", leg_id:202 }, { ...steals, bet_id:"BET-STUCK", leg_id:203 }, { ...team("Illawarra Hawks"), bet_id:"BET-STUCK", leg_id:204 }, ...D.v_open_legs];
   D.v_bet_results = [{ ...bet("B10", 15), profit:-15, result:"lost", settled_at:new Date(now-2*H).toISOString() }, ...D.v_bet_results];
   D.bet_return_events = [...D.bet_return_events, { bet_id:"B10", kind:"covered" }];
   D.v_bet_legs = [...D.v_bet_legs, { ...reb, bet_id:"B10", leg_id:205, result:null, actual:null }, { ...team("Sydney Kings"), bet_id:"B10", leg_id:206, result:"lost", actual:"Sydney Kings 97-98 Illawarra Hawks" }]; }

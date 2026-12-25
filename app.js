@@ -26,7 +26,9 @@ const when = t => new Date(t).toLocaleString("en-AU", Math.abs(new Date(t) - Dat
 const whenD = t => new Date(t).toLocaleString("en-AU", { timeZone: TZ, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const day = t => new Date(t).toLocaleDateString("en-AU", { timeZone: TZ, day: "numeric", month: "short" });
 const TIER = { GOOD_VALUE: "GOOD VALUE", LEAN: "CLOSE CALL", PICK: "BELOW FAIR", WATCH: "CHECK PRICE", NO_BET: "NO EDGE" };
-const lineTxt = r => r.line == null ? "" : (r.market === "spreads" && r.line > 0 ? " +" : " ") + r.line + (r.market === "player_points" ? " pts" : "");
+// Player markets: the box score stat and its short word (same list as STATS in the engine's props.py).
+const PSTAT = { player_points: ["pts", "pts"], player_rebounds: ["reb", "reb"], player_assists: ["ast", "ast"], player_threes: ["thr", "threes"] };
+const lineTxt = r => r.line == null ? "" : (r.market === "spreads" && r.line > 0 ? " +" : " ") + r.line + (r.market in PSTAT ? " " + PSTAT[r.market][1] : "");
 // Sport icons: one monoline set (24px grid, 1.8 stroke) so they match the tab bar instead of mixed emoji.
 const SVG = d => `<svg class="si" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const SI = {
@@ -204,7 +206,7 @@ function sparkline(vals, w = 120, h = 40) {
   return `<svg class="spark" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="sg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".35"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>
     <path d="${d} L${w} ${h} L0 ${h} Z" fill="url(#sg)"/><path d="${d}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round"/></svg>`;
 }
-const mkt = m => ({ h2h: "Head to head", spreads: "Line", totals: "Total points", player_points: "Player points" }[m] || m);
+const mkt = m => ({ h2h: "Head to head", spreads: "Line", totals: "Total points", player_points: "Player points", player_rebounds: "Player rebounds", player_assists: "Player assists", player_threes: "Player threes" }[m] || m);
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
@@ -213,7 +215,7 @@ if ("serviceWorker" in navigator) {
 }
 // An installed iPhone app is resumed, not reopened, so it can sit on old code for days. Compare this code's version
 // with the one on the site when he pulls to refresh or comes back to the app, and reload when they differ.
-const APP_V = "edge-v151";   // same as CACHE in sw.js: change both (the smoke test checks)
+const APP_V = "edge-v152";   // same as CACHE in sw.js: change both (the smoke test checks)
 const sheetOpen = () => $("#sheetbg").style.display === "flex";
 // Never reload over an open sheet: he may be halfway through logging a bet.
 function reloadApp() { if (sheetOpen()) setTimeout(reloadApp, 1000); else location.reload(); }
@@ -1914,7 +1916,7 @@ function legsBody({ groups, other }) {
     const pl = Number(b.profit || 0), dead = open && legs.some(x => x.s.st === "lost"), rest = n - legs.length;
     const st = open ? (dead ? `<b class="lost">Can't win now</b>` : `<b>Open</b>`) : `<b class="${pl > 0 ? "won" : pl < 0 ? "lost" : "void"}">${esc(RES[b.result] || b.result)}</b>`;
     return `<div class="lgbet"><div class="row"><div><b>${n > 1 && b.bet_type !== "powerball" ? `${n}-leg multi` : esc(betTitle(b))}</b><div class="game">${money(b.stake)}${full.bonusOf[b.bet_id] ? " bonus" : ""} at ${odds(b.price)}${rest > 0 ? ` · ${rest} other leg${rest === 1 ? "" : "s"} not shown here` : ""}</div></div>${st}</div>
-      ${legs.length ? `<div class="lglist">${legs.map(({ l, s }) => `<div class="lg"><span class="st ${s.st}">${mark[s.st] || ""}</span><div class="info">${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${period === "today" || s.st === "pending" ? "" : esc(day(l.start_time)) + " · "}${l.home_team && !(l.result && l.market !== "player_points") ? `${esc(l.away_team)} at ${esc(l.home_team)}${s.txt ? " · " : ""}` : ""}${s.txt}</div></div><b>${odds(l.price)}</b></div>`).join("")}</div>`
+      ${legs.length ? `<div class="lglist">${legs.map(({ l, s }) => `<div class="lg"><span class="st ${s.st}">${mark[s.st] || ""}</span><div class="info">${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${period === "today" || s.st === "pending" ? "" : esc(day(l.start_time)) + " · "}${l.home_team && !(l.result && !(l.market in PSTAT)) ? `${esc(l.away_team)} at ${esc(l.home_team)}${s.txt ? " · " : ""}` : ""}${s.txt}</div></div><b>${odds(l.price)}</b></div>`).join("")}</div>`
         : legList(b) ? `${legList(b)}<div class="game">Saved without separate legs, so the app can't check each one.</div>` : open ? `<div class="game">The app can't check this one. Mark the result in My bets.</div>` : ""}</div>`;
   }).join("") + more;
 }
@@ -3096,7 +3098,7 @@ function aboutSheet() {
     ${howMore("Picks against your open bets", `<p>Prices move, so the other side of a bet you already have can become a pick. The other side means the other team in the same game, or over against under on the same total or player.</p><ul><li><b>Fun bets, suggested multis, bonus bet ideas and the challenge</b> skip it, even when your bet is one leg of a multi.</li><li><b>Good value</b> still shows it, because the price is good, with a note naming your open bet. The alert says so too.</li><li><b>When you log a bet</b> against an open one, you get a warning. You can still save it.</li></ul>`)}
     ${howMore("In play, could win and total back", `<p>These are at the top of My bets, Results and My account, and cover your open bets.</p><ul><li><b>In play:</b> the cash you've staked. Bonus bets aren't your cash, so they don't count.</li><li><b>Could win:</b> your profit in the best case.</li><li><b>Total back:</b> what the bookies would pay you in the best case, stakes included.</li></ul><p>When two bets can't win together, like both teams in one game, only the better-paying side counts. A multi that has already lost a leg counts as paying nothing. It's the best case, so it's not what to expect: the more bets and multis you have open, the less likely they all win.</p>`)}
     ${howMore("Your legs in Results", `<p>Pick Today, Week, Month or Year in Results to see every leg you had in that period, with its score.</p><ul><li><b>A leg counts on the day of its game,</b> so a multi that's still running shows the legs that have finished.</li><li><b>Profit, Won and Lost</b> only count whole bets, once they settle.</li><li><b>No result yet</b> means the app has no score or player stats for that leg. Check it with your bookie.</li><li><b>Bets saved without separate legs</b> are listed, but the app can't check them. They show on the day they settle, or the day you placed them if they're still open.</li></ul>`)}
-    ${howMore("How your bets settle", `<p>Bets you log with separate legs settle by themselves at a results check, once the games are final.</p><ul><li><b>One lost leg loses the multi.</b> It settles as lost once that leg's game is final, even if other legs are still to play or the app can't check them.</li><li><b>To win,</b> every leg needs a result. The app can't check rebounds, made threes or NBL player points, so mark those multis yourself in My bets.</li><li><b>You can mark a lost bet early</b> with Mark result in My bets. It only counts once.</li><li><b>Bet Return:</b> if you ticked it and the multi lost, Results reminds you to check your bookie for a bonus bet. It goes away if two or more legs lost.</li></ul>`)}
+    ${howMore("How your bets settle", `<p>Bets you log with separate legs settle by themselves at a results check, once the games are final.</p><ul><li><b>One lost leg loses the multi.</b> It settles as lost once that leg's game is final, even if other legs are still to play or the app can't check them.</li><li><b>To win,</b> every leg needs a result. For NBA and NBL players, the app checks points, rebounds, assists and made threes. It can't check other player stats, so if there's no lost leg, mark those multis yourself in My bets.</li><li><b>When:</b> at the next results check after the last game, so a late game can settle after midnight or the next morning. My bets shows the live score and player stats before that.</li><li><b>You can mark a lost bet early</b> with Mark result in My bets. It only counts once.</li><li><b>Bet Return:</b> if you ticked it and the multi lost, Results reminds you to check your bookie for a bonus bet. It goes away if two or more legs lost.</li></ul>`)}
     ${howMore("Your loss limit", `<p>The limit counts from your best point this month, so it protects winnings too. Once you drop that far, suggestions stop until the 1st.</p><p>Open bets count as if they could all lose. If they'd use up the limit, Today shows no stakes until some settle. You can change the limit in My account.</p><p>You can still log a bet you've already placed, including a multi of fun picks.</p>`)}
     ${howMore("Fun bets", `<p>These are entertainment. They usually lose a little on average, and they aren't Good value picks.</p><ul><li><b>Over/under:</b> one basketball total a day, $2 at most.</li><li><b>Fun picks:</b> near-fair bets, $3 or less each. Tick two or more to see them as one multi. You can switch bookie and change any leg's price before you log it. All legs of a multi have to be at one bookie.</li><li><b>Power Ball:</b> a daily multi, usually 5 or 6 legs, that wins about 1 time in 25. The card shows the real chance.</li><li><b>Multis:</b> each leg adds more of the bookie's margin. Singles are the better bet.</li></ul>`)}
     ${howMore("Our own models and the learning system", `<p>We run our own models for NBA player points, NBL and EPL. They don't set the fair price or your stake. We record what they say and compare it with the results.</p><p>The learning system checks the results every morning. For now it can only tune the team ratings inside our NBL and EPL models, and only after a change has clearly worked on new games. It doesn't change fair prices or stakes.</p>`)}
@@ -3181,8 +3183,8 @@ async function refreshLive() {
         due.filter(l => l.competition_id === comp && (l.espn_id === ev.id || (normT(l.home_team) === g.home && normT(l.away_team) === g.away))).forEach(l => { live[l.event_id] = { ...live[l.event_id], ...g }; });
       }
     }
-    // Player points need the box score.
-    for (const l of due.filter(l => l.market === "player_points" && live[l.event_id] && live[l.event_id].state !== "pre")) {
+    // Player legs need the box score.
+    for (const l of due.filter(l => l.market in PSTAT && live[l.event_id] && live[l.event_id].state !== "pre")) {
       const g = live[l.event_id]; if (g.boxAt && Date.now() - g.boxAt < 50000) continue;
       const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${ESPN[l.competition_id]}/summary?event=${g.id}`).then(x => x.json());
       // Each player's live line: points, minutes, rebounds, assists, fouls (ESPN is free: no odds credits used).
@@ -3191,7 +3193,7 @@ async function refreshLive() {
         const k = st.keys || [], at = n => k.indexOf(n);
         (st.athletes || []).forEach(a => { const v = a.stats || [], get = n => at(n) >= 0 ? v[at(n)] : null, nm = normP(a.athlete.displayName);
           if (get("points") != null && get("points") !== "") pts[nm] = Number(get("points"));
-          line[nm] = { min: get("minutes"), reb: get("rebounds"), ast: get("assists"), pf: get("fouls"), dnp: !!a.didNotPlay }; }); }));
+          line[nm] = { pts: get("points"), thr: String(get("threePointFieldGoalsMade-threePointFieldGoalsAttempted") ?? "").split("-")[0], min: get("minutes"), reb: get("rebounds"), ast: get("assists"), pf: get("fouls"), dnp: !!a.didNotPlay }; }); }));
       g.box = pts; g.line = line; g.boxAt = Date.now();
     }
   } catch (e) { /* offline or blocked: leave the last known state */ }
@@ -3216,19 +3218,24 @@ function legState(l) {
   else if (l.market === "totals") { const t = fin.hs + fin.as; ok = sel.startsWith("Over") ? t > line : t < line; txt = `Total ${t} (${line})` + (g.detail && !done ? " · " + g.detail : "");
     if (!done && t > line) return { st: sel.startsWith("Over") ? "won" : "lost", txt: (sel.startsWith("Over") ? "Already over the line · " : "Already over the line, can't come back · ") + txt }; }
   else if (l.market === "spreads") ok = homeSel ? fin.hs + line > fin.as : awaySel ? fin.as + line > fin.hs : null;
-  else if (l.market === "player_points") {
-    const who = sel.replace(/ (Over|Under)$/, ""), name = findP(g.line, who), p = name && g.box ? g.box[name] : undefined;
+  else if (l.market in PSTAT) {
+    // "Torrey Craig Over" with a line, or "Xavier Cooks 6+ rebounds" (6 or more, so a line of 5.5).
+    const plus = sel.match(/^(.+?) (\d+)\+/), who = plus ? plus[1] : sel.replace(/ (Over|Under)$/, ""), over = !!plus || sel.endsWith("Over"), ln = plus ? Number(plus[2]) - .5 : line;
+    const [k, word] = PSTAT[l.market], name = findP(g.line, who), x = (name && g.line[name]) || {}, v = l.market === "player_points" ? (g.box || {})[name] : x[k];
+    const p = v == null || v === "" || isNaN(v) ? undefined : Number(v);
     const clock = g.detail && !done ? ` · ${fin.as}-${fin.hs} ${g.detail}` : "";
     if (!g.line) return { st: done ? "pending" : "live", txt: done ? "Checking box score" : (g.detail || "In play") };
     if (!name) return { st: done ? "pending" : "live", txt: (done ? "Not in the box score: didn't play, leg should be void" : "Not on court yet (not in the box score)") + clock };
-    if (g.line[name].dnp) return { st: done ? "pending" : "live", txt: "Not playing (DNP): leg should be void" + clock };
+    if (x.dnp || (done && !(Number(x.min) > 0))) return { st: done ? "pending" : "live", txt: "Not playing (DNP): leg should be void" + clock };
     if (p === undefined) return { st: done ? "pending" : "live", txt: (done ? "Checking box score" : "Not on court yet") + clock };
-    ok = sel.endsWith("Over") ? p > line : p < line;
-    const x = g.line[name] || {}, need = sel.endsWith("Over") ? Math.floor(line) + 1 - p : Math.ceil(line) - 1 - p;
-    const bits = [`${p} pts`, x.min != null && x.min !== "" ? `${x.min} min` : "", x.reb != null ? `${x.reb} reb` : "", x.ast != null ? `${x.ast} ast` : "", Number(x.pf) >= 4 ? `${x.pf} fouls` : ""].filter(Boolean);
-    const gap = done ? "" : sel.endsWith("Over") ? (need > 0 ? ` · needs ${need} more` : "") : (need >= 0 ? ` · can score ${need} more` : "");
-    if (!done && p > line) return { st: sel.endsWith("Over") ? "won" : "lost", txt: bits.join(", ") + ` (line ${line}) · ${sel.endsWith("Over") ? "already over: won" : "went over: lost"}` + (g.detail ? ` · ${fin.as}-${fin.hs} ${g.detail}` : "") };
-    txt = bits.join(", ") + ` (line ${line})` + gap + (g.detail && !done ? ` · ${fin.as}-${fin.hs} ${g.detail}` : "");
+    ok = over ? p > ln : p < ln;
+    const need = over ? Math.floor(ln) + 1 - p : Math.ceil(ln) - 1 - p, target = plus ? `(needs ${plus[2]}+)` : `(line ${ln})`;
+    // The leg's own stat first, then the rest of the player's line.
+    const all = { pts: x.pts != null && x.pts !== "" ? `${x.pts} pts` : "", min: x.min != null && x.min !== "" ? `${x.min} min` : "", reb: x.reb != null ? `${x.reb} reb` : "", ast: x.ast != null ? `${x.ast} ast` : "" };
+    const bits = [`${p} ${word}`, ...Object.entries(all).filter(([n]) => n !== k).map(e => e[1]), Number(x.pf) >= 4 ? `${x.pf} fouls` : ""].filter(Boolean);
+    const gap = done ? "" : over ? (need > 0 ? ` · needs ${need} more` : "") : (need >= 0 ? ` · can ${l.market === "player_points" ? "score" : "get"} ${need} more` : "");
+    if (!done && p > ln) return { st: over ? "won" : "lost", txt: bits.join(", ") + ` ${target} · ${over ? "already over: won" : "went over: lost"}` + clock };
+    txt = bits.join(", ") + ` ${target}` + gap + clock;
   }
   if (ok === null) return { st: done ? "pending" : "live", txt };
   // Mid-game, all square on this leg's own terms (scores tied, or exactly on the line) is "Level", not "Behind".
@@ -3237,14 +3244,16 @@ function legState(l) {
     : l.market === "totals" ? fin.hs + fin.as === line : false;
   return done ? { st: ok ? "won" : "lost", txt } : { st: "live", txt: (level ? "Level · " : ok ? "Winning · " : "Behind · ") + txt };
 }
-// Can the engine work this leg out itself (engine/settle.py)? Not NBL player stats, rebounds or made threes.
-const legGraded = l => ["h2h", "totals", "spreads"].includes(l.market) || (l.market === "player_points" && l.competition_id === "basketball_nba");
+// Can the engine work this leg out itself (engine/settle.py)? Player legs: points, rebounds, assists and made threes, NBA and NBL only.
+const legGraded = l => ["h2h", "totals", "spreads"].includes(l.market) || (l.market in PSTAT && ["basketball_nba", "basketball_nbl"].includes(l.competition_id));
 const legOver = l => !!l.void_reason || l.home_score != null || (live[l.event_id] || {}).state === "post";
+// A leg he has to look up: no stats for it here, still no result 12 hours on, or a void leg with no price to take off the multi.
+const byEye = l => l.void_reason ? !l.price : !legGraded(l) || (legState(l).st === "pending" && Date.now() - new Date(l.start_time) > 12 * 36e5);
 // Where an open bet stands. lost: legs that can't win. soon: the engine settles it as lost at its next check.
 // byHand: he can mark the result, because a leg has lost for good, or every game is over and the app can't check a leg.
 function betStand(b) {
   const legs = data.openLegs.filter(l => l.bet_id === b.bet_id), lost = legs.filter(l => legState(l).st === "lost"), gone = lost.filter(legOver);
-  const stuck = !lost.length && legs.length > 0 && legs.every(legOver) && legs.some(l => !l.void_reason && !legGraded(l));
+  const stuck = !lost.length && legs.length > 0 && legs.every(legOver) && legs.some(byEye);
   return { lost: lost.length, soon: gone.some(legGraded), over: gone.length > 0, stuck, byHand: !legs.length || gone.length > 0 || stuck };
 }
 function liveLegs(b) {
