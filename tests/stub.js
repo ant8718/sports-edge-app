@@ -90,6 +90,11 @@ if (globalThis.__DEAD) { const g = { event_id:"nbl1", home_team:"Sydney Kings", 
 if (globalThis.__WIN && globalThis.__WIN !== "plain") { const g = { event_id:"kw", home_team:"New York Knicks", away_team:"San Antonio Spurs", start_time:new Date(now+30*H).toISOString(), competition:"NBA", espn_id:null, home_score:null, away_score:null };
   D.v_open_bets = [...D.v_open_bets, { bet_id:"BET-K", bet_type:"single", stake:5, price:2.53, placed_at:new Date(now-H).toISOString(), notes:"a | b | New York Knicks" }, { bet_id:"BET-S", bet_type:"multi", stake:10, price:4.06, placed_at:new Date(now-H).toISOString(), notes:"Spurs multi" }];
   D.v_open_legs = [...D.v_open_legs, { ...g, bet_id:"BET-K", leg_id:95, market:globalThis.__WIN === "lines" ? "spreads" : "h2h", selection:"New York Knicks", line:globalThis.__WIN === "lines" ? 8.5 : null, price:2.53 }, { ...g, bet_id:"BET-S", leg_id:96, market:"h2h", selection:"San Antonio Spurs", line:null, price:1.75 }]; }
+// __EXPIRE: a team pick and a player points pick for a 1 PM Sydney game on 26 Dec 2026, priced at 10:35 AM.
+if (globalThis.__EXPIRE) { const g = { competition:"NBA", home_team:"A Team", away_team:"B Team", start_time:"2026-12-26T02:00:00Z", created_at:"2026-12-25T23:35:00Z" }, r = today.find(x => x.rec_id === 101);
+  D.v_today = [{ ...r, ...g, selection:"A Team" }, { ...r, ...g, rec_id:102, market:"player_points", selection:"Some Player Over", line:20.5 }]; D.v_powerball = []; }
+// __ROOM: $1.50 of the loss limit is left and nothing is open.
+if (globalThis.__ROOM) { D.v_limit = { ...D.v_limit, used: Number(D.v_limit.limit_amount) - 1.5 }; D.v_open_bets = []; D.v_open_legs = []; }
 function q(name){ const o={_d:D[name],select(){return o},not(){return o},neq(){return o},or(){return o},gt(){return o},order(){return o},limit(){return o},
   maybeSingle(){return Promise.resolve(o._r())}, then(r){return Promise.resolve(o._r()).then(r)},
   // __SLOW names a view that times out, like a slow query on the real database.
