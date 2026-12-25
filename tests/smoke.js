@@ -154,6 +154,24 @@ async function multiFlow(p, name, tight) {
       await ph.goto('http://app.test/'); await ph.waitForSelector('.ans'); await ph.click('nav >> text=Results'); await ph.click('[data-period="today"]'); await ph.waitForTimeout(700);
       const th = await ph.locator('#legsec').innerText(); if (!th.includes('Starts Thu') || th.includes('Starts Fri')) fail(`${name} legs in Honolulu: ${th}`);
       await cg.close(); }
+    // A multi with a lost leg and legs the app can't check: when it settles, Mark result, and the Bet Return reminder.
+    { const pd = await c.newPage(); pd.on('pageerror', e => errs.push(e.message));
+      await pd.addInitScript(() => { globalThis.__DEAD = true; localStorage.setItem('introSeen', '1'); });
+      await pd.goto('http://app.test/'); await pd.waitForSelector('.ans'); await pd.click('nav >> text=My bets'); await pd.waitForTimeout(700);
+      const card = id => pd.locator(`.card[data-open="${id}"]`), has = async (id, w) => { const t = await card(id).innerText(); if (!t.includes(w)) fail(`${name} ${id}: "${w}" missing in ${t}`); };
+      await has('BET-DEAD', "1 leg can't win now. It settles as lost at the next results check.");
+      await has('BET-STUCK', "the app can't check every leg");
+      for (const id of ['BET-DEAD', 'BET-STUCK']) if (await card(id).locator('[data-settle]').count() !== 1) fail(`${name} ${id}: no Mark result`);
+      if (await pd.getByText('It settles when the games finish').count()) fail(`${name} lost multi: old wording still shown`);
+      await card('BET-DEAD').screenshot({ path: path.join(out, `${name}_LostMulti.png`) });
+      await card('BET-DEAD').locator('[data-settle]').click(); await pd.waitForTimeout(300);
+      if (!(await pd.locator('#sheet').innerText()).includes('Lost')) fail(`${name} BET-DEAD: can't mark it lost`);
+      await pd.goto('http://app.test/?r=3'); await pd.waitForSelector('.ans'); await pd.click('nav >> text=Results'); await pd.waitForTimeout(700);
+      await pd.evaluate(() => document.querySelectorAll('details.setg').forEach(d => d.open = true));
+      const row = pd.locator('tr[data-bet="B10"]'), rt = await row.innerText();
+      if (!rt.includes('check your bookie') || rt.includes('your bet return is due')) fail(`${name} B10: Bet Return reminder wrong: ${rt}`);
+      await row.screenshot({ path: path.join(out, `${name}_BetReturn.png`) });
+      await pd.close(); }
     // Amend a settled bet: an auto-settled one (has legs) offers only Void and Cashed out.
     { await p.click('nav >> text=Results'); await p.waitForTimeout(800);
       if (await p.locator('[data-setby]').count()) fail(`${name} settled: separate grouping tabs still shown`);

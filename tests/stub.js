@@ -74,6 +74,15 @@ if (globalThis.__CLASH) { const L = (i, event_id, market, selection, line, r) =>
   D.v_open_bets = [...D.v_open_bets, { bet_id:"BET-CL", bet_type:"multi", stake:10, price:13, placed_at:new Date(now-H).toISOString(), notes:"Test multi" }];
   D.v_open_legs = [...D.v_open_legs, L(1,"ev101","h2h","New Zealand Breakers",null,by(101)), L(2,"ev3","spreads","Miami Heat",3.5,by(7)), L(3,"tev2","totals","Over",229.5,by(302)),
     L(4,"pbx","h2h","Houston Rockets",null,D.v_powerball[0])]; }
+// __DEAD: finished NBL multis with legs the app can't check. BET-DEAD lost its Kings leg; BET-STUCK has no lost leg.
+// B10 is one like BET-DEAD that has settled, with Bet Return ticked.
+if (globalThis.__DEAD) { const g = { event_id:"nbl1", home_team:"Sydney Kings", away_team:"Illawarra Hawks", start_time:new Date(now-15*H).toISOString(), competition:"NBL", competition_id:"basketball_nbl", espn_id:null, home_score:97, away_score:98, price:null, line:null };
+  const reb = { ...g, market:"player_rebounds", selection:"Xavier Cooks 6+ rebounds" }, team = t => ({ ...g, market:"h2h", selection:t }), bet = (bet_id, stake) => ({ bet_id, bet_type:"same_game_multi", stake, price:3.6, placed_at:new Date(now-20*H).toISOString(), notes:"Hawks at Kings multi" });
+  D.v_open_bets = [bet("BET-DEAD", 15), bet("BET-STUCK", 5), ...D.v_open_bets];
+  D.v_open_legs = [{ ...reb, bet_id:"BET-DEAD", leg_id:201 }, { ...team("Sydney Kings"), bet_id:"BET-DEAD", leg_id:202 }, { ...reb, bet_id:"BET-STUCK", leg_id:203 }, { ...team("Illawarra Hawks"), bet_id:"BET-STUCK", leg_id:204 }, ...D.v_open_legs];
+  D.v_bet_results = [{ ...bet("B10", 15), profit:-15, result:"lost", settled_at:new Date(now-2*H).toISOString() }, ...D.v_bet_results];
+  D.bet_return_events = [...D.bet_return_events, { bet_id:"B10", kind:"covered" }];
+  D.v_bet_legs = [...D.v_bet_legs, { ...reb, bet_id:"B10", leg_id:205, result:null, actual:null }, { ...team("Sydney Kings"), bet_id:"B10", leg_id:206, result:"lost", actual:"Sydney Kings 97-98 Illawarra Hawks" }]; }
 // __WIN: opposite bets ("split": can't both win; "lines": a head start, so they can), a $5 single at 2.53 and a $10 multi at 2.24 style pair.
 if (globalThis.__WIN && globalThis.__WIN !== "plain") { const g = { event_id:"kw", home_team:"New York Knicks", away_team:"San Antonio Spurs", start_time:new Date(now+30*H).toISOString(), competition:"NBA", espn_id:null, home_score:null, away_score:null };
   D.v_open_bets = [...D.v_open_bets, { bet_id:"BET-K", bet_type:"single", stake:5, price:2.53, placed_at:new Date(now-H).toISOString(), notes:"a | b | New York Knicks" }, { bet_id:"BET-S", bet_type:"multi", stake:10, price:4.06, placed_at:new Date(now-H).toISOString(), notes:"Spurs multi" }];
