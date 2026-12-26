@@ -215,7 +215,7 @@ if ("serviceWorker" in navigator) {
 }
 // An installed iPhone app is resumed, not reopened, so it can sit on old code for days. Compare this code's version
 // with the one on the site when he pulls to refresh or comes back to the app, and reload when they differ.
-const APP_V = "edge-v155";   // same as CACHE in sw.js: change both (the smoke test checks)
+const APP_V = "edge-v156";   // same as CACHE in sw.js: change both (the smoke test checks)
 const sheetOpen = () => $("#sheetbg").style.display === "flex";
 // Never reload over an open sheet: he may be halfway through logging a bet.
 function reloadApp() { if (sheetOpen()) setTimeout(reloadApp, 1000); else location.reload(); }
@@ -738,7 +738,7 @@ function limitText(L, short) {
 }
 // The limit in My account: where he is, where suggestions stop, and what the open bets could change (his ask 26/12).
 function limitCard(L) {
-  const n = limitNow(L), u = n.lim > 0 ? Math.min(1, n.used / n.lim) : 1, open = full.open || [];
+  const n = limitNow(L), M = limitMonths(L), u = n.lim > 0 ? Math.min(1, n.used / n.lim) : 1, open = full.open || [];
   const col = n.hit ? "var(--bad)" : u >= 0.7 ? "var(--gold)" : "var(--good)", cls = v => v >= 0 ? "won" : "lost";
   let bets = "";
   if (open.length) {
@@ -749,27 +749,47 @@ function limitCard(L) {
       ${dead ? "" : row(open.length === 1 ? "If it wins" : t.dead || t.split ? "Best case" : "If they all win", high)}${row(open.length === 1 ? "If it loses" : "If they all lose", low)}
       <div class="game">${dead ? `${open.length === 1 ? "It has" : "They have"} already lost a leg, so ${open.length === 1 ? "it" : "they"} can't win. ` : `${t.dead ? `${t.dead} ${t.dead === 1 ? "has" : "have"} already lost a leg, so the best case counts ${t.dead === 1 ? "it" : "them"} as lost. ` : ""}${t.split ? "Some can't win together, so the best case counts only the better-paying side. " : ""}Wins aren't certain, so don't count on them. `}${n.hit ? "Suggestions stay off until the 1st either way." : low <= n.stop ? `If ${open.length === 1 ? "it loses" : "they all lose"}, you'd reach the limit.` : ""}</div></div>`;
   }
-  return `<div class="limcard" id="limcard"><div class="setrow"><div><div>Monthly loss limit: ${money(n.lim)}</div><div class="game${n.hit ? " lost" : ""}">${n.hit ? "Reached. No suggestions until the 1st." : `${money(n.left)} left before suggestions stop.`}</div></div><button class="ghost small" style="width:auto;margin:0" id="alimit">Change</button></div>
+  return `<div class="limcard" id="limcard"><div class="setrow"><div><div>Monthly loss limit</div><div class="game" id="limnext">${M.now}: <b>${money(n.lim)}</b> · From 1 ${M.then}: <b>${money(M.next)}</b></div><div class="game${n.hit ? " lost" : ""}">${n.hit ? "Reached. No suggestions until the 1st." : `${money(n.left)} left before suggestions stop.`}</div></div><button class="ghost small" style="width:auto;margin:0" id="alimit">Change</button></div>
     <div class="limitbar" style="height:8px;margin-top:2px;cursor:default"><div style="width:${Math.max(2, u * 100).toFixed(0)}%;background:${col}"></div></div>
     <div class="grid3"><div><span>You're at</span><b class="${cls(n.pl)}">${plus(n.pl)}</b></div><div><span>Stop point</span><b>${plus(n.stop)}</b></div><div><span>Best this month</span><b>${plus(n.peak)}</b></div></div>
     <div class="game" style="margin-top:8px">${n.peak > 0 ? `The stop point is ${money(n.lim)} below your best result this month, so it protects winnings too.` : `The stop point is ${money(n.lim)} below $0, where the month started. It moves up if you get ahead.`}${n.hit && n.back ? " You reached it earlier this month, so suggestions stay off even though you're above it now." : ""}</div>
-    ${L.pending_limit != null ? `<div class="game" id="limnext" style="margin-top:6px">Your limit changes to ${money(L.pending_limit)} on ${esc(day(L.pending_from))}.</div>` : ""}${bets}</div>`;
+    ${bets}</div>`;
 }
 
+// This month's limit and the one from the 1st, each with its month's name (his ask 26/12). With nothing waiting, the next month keeps this one.
+function limitMonths(L) {
+  const [y, m] = new Date().toLocaleDateString("en-CA", { timeZone: TZ }).split("-").map(Number);
+  const nm = k => new Date(Date.UTC(y, m - 1 + k, 1)).toLocaleDateString("en-AU", { timeZone: "UTC", month: "long" });
+  const cur = L && L.limit_amount != null ? Number(L.limit_amount) : null;
+  return { now: nm(0), then: nm(1), cur, next: L && L.pending_limit != null ? Number(L.pending_limit) : cur };
+}
 function limitSheet() {
-  const cur = data.limit ? Number(data.limit.limit_amount) : 100;
+  const L = data.limit, M = limitMonths(L), val = v => v == null ? "" : v;
   openSheet(`<div class="sel">Monthly loss limit</div>
-    <div class="muted">The app stops suggesting bets once you drop this much below your best result this month (which starts at $0 on the 1st). So if you are up $400 with a $100 limit, it stops at up $300. Lowering it applies now. Raising it applies from the 1st of next month, so it can't be lifted after a bad run.</div>
-    <div class="muted" style="margin-top:8px">Once you reach it, suggestions stay off until the 1st, even if a later win brings you back. The same goes if you lower it to less than you've already dropped.${data.limit && data.limit.pending_limit != null ? ` Your limit already changes to ${money(data.limit.pending_limit)} on ${esc(day(data.limit.pending_from))}.` : ""}</div>
-    <label>Limit ($ per month)</label><input id="la" inputmode="decimal" value="${cur}">
+    <div class="muted">The app stops suggesting bets once you drop this much below your best result of the month, which starts at $0. So if you're up $400 with a $100 limit, it stops at up $300. Then suggestions stay off until the 1st, even if a later win brings you back.</div>
+    <label for="la">${M.now}, this month ($)</label><input id="la" inputmode="decimal" value="${val(M.cur)}">
+    <div class="game" style="margin-top:4px">${M.cur == null ? "Applies now." : "Can only go down, and applies now. That way it can't be lifted after a bad run."}</div>
+    <label for="lb">From 1 ${M.then} ($)</label><input id="lb" inputmode="decimal" value="${val(M.next)}">
+    <div class="game" style="margin-top:4px">Can go up or down until then. It doesn't change ${M.now}.</div>
     <button class="primary" id="lgo">Save</button><button class="ghost" style="width:100%;margin-top:8px" id="lno">Cancel</button><div class="err" id="lerr"></div>`);
   $("#lno").onclick = closeSheet;
+  let sure = null;
+  const err = t => { $("#lerr").textContent = t; };
   $("#lgo").onclick = async () => {
-    const v = parseFloat($("#la").value); if (!(v >= 0)) return ($("#lerr").textContent = "Enter an amount.");
-    const { data: when, error } = await sb.rpc("set_loss_limit", { p_amount: v });
-    if (error) return ($("#lerr").textContent = error.message);
-    closeSheet(); await load(); toast(when === "now" ? "Limit saved" : `New limit starts ${when}`);
+    const a = Number($("#la").value.trim() || NaN), b = Number($("#lb").value.trim() || NaN);
+    if (!(a >= 0) || !(b >= 0)) return err("Enter an amount for both months.");
+    if (M.cur != null && a > M.cur) return err(`${M.now}'s limit can only go down from ${money(M.cur)}. Put a higher amount under 1 ${M.then}.`);
+    // Lowering it past what he has already dropped locks the month, and that can't be undone: ask once.
+    if (L && a !== M.cur && !limitHit() && Number(L.used) >= a && sure !== a) { sure = a; $("#lgo").textContent = `Save and stop until 1 ${M.then}`;
+      return err(`You've already dropped ${money(L.used)} this month, so ${money(a)} stops suggestions until 1 ${M.then}. You can't undo that. Tap Save again if that's what you want.`); }
+    const keeps = L && L.pending_limit != null ? Number(L.pending_limit) : a;   // what the next month would be without a change
+    const p = { p_this: a === M.cur ? null : a, p_next: b === keeps ? null : b };
+    if (p.p_this == null && p.p_next == null) return closeSheet();
+    const { error } = await sb.rpc("set_loss_limits", p);
+    if (error) return err(error.message);
+    closeSheet(); await load(); toast(`Saved: ${M.now} ${money(a)}, from 1 ${M.then} ${money(b)}`);
   };
+  $("#la").oninput = () => { sure = null; $("#lgo").textContent = "Save"; err(""); };
 }
 
 // One sport menu filters every tab. Balance and the monthly limit stay account-wide.
@@ -3057,7 +3077,7 @@ function aboutSheet() {
     ${howMore("In play, could win and total back", `<p>These are at the top of My bets, Results and My account, and cover your open bets.</p><ul><li><b>In play:</b> the cash you've staked. Bonus bets aren't your cash, so they don't count.</li><li><b>Could win:</b> your profit in the best case.</li><li><b>Total back:</b> what the bookies would pay you in the best case, stakes included.</li></ul><p>When two bets can't win together, like both teams in one game, only the better-paying side counts. A multi that has already lost a leg counts as paying nothing. It's the best case, so it's not what to expect: the more bets and multis you have open, the less likely they all win.</p>`)}
     ${howMore("Your legs in Results", `<p>Pick Today, Week, Month or Year in Results to see every leg you had in that period, with its score.</p><ul><li><b>A leg counts on the day of its game,</b> so a multi that's still running shows the legs that have finished.</li><li><b>Profit, Won and Lost</b> only count whole bets, once they settle.</li><li><b>No result yet</b> means the app has no score or player stats for that leg. Check it with your bookie.</li><li><b>Bets saved without separate legs</b> are listed, but the app can't check them. They show on the day they settle, or the day you placed them if they're still open.</li></ul>`)}
     ${howMore("How your bets settle", `<p>Bets you log with separate legs settle by themselves at a results check, once the games are final.</p><ul><li><b>One lost leg loses the multi.</b> It settles as lost once that leg's game is final, even if other legs are still to play or the app can't check them.</li><li><b>To win,</b> every leg needs a result. For NBA and NBL players, the app checks points, rebounds, assists and made threes. It can't check other player stats, so if there's no lost leg, mark those multis yourself in My bets.</li><li><b>When:</b> at the next results check after the last game, so a late game can settle after midnight or the next morning. My bets shows the live score and player stats before that.</li><li><b>You can mark a lost bet early</b> with Mark result in My bets. It only counts once.</li><li><b>Bet Return:</b> if you ticked it and the multi lost, Results reminds you to check your bookie for a bonus bet. It goes away if two or more legs lost.</li></ul>`)}
-    ${howMore("Your loss limit", `<p>The limit counts from your best point this month, so it protects winnings too. With a $100 limit and a best of +$40, suggestions stop at -$60. Once you drop that far, suggestions and pick alerts stop until the 1st, even if a later win brings you back above it. Results and injury news alerts still come.</p><p><b>Only settled bets move your month.</b> My account shows where you're at, where suggestions stop, and where your open bets could take you.</p><p>For stakes, open bets count as if they could all lose. If they'd use up the limit, Today shows no stakes until some settle. You can change the limit in My account.</p><p>When there are a few Good value bets, their stakes share what's left, best value first. The over/under gets what remains.</p><p>You can still log a bet you've already placed, including a multi of fun picks.</p>`)}
+    ${howMore("Your loss limit", `<p>The limit counts from your best point this month, so it protects winnings too. With a $100 limit and a best of +$40, suggestions stop at -$60. Once you drop that far, suggestions and pick alerts stop until the 1st, even if a later win brings you back above it. Results and injury news alerts still come.</p><p><b>Only settled bets move your month.</b> My account shows where you're at, where suggestions stop, and where your open bets could take you.</p><p>For stakes, open bets count as if they could all lose. If they'd use up the limit, Today shows no stakes until some settle.</p><p><b>Changing it:</b> My account shows this month's limit and the one from the 1st, and you set them separately. This month's can only go down, and that applies now. Next month's can go up or down until it starts.</p><p>When there are a few Good value bets, their stakes share what's left, best value first. The over/under gets what remains.</p><p>You can still log a bet you've already placed, including a multi of fun picks.</p>`)}
     ${howMore("Fun bets", `<p>These are entertainment. They usually lose a little on average, and they aren't Good value picks.</p><ul><li><b>Fun bet of the day:</b> one basketball over/under, $2 at most, in a closed row on Today. It skips games you already have a single on, or that have a Good value bet.</li><li><b>Fun picks:</b> near-fair bets, $3 or less each. Tick two or more to see them as one multi. You can switch bookie and change any leg's price before you log it. All legs of a multi have to be at one bookie.</li><li><b>Power Ball:</b> a daily multi, usually 5 or 6 legs, that wins about 1 time in 25. The card shows the real chance.</li><li><b>Multis:</b> each leg adds more of the bookie's margin. Singles are the better bet.</li></ul>`)}
     ${howMore("Our own models and the learning system", `<p>We run our own models for NBA player points, NBL and EPL. They don't set the fair price or your stake. We record what they say and compare it with the results.</p><p>The learning system checks the results every morning. For now it can only tune the team ratings inside our NBL and EPL models, and only after a change has clearly worked on new games. It doesn't change fair prices or stakes.</p>`)}
     ${howMore("Your bets and the app's", `<p>Every bet gets a label when you save it.</p><ul><li><b>App pick:</b> the app suggested it and you bet it as suggested.</li><li><b>Changed:</b> you started from an app pick, then added or dropped a leg, took another line, staked well over the suggestion, took less than the lowest price to accept, or bet it when the app said no stake.</li><li><b>My own:</b> your own idea.</li></ul><p>Multis you build yourself from Good value or fun picks count as Changed. Results compares the three under You vs the app. A ? means the app guessed the label on an older bet. Tap any label to fix it.</p>`)}
