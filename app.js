@@ -215,7 +215,7 @@ if ("serviceWorker" in navigator) {
 }
 // An installed iPhone app is resumed, not reopened, so it can sit on old code for days. Compare this code's version
 // with the one on the site when he pulls to refresh or comes back to the app, and reload when they differ.
-const APP_V = "edge-v154";   // same as CACHE in sw.js: change both (the smoke test checks)
+const APP_V = "edge-v155";   // same as CACHE in sw.js: change both (the smoke test checks)
 const sheetOpen = () => $("#sheetbg").style.display === "flex";
 // Never reload over an open sheet: he may be halfway through logging a bet.
 function reloadApp() { if (sheetOpen()) setTimeout(reloadApp, 1000); else location.reload(); }
@@ -246,13 +246,25 @@ let limitLeft = Infinity; // loss limit left this month if every open cash bet l
 const capStake = (x, left = limitLeft) => { const v = Math.min(Math.max(MIN_STAKE, x), Math.floor(left * 100 + 1e-6) / 100); return v >= MIN_STAKE ? v : 0; };
 let spareRoom = Infinity;   // what's left of the loss limit after the Good value stakes on Today
 // Good value stakes share what's left of the loss limit, best value first, so together they never go over it (26/12).
-// Only picks that show a stake take a share: not ones already bet, hidden, started, or waiting on a price or news check.
+// Only the picks Today suggests take a share: not ones already bet, hidden, started, waiting on a price or news check, or second in their game.
 function shareRoom() {
-  const now = Date.now(), hid = hiddenRecs(); spareRoom = limitLeft;
+  const top = new Set(gvShown().top.filter(legReady)); spareRoom = limitLeft;
   full.today.filter(r => r.fullStake > 0).sort((a, b) => b.ev - a.ev).forEach(r => {
-    if (full.soloOf[r.rec_id] || hid[r.rec_id] !== undefined || !legReady(r) || new Date(r.start_time).getTime() <= now) { r.suggested_stake = capStake(r.fullStake); return; }
+    if (!top.has(r)) { r.suggested_stake = capStake(r.fullStake); return; }
     r.suggested_stake = capStake(r.fullStake, spareRoom); spareRoom -= r.suggested_stake; });
 }
+// One Good value bet per game (his call 26/12): bets on the same game tend to win or lose together.
+// top = the pick to show for each game (ready to bet first, then best value), alts = that game's other picks by the shown
+// pick's id, had = picks in a game he already has a single on. The engine alerts once per game too (engine/notify.py).
+function gvShown() {
+  const now = Date.now(), hid = hiddenRecs(), by = {}, alts = {}, rank = r => legReady(r) ? 0 : (full.newsRec || {})[r.rec_id] ? 1 : 2;
+  full.today.filter(r => r.tier === "GOOD_VALUE" && !full.soloOf[r.rec_id] && hid[r.rec_id] === undefined && new Date(r.start_time).getTime() > now)
+    .sort((a, b) => rank(a) - rank(b) || b.ev - a.ev).forEach(r => (by[gameOf(r)] = by[gameOf(r)] || []).push(r));
+  const games = Object.values(by), top = games.filter(g => !betOnGame(g[0])).map(g => { alts[g[0].rec_id] = g.slice(1); return g[0]; });
+  return { top: top.sort((a, b) => rank(a) - rank(b) || b.ev - a.ev), alts, had: games.filter(g => betOnGame(g[0])).flat() };
+}
+const betOnGame = r => full.openLegs.some(l => !l.void_reason && sameGame(l, r) && (full.open.find(b => b.bet_id === l.bet_id) || {}).bet_type === "single")
+  || full.today.some(x => full.soloOf[x.rec_id] && gameOf(x) === gameOf(r));
 const noRoom = () => limitLeft < MIN_STAKE;   // the loss limit is used up, or would be if the open bets lost: suggest no cash bets
 const STYLES = { aggressive: [1, .20], standard: [.5, .10], cautious: [.25, .05] };
 const TABS = ["today", "bets", "results", "account", "record"];
@@ -442,7 +454,7 @@ function goAlert(a) {
   const k = a.kind;
   const find = sel => typeof sel === "string" ? app.querySelector(sel) : sel();
   const scrollTo = (sel, open) => { setTimeout(() => { const c = find(sel);
-    if (c) { if (open && c.classList.contains("card")) c.classList.add("open"); c.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (c) { const d = c.closest("details"); if (d) d.open = true; if (open && c.classList.contains("card")) c.classList.add("open"); c.scrollIntoView({ behavior: "smooth", block: "center" });
       c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash"); } }, 120);
     // Check again once things settle: if a refresh redrew the page, open it and bring it back into view.
     setTimeout(() => { const c = find(sel); if (!c) return; if (open && c.classList.contains("card")) c.classList.add("open");
@@ -451,8 +463,8 @@ function goAlert(a) {
     const r = alertRec(a);
     if (!r) return alertsSheet(a);
     if (data.soloOf[r.rec_id]) { goTab("bets"); return toast("You've already placed this one. It's in My bets."); }
-    noStakeOpen = true; goTab("today");
-    return scrollTo(`.card[data-rec="${r.rec_id}"]`, true);
+    goTab("today");
+    return scrollTo(`.card[data-rec="${r.rec_id}"], .card[data-alts~="${r.rec_id}"]`, true);
   }
   if (k === "powerball" || k === "funpick") {
     if (k === "powerball" && data.pb.some(r => data.betOf[r.rec_id])) { goTab("bets"); return toast("You've placed today's Power Ball. It's in My bets."); }
@@ -527,9 +539,9 @@ function recentAlertFallback() {
   lastAlert = { u: "fallback", t: Date.now() };
   if (xs.length === 1 && alertLive(xs[0])) goAlert(xs[0]); else alertsSheet(xs.length === 1 ? xs[0] : undefined);
 }
-// Today stays right while it's left open: a price that passes 2 hours, a game that starts or a check that's due redraws it
+// Today stays right while it's left open: a price that passes its use-before time (or gets close), a game that starts or a check that's due redraws it
 // (keeping the scroll and any open card). In between, only the "35 min ago" on each price moves.
-const todaySig = () => full.today.map(r => `${r.rec_id}:${new Date(r.start_time) > Date.now() ? Math.floor(priceAge(r)) : "x"}:${new Date(r.start_time) - Date.now() > 30 * 6e4}`).join() + nextCheckTxt() + sydToday() + onBreak();
+const todaySig = () => full.today.map(r => `${r.rec_id}:${new Date(r.start_time) > Date.now() ? Math.floor(priceAge(r)) + "," + tooOld(r) + "," + endsSoon(r) : "x"}:${new Date(r.start_time) - Date.now() > 30 * 6e4}`).join() + nextCheckTxt() + sydToday() + onBreak();
 let drawnSig = "";
 setInterval(() => {
   if (!full || tab !== "today" || document.visibilityState !== "visible" || sheetOpen() || !app.querySelector(".ans,.brk") || app.querySelector(".swipe.on")) return;
@@ -583,7 +595,6 @@ async function loadNow() {
     sb.rpc("is_owner"),
     Promise.resolve(sb.from("v_bet_clv").select("*")).then(r => r.error ? { data: [] } : r),   // optional: never blocks loading
     Promise.resolve(sb.from("v_bonus_open").select("*")).then(r => r.error ? { data: [] } : r),
-    Promise.resolve(sb.from("v_challenge").select("*")).then(r => r.error ? { data: null } : r),
     Promise.resolve(sb.from("v_learner").select("*")).then(r => r.error ? { data: [] } : r),
     Promise.resolve(sb.from("v_coverage").select("*")).then(r => r.error ? { data: [] } : r),
     Promise.resolve(sb.from("v_evening_test").select("*")).then(r => r.error ? { data: [] } : r),
@@ -607,7 +618,8 @@ async function loadNow() {
     const rt = $("#retry"); if (rt) rt.onclick = () => load();
     return;
   }
-  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, chal, learner, coverage, evening, alerts, betLegs, news, betRet, recAct, betSrc] = q.map(r => r.data);
+  const [bank, run, today, pb, open, results, score, legs, limit, comps, accts, betAccts, scoreComp, record, openLegs, shadow, prefs, health, credits, owner, betClv, bonusHeld, learner, coverage, evening, alerts, betLegs, news, betRet, recAct, betSrc] = q.map(r => r.data);
+  tidyCash(accts, bank);
   const acctOf = {}, bonusOf = {}; betAccts.forEach(a => { acctOf[a.bet_id] = a.account; bonusOf[a.bet_id] = !!a.bonus; });
   const compOf = {}; comps.forEach(c => { compOf[c.bet_id] = c.competition; });
   const betOf = {};
@@ -670,7 +682,7 @@ async function loadNow() {
   const betReturn = {}; (betRet || []).forEach(e => { (betReturn[e.bet_id] = betReturn[e.bet_id] || {})[e.kind] = true; });
   const actOf = {}; (recAct || []).forEach(x => { actOf[x.rec_id] = x; });
   const srcOf = {}; (betSrc || []).forEach(x => { srcOf[x.bet_id] = x; });
-  full = { srcOf, actOf, betReturn, newsRec, newsLeg, legsOf, alerts: alerts || [], evening: evening || [], coverage: coverage || [], learner: learner || [], chal, betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [], soloOf, failed };
+  full = { srcOf, actOf, betReturn, newsRec, newsLeg, legsOf, alerts: alerts || [], evening: evening || [], coverage: coverage || [], learner: learner || [], betClv: betClv || [], bonusHeld: bonusHeld || [], bank, run, today: todayP, health, credits, pb: latestPb, open, results, score, betOf, limit, compOf, accts, acctOf, bonusOf, scoreComp, record, openLegs: openLegs || [], shadow: shadow || [], soloOf, failed };
   const firstRun = !localStorage.getItem("introSeen");
   if (!firstRun) celebrate(results);   // no confetti over the intro
   refreshLive();
@@ -812,8 +824,6 @@ function render() {
   const mb = $("#minibal"); if (mb) mb.textContent = data.bank ? money(data.bank.balance) : "";
   onScroll();
   app.querySelectorAll("[data-place]").forEach(b => b.onclick = () => placeSheet(b.dataset.place));
-  app.querySelectorAll("[data-chal]").forEach(b => b.onclick = () => { const ids = b.dataset.chal.split(",");
-    chalSheet(ids, b.dataset.book, Number(b.dataset.stake), !!b.dataset.bonuschal, Number(b.dataset.run), Number(b.dataset.step)); });
   app.querySelectorAll(".card.pc").forEach(c => c.addEventListener("click", e => {
     const hit = e.target.closest("button,a,summary,input,select,label,details");
     if (hit && c.contains(hit)) return;   // a control inside the card (cards can sit inside a closed/open <details> section)
@@ -864,14 +874,14 @@ function render() {
   app.querySelectorAll("[data-ou]").forEach(b => b.onclick = () => placeSheet(b.dataset.ou, { from: "app", stake: Number(b.dataset.stake) }));
   app.querySelectorAll("[data-bonuspb]").forEach(b => b.onclick = () => placeSheet("pb", { from: "app", bonus: true }));
   const an = app.querySelector("details.an"); if (an) an.ontoggle = () => { anOpen = an.open; };
-  const fs = app.querySelector("details.funsec:not(.ressec):not(.nostk)"); if (fs) fs.ontoggle = () => { funOpen = fs.open; };
+  const fs = app.querySelector("#funs"); if (fs) fs.ontoggle = () => { funOpen = fs.open; };
   const rsx = app.querySelector("details.ressec"); if (rsx) rsx.ontoggle = () => { resOpen = rsx.open; };
   app.querySelectorAll("details[data-bs]").forEach(d => d.ontoggle = () => { betOpenState[d.dataset.bs] = d.open; });
   const anm = $("#anmore"); if (anm) anm.onclick = () => { anShown += 10; anOpen = true; render(); };
   app.querySelectorAll("[data-bday]").forEach(b => b.onclick = () => { bday = b.dataset.bday; render(); });
   app.querySelectorAll("details.bonusd").forEach(d => d.ontoggle = () => { bopen[d.dataset.bk] = d.open;
   });
-  const ns = app.querySelector("details.nostk"); if (ns) ns.ontoggle = () => { noStakeOpen = ns.open; };
+  app.querySelectorAll("details[data-side]").forEach(d => d.ontoggle = () => { sideOpen[d.dataset.side] = d.open; });
   const fld = app.querySelector("details.funlist"); if (fld) fld.ontoggle = () => { funListOpen = fld.open; };
   const gm = $("#gvmulti");
   if (gm) { const ids = () => [...gvTicked].filter(id => app.querySelector(`.gvtick[value="${id}"]`));
@@ -941,7 +951,7 @@ on("alimit", limitSheet); on("asettings", settingsSheet); on("acountry", () => c
 function stakeAdvice(r) {
   const bal = data.bank ? Number(data.bank.balance) : 0;
   const st = Number(r.suggested_stake) || 0;
-  if (!bal || !st || priceAge(r) >= 2) return "";
+  if (!bal || !st || tooOld(r)) return "";
   const share = st / bal;
   const props = r.market === "player_points";
   return `<div class="muted" style="margin-top:8px">Bet it as a single: ${money(st)} is ${(share * 100).toFixed(1)}% of your ${money(bal)}. ${props
@@ -979,6 +989,13 @@ function whyThis(r) {
 
 // The call on each card in plain words: bet (how much, where, down to what price) or don't, and why.
 const priceAge = r => r.created_at ? (Date.now() - new Date(r.created_at).getTime()) / 36e5 : 0;
+// A Good value price lasts 2 hours from the older of our check and the sharp price behind it (his call 26/12).
+// The sharp price can already be up to 2 hours old when we check, so counting from our check alone let it reach 4.
+const pricedFrom = r => { const c = +new Date(r.created_at), s = +new Date((r.inputs || {}).sharp_updated || NaN); return s < c ? s : c; };
+const useBy = r => pricedFrom(r) + 2 * 36e5;
+const tooOld = r => !!r.created_at && Date.now() >= useBy(r);
+const lastUse = r => Math.min(useBy(r), +new Date(r.start_time));
+const endsSoon = r => !!r.created_at && !tooOld(r) && lastUse(r) - Date.now() < 30 * 6e4;
 function callOf(r) {
   const per = Math.round(Math.abs(r.ev) * 100), wins = Math.round(r.probability * 100);
   if (r.tier === "LEAN") return `<div class="verdict"><b>NO BET</b> · close to fair: about break-even over time. Wins about ${wins} in 100, but the price only just pays for that.</div>`;
@@ -1087,7 +1104,8 @@ function bonusPicks(placed, book) {
     out.push({ pb: true, book, p: Number(x.combined_price), prob: Number(x.true_prob), keep: x.true_prob * (x.combined_price - 1) });
   return out.sort((a, b) => b.keep - a.keep);
 }
-let bday = "week", resOpen = false, funOpen = false, noStakeOpen = false, funListOpen = false, weeklyOpen = false, pbOpen = false;
+const sideOpen = {};   // the closed rows on Today he has opened
+let bday = "week", resOpen = false, funOpen = false, funListOpen = false, weeklyOpen = false, pbOpen = false;
 // Today's fun picks: chosen once per day (his time zone) and kept, so placing one doesn't bring up a new one.
 // Up to 5 of the closest-to-fair bets priced 1.50 to 3.50 in the next 30 hours. Matched to the latest scan by game, market and side.
 function funList() {
@@ -1192,7 +1210,7 @@ function analysisPicks() {
 function recommended() {
   const now = new Date(), seen = new Set(), out = [];
   const add = (r, why) => { if (r && !seen.has(String(r.rec_id)) && new Date(r.start_time) > now) { seen.add(String(r.rec_id)); out.push({ r, why }); } };
-  data.today.filter(r => r.tier === "GOOD_VALUE" && priceAge(r) < 2).sort((a, b) => b.ev - a.ev).forEach(r => add(r, "Good value"));
+  data.today.filter(r => r.tier === "GOOD_VALUE" && !tooOld(r)).sort((a, b) => b.ev - a.ev).forEach(r => add(r, "Good value"));
   // Only Good value is recommended. Our analysis picks are research (Admin) until a model is proven (his call 20/12:
   // Today shows only what to bet); they can still be found with the search.
   return out;
@@ -1222,135 +1240,11 @@ function renderAnalysis(placed) {
 let anOpen = false;
 
 
-// ---------- $5 to $1,000 challenge ----------
-// Start with $5 (or a bonus bet) and roll every win into the next bet until the total reaches $1,000. Rules:
-// - value only: every leg must be priced at or above the sharp fair price at that bookmaker; no value, no bet that day;
-// - checkpoints: the first time the total reaches $100 and $500, half of what's in play is banked and kept even if a later bet loses;
-// - a bonus bet can start an attempt: a win puts its winnings in the pot, a loss costs no cash.
-const LADDER = [5, 10, 20, 50, 100, 200, 500, 1000];
-const CHECKPOINTS = [100, 500];
-const GOAL = LADDER[LADDER.length - 1];
-function chalState() {
-  const rows = (full.chal || []).slice().sort((a, b) => a.run - b.run || a.step - b.step);
-  const runs = {};
-  rows.forEach(r => (runs[r.run] = runs[r.run] || []).push(r));
-  const ids = Object.keys(runs).map(Number).sort((a, b) => a - b);
-  const isBonus = r => !!(data.bonusOf && data.bonusOf[r.bet_id]);
-  const sum = rs => { // where an attempt stands after its bets
-    let pot = LADDER[0], banked = 0, status = "ready", step = 1, peak = 0, hit = new Set();
-    const cost = rs.length && isBonus(rs[0]) ? 0 : LADDER[0];
-    for (const r of rs) {
-      step = r.step;
-      if (!r.result) { status = "open"; pot = Number(r.stake); break; }
-      if (r.result === "lost" || r.result === "half_lost") { status = "lost"; pot = 0; break; }
-      // won, void, cashed out: carry the return on (a bonus bet returns its winnings only)
-      pot = (isBonus(r) ? 0 : Number(r.stake)) + Number(r.profit || 0);
-      if (isBonus(r) && r.result === "void") pot = 0;   // a voided bonus bet usually comes back as a bonus, not cash
-      for (const c of CHECKPOINTS) if (!hit.has(c) && pot + banked >= c && pot + banked < GOAL) { hit.add(c); const k = Math.floor(pot / 2); banked += k; pot -= k; }
-      peak = Math.max(peak, pot + banked);
-      status = pot + banked >= GOAL ? "done" : pot > 0 ? "ready" : "lost";
-      step = r.result === "void" ? r.step : r.step + 1;
-    }
-    return { pot, banked, total: pot + banked, status, step, peak, cost, bets: rs };
-  };
-  const hist = ids.map(id => ({ run: id, ...sum(runs[id]) }));
-  const cur = hist.length ? hist[hist.length - 1] : null;
-  const fresh = { run: (cur ? cur.run : 0) + 1, pot: LADDER[0], banked: 0, total: LADDER[0], status: "ready", step: 1, peak: 0, cost: LADDER[0], bets: [] };
-  const live = cur && (cur.status === "open" || cur.status === "ready") ? cur : fresh;
-  return { live, hist };
-}
-// The next milestone above the total (pot + banked), and the price the pot needs to get there.
-const chalTarget = total => LADDER.find(m => m > total * 1.04) || GOAL;
-const chalNeed = s => (chalTarget(s.total) - s.banked) / s.pot;
-const valAt = (r, b) => { const p = priceAt(r, b); return p ? r.probability * p - 1 : -1; };
-// Best value way to hit the price: a single, or a multi of 2 to 4 legs from different games at one bookmaker.
-// Every leg must be at or above fair at that bookmaker. Overshooting the price is fine (it gets further up the ladder).
-// A pick already bet as a single isn't offered again as a single, but can be a leg in a multi (his rule).
-function chalSuggest(need, placed, opt = {}) {
-  const lo = opt.lo || need * 0.93, hi = opt.hi || need * 1.6;
-  const soon = Date.now() + 48 * 36e5, min = Date.now() + 10 * 6e4;
-  const pool = data.today.filter(r => r.tier !== "WATCH" && !clashOf(r) && r.probability > 0 && new Date(r.start_time) > min && new Date(r.start_time) < soon);
-  const books = b => !opt.book || b === opt.book;
-  const opts = [];
-  for (const r of pool) if (!placed(r)) for (const [b, p] of recPrices(r)) if (books(b) && p >= lo && p <= hi && valAt(r, b) >= 0) opts.push({ legs: [r], book: b, price: p, prob: r.probability });
-  const bookSet = new Set(); pool.forEach(r => recPrices(r).forEach(([b]) => books(b) && bookSet.add(b)));
-  for (const b of bookSet) {
-    const legs = pool.map(r => ({ r, p: priceAt(r, b) })).filter(x => x.p >= 1.2 && valAt(x.r, b) >= 0)
-      .sort((x, y) => y.r.probability * y.p - x.r.probability * x.p).slice(0, 20);
-    const walk = (from, chosen, price, prob) => {
-      if (chosen.length >= 2 && price >= lo && price <= hi) opts.push({ legs: chosen.map(x => x.r), book: b, price, prob });
-      if (chosen.length === 4 || price > hi) return;
-      for (let i = from; i < legs.length; i++) {
-        const x = legs[i]; if (chosen.some(c => c.r.event_id && c.r.event_id === x.r.event_id)) continue;
-        walk(i + 1, [...chosen, x], price * x.p, prob * x.r.probability);
-      }
-    };
-    walk(0, [], 1, 1);
-  }
-  // Rank by expected return per $1 (a bonus bet by winnings only), with a small nudge towards fewer legs.
-  opts.forEach(o => { o.score = o.prob * (opt.bonus ? o.price - 1 : o.price) - (o.legs.length - 1) * 0.01; });
-  return opts.sort((a, b) => b.score - a.score)[0] || null;
-}
-function chalCard(sg, stake, attrs, label, bonus) {
-  const ret = bonus ? stake * (sg.price - 1) : stake * sg.price;
-  return `<div style="margin-top:8px">${sg.legs.map(l => `<div class="leg"><div>${pico(l)}${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.competition)} · ${esc(l.home_team)} v ${esc(l.away_team)} · ${esc(when(l.start_time))}</div></div><b>${odds(priceAt(l, sg.book) || l.sportsbet_price)}</b></div>`).join("")}</div>
-    <div class="nums"><div><span>${bookTag(sg.book)}</span> <b>${odds(sg.price)}</b></div><div><span>Win chance</span> <b>${Math.round(sg.prob * 100)}%</b></div><div><span>${bonus ? "Bonus bet" : "Stake"}</span> <b>${money(stake)}</b></div><div><span>${bonus ? "Pays" : "Returns"}</span> <b>${money(ret)}</b></div></div>
-    ${priceNote(sg.legs, sg.book)}
-    <button class="ghost" style="width:100%;margin-top:12px" data-chal="${sg.legs.map(l => l.rec_id).join(",")}" data-book="${esc(sg.book)}" ${attrs}>${label}</button><div class="bkrow">${bookLink(sg.book)}</div>`;
-}
-function renderChallenge(placed) {
-  if (full.chal == null) return "";   // database not ready yet
-  const { live, hist } = chalState();
-  const target = chalTarget(live.total);
-  const reached = Math.max(live.total, LADDER[0]);
-  const ladder = `<div class="ladder">${LADDER.map(m => `<span class="${m <= reached ? "on" : ""}${m === target ? " next" : ""}${CHECKPOINTS.includes(m) ? " cp" : ""}">$${m >= 1000 ? "1k" : m}</span>`).join("")}</div>`;
-  // Chance of going all the way from here: about pot/needed per step, less roughly 3% for the bookie's margin even on fair-or-better prices.
-  let chance = 1; { let s = { pot: live.pot, banked: live.banked, total: live.total }, n = 0;
-    while (s.total < GOAL && n++ < 12) { const t = chalTarget(s.total), np = t - s.banked; chance *= (s.pot / np) * 0.97; s = { pot: np, banked: s.banked, total: t };
-      for (const c of CHECKPOINTS) if (s.total >= c && live.total < c && s.total < GOAL) { const k = Math.floor(s.pot / 2); s.banked += k; s.pot -= k; } } }
-  let body = "";
-  const lim = limitHit();
-  const stepTxt = `Step ${live.step}: turn ${money(live.pot)} into ${money(target - live.banked)}${live.banked ? ` (${money(target)} with what's banked)` : ""}. Needs about ${odds(chalNeed(live))} or more.`;
-  if (lim) body = `<div class="muted" style="margin-top:8px">Paused until the 1st: you've reached your loss limit for the month.</div>`;
-  else if (live.status === "open") {
-    const ob = live.bets[live.bets.length - 1], bon = data.bonusOf && data.bonusOf[ob.bet_id];
-    body = `<div class="muted" style="margin-top:8px">Step ${live.step}: ${money(ob.stake)}${bon ? " bonus bet" : ""} at ${odds(ob.price)} is running (${esc(ob.notes || "")}). Win and it ${bon ? "pays" : "returns"} ${money(bon ? ob.stake * (ob.price - 1) : ob.stake * ob.price)}.</div>`
-      // Each leg with its live score and status until the bet settles (same as My bets).
-      + (() => { const b = (data.open || []).find(x => x.bet_id === ob.bet_id); return b ? `<div style="margin-top:8px">${liveLegs(b) || legList(b)}</div>` : ""; })();
-  } else {
-    const sg = chalSuggest(chalNeed(live), placed);
-    const attrs = `data-stake="${live.pot}" data-run="${live.run}" data-step="${live.step}"`;
-    body = `<div class="muted" style="margin-top:8px">${stepTxt}</div>` + (noRoom() ? `<div class="muted" style="margin-top:8px">Paused: your open bets use up what's left of your loss limit.</div>` : sg ? chalCard(sg, live.pot, attrs, "I placed it")
-      : `<div class="muted" style="margin-top:8px">No value bet at that price in the next 48 hours. Skip today rather than force one. Check after the next price update.</div>`);
-    // Start an attempt with a bonus bet instead of $5: aim for about 3 to 5, ranked by winnings x win chance.
-    const held = (full.bonusHeld || []).slice().sort((a, b) => String(a.expires_on || "9").localeCompare(String(b.expires_on || "9")));
-    if (live.step === 1 && !live.bets.length && held.length) {
-      const c = held[0], amt = Number(c.amount);
-      const bs = chalSuggest(0, placed, { book: c.account, bonus: true, lo: 3, hi: 6 });
-      body += `<details style="margin-top:12px"${sg ? "" : " open"}><summary>Or start with your ${money(amt)} ${esc(bookName(c.account))} bonus bet (no cash risk)</summary>
-        ${bs ? `<div class="muted" style="margin-top:6px">If it wins, the winnings become your pot, already past the first steps. If it loses, it costs you no cash.</div>${chalCard(bs, amt, `data-stake="${amt}" data-run="${live.run}" data-step="1" data-bonuschal="1"`, "I placed it as a bonus bet", true)}`
-        : `<div class="muted" style="margin-top:6px">No value bet at about 3 to 6 at ${esc(bookName(c.account))} right now.</div>`}</details>`;
-    }
-  }
-  const past = hist.filter(x => x.status === "lost" || x.status === "done");
-  const best = past.reduce((m, x) => Math.max(m, x.peak), 0);
-  const spent = hist.reduce((a, x) => a + x.cost, 0), kept = past.reduce((a, x) => a + (x.status === "done" ? x.total : x.banked), 0);
-  const histHtml = past.length ? `<details style="margin-top:10px"><summary>${past.length} past attempt${past.length > 1 ? "s" : ""}${best ? ` · best ${money(best)}` : ""}</summary>
-    ${past.slice().reverse().map(x => { const wins = x.bets.filter(r => r.result === "won").length, last = x.bets[x.bets.length - 1];
-      const res = x.status === "done" ? money(x.total) : x.banked ? "kept " + money(x.banked) : x.cost ? "-" + money(x.cost) : "bonus lost";
-      return `<div class="leg"><div>Attempt ${x.run}<div class="game">${x.status === "done" ? "Reached $1,000" : `${wins} win${wins === 1 ? "" : "s"}, lost at step ${last.step}${x.peak ? ", peak " + money(x.peak) : ""}`} · ${esc(day(last.placed_at))}</div></div><b class="${x.status === "done" || x.banked ? "won" : "lost"}">${res}</b></div>`; }).join("")}
-    <div class="muted" style="margin-top:6px;font-size:13px">${hist.length} attempt${hist.length > 1 ? "s" : ""} so far, ${money(spent)} cash put in${kept ? `, ${money(kept)} banked` : ""}.</div></details>` : "";
-  const done = live.status === "done";
-  return `<h2>$5 to $1,000 challenge${cad("One step at a time")}</h2><div class="card chal"><div class="row"><div class="sel">Attempt ${live.run}</div><div style="text-align:right"><b style="font-size:20px">${money(live.pot)}</b>${live.banked ? `<div class="game">+ ${money(live.banked)} banked</div>` : ""}</div></div>
-    ${ladder}${body}
-    <div class="muted" style="margin-top:10px;font-size:13px">Value bets only. At $100 and $500 half is banked, so a later loss doesn't take it all. Stop at $1,000 and withdraw it. Chance of reaching $1,000 from here: about 1 in ${Math.round(1 / chance).toLocaleString("en-AU")}. Each $5 start counts towards your loss limit.</div>
-    ${histHtml}</div>`;
-}
 // Value multi of the day: 2-3 legs from different games at one bookmaker, every leg at or above its fair price,
 // together worth at least +3% with a 15%+ win chance. Legs he has already bet as singles can be reused.
 // A 3-leg multi at Sportsbet comes first when one qualifies, because Sportsbet's bet-return offers need 3+ legs.
 // freshOnly: skip legs whose own card says WAIT or CHECK FIRST (price 2+ hours old, or late news since it was priced).
-const legReady = r => priceAge(r) < 2 && !(full.newsRec || {})[r.rec_id];
+const legReady = r => !tooOld(r) && !(full.newsRec || {})[r.rec_id];
 function valueMulti(freshOnly) {
   const now = Date.now(), until = now + 36 * 36e5;
   let best = null, best3 = null;
@@ -1596,30 +1490,50 @@ const aboutTxt = t => `about ${timeTxt(t)}${ymdIn(t) === ymdIn(Date.now()) ? "" 
 const isTeam = r => r.selection === r.home_team || r.selection === r.away_team;
 const pickName = r => r.market === "h2h" && isTeam(r) ? `${r.selection} to win` : r.selection + lineTxt(r) + (r.market === "totals" ? " points" : "");
 const gameTxt = r => `${r.competition} · ${isTeam(r) ? "v " + (r.selection === r.home_team ? r.away_team : r.home_team) : `${r.home_team} v ${r.away_team}`} · ${dayTxt(r.start_time)} ${timeTxt(r.start_time)}`;
+// How long a price is good for, when it was checked, and to confirm it: the short form of priceNote for Good value cards.
+const useNote = (r, b) => r.created_at ? `<div class="game pnote"><b class="useby">Use before ${esc(timeTxt(lastUse(r)))}</b> · checked <span data-ago="${+new Date(r.created_at)}">${ago(r.created_at)}</span>. Confirm the price with ${esc(bookName(b))} first.</div>` : priceNote([r], b);
+// The win chance beside the chance this price needs to break even. One decimal when they'd round to the same number.
+function chanceTxt(p, price) {
+  const w = p * 100, n = 100 / price, d = Math.round(w) === Math.round(n) ? 1 : 0;
+  return `Wins about ${w.toFixed(d)} in 100. This price needs ${n.toFixed(d)}.`;
+}
+// Whether team news was looked at. Only the NBA has an injury list we read, on every run after the price check.
+function teamNews(r) {
+  if (r.competition !== "NBA") return "Team news: not checked. Look before you bet.";
+  const t = full.health && full.health.last_ok;
+  return t && new Date(t) >= new Date(r.created_at) ? `Team news: no new NBA injuries flagged as of ${timeTxt(t)}.` : "Team news: not checked since this price. Look before you bet.";
+}
 // A Good value pick. Ready: stake, price and lowest price to accept up front. Old price or late news: a small card that says not to bet yet.
-function valueCard(r) {
+// alts: other picks in the same game. look: to look at only, so no stake.
+function valueCard(r, alts = [], look = false) {
   const prices = recPrices(r), [bb, bp] = prices[0] || [recBook(r), r.sportsbet_price];
-  const news = (full.newsRec || {})[r.rec_id], ready = legReady(r), stake = Number(r.suggested_stake) || 0, chk = gameCheck(r);
+  const news = (full.newsRec || {})[r.rec_id], ready = legReady(r), stake = look ? 0 : Number(r.suggested_stake) || 0, chk = gameCheck(r);
   const more = `<div class="more"><div class="books">${(prices.length ? prices : [[bb, bp]]).map(([b, p], i) =>
       `<span class="book${i === 0 && prices.length > 1 ? " best" : ""}">${BOOK_LOGO.has(b) ? "" : `<i style="background:${bookCol(b)}"></i>`}${bookTag(b)} <b>${odds(p)}</b></span>`).join("")}</div>
     <div class="muted" style="margin-top:8px;font-size:13px">Fair price ${odds(r.fair_price)}. At ${odds(bp)} each $1 returns about ${pct(r.ev)} over time.</div>
     ${ourP(r) != null ? `<div class="ours"><span>Market <b>${Math.round(r.probability * 100)}%</b></span><span>Our model <b class="${ourP(r) >= r.probability ? "won" : "lost"}">${Math.round(ourP(r) * 100)}%</b></span></div>` : ""}
+    ${alts.length ? `<div class="muted alts" style="margin-top:10px;font-size:13px">Also good value in this game. Bet one, because they tend to win or lose together.${alts.map(x => { const [b, p] = recPrices(x)[0] || [recBook(x), x.sportsbet_price], ok = legReady(x);
+      return `<div class="setrow" style="margin-top:4px"><div style="color:var(--text)">${esc(pickName(x))}<div class="game">${ok ? `${odds(p)} at ${esc(bookName(b))}. Checked ${ago(x.created_at)}, so confirm it first.` : (full.newsRec || {})[x.rec_id] ? "Late news: check it first." : "Price too old."}</div>${clashNote(x)}</div>${ok ? `<button class="ghost small" style="width:auto;margin:0" data-place="${x.rec_id}">I placed this</button>` : ""}</div>`; }).join("")}</div>` : ""}
     ${ready && stake > 0 ? stakeAdvice(r) : ""}${whyThis(r)}
     <div class="acts">${ready && stake > 0 ? "" : `<button class="ghost" data-place="${r.rec_id}">I placed it anyway</button>`}<button class="ghost" data-dismiss="${r.rec_id}">Hide this pick</button></div></div>`;
   const name = `<div class="sel">${pico(r)}${esc(pickName(r))}</div><div class="game">${esc(gameTxt(r))}</div>${clashNote(r)}`;
-  if (!ready) return `<div class="card pc wait" data-rec="${r.rec_id}"><div class="row" style="align-items:center"><div style="min-width:0">${name}</div>${news ? "" : `<span class="tag WATCH">${chk ? "DON'T BET YET" : "SKIP"}</span>`}</div>
-    ${news ? newsCall(news, r) : `<div class="game" style="margin-top:6px">It was value at ${odds(bp)}, but that price is ${Math.floor(priceAge(r))} h old. ${chk ? (chk <= Date.now() ? "A new check is due any minute." : `Next check: ${aboutTxt(chk)}.`) : "No more checks before this game, so skip it."}</div>`}
+  const at = `data-rec="${r.rec_id}"${alts.length ? ` data-alts="${alts.map(x => x.rec_id).join(" ")}"` : ""}`;
+  if (!ready) return `<div class="card pc wait" ${at}><div class="row" style="align-items:center"><div style="min-width:0">${name}</div>${news ? "" : `<span class="tag WATCH">${chk ? "DON'T BET YET" : "SKIP"}</span>`}</div>
+    ${news ? newsCall(news, r) : `<div class="game" style="margin-top:6px">It was value at ${odds(bp)}, but ${priceAge(r) >= 2 ? "that price" : "the sharp price behind it"} is ${Math.floor((Date.now() - pricedFrom(r)) / 36e5)} h old. ${chk ? (chk <= Date.now() ? "A new check is due any minute." : `Next check: ${aboutTxt(chk)}.`) : "No more checks before this game, so skip it."}</div>`}
     <div class="more-t">Details</div>${more}</div>`;
   // Value, but no stake: no "Bet $0" and no bookie button, so it doesn't look like a bet to make.
-  if (!(stake > 0)) return `<div class="card pc nostake" data-rec="${r.rec_id}">${name}
-    <div class="game" style="margin-top:6px">${odds(bp)} at ${esc(bookName(bb))}. Wins about ${Math.round(r.probability * 100)} in 100.</div>${priceNote([r], bb)}
+  if (!(stake > 0)) return `<div class="card pc nostake" ${at}>${name}
+    <div class="game" style="margin-top:6px">${odds(bp)} at ${esc(bookName(bb))}. ${chanceTxt(r.probability, bp)}</div>${useNote(r, bb)}
     <div class="more-t">Details</div>${more}</div>`;
-  return `<div class="card pc hot" data-rec="${r.rec_id}">${name}
+  return `<div class="card pc hot" ${at}>${endsSoon(r) ? `<div class="row"><div style="min-width:0">${name}</div><span class="tag WATCH">ENDS SOON</span></div>` : name}
     <div class="grid3"><div><span>Bet</span><b>${money(stake)}</b></div><div><span>At ${bookTag(bb)}</span><b>${odds(bp)}</b></div><div><span>Lowest to accept</span><b>${odds(r.worth_it_at)}</b></div></div>
-    <div class="game" style="margin-top:10px">Wins about ${Math.round(r.probability * 100)} in 100.</div>${priceNote([r], bb)}
+    <div class="game" style="margin-top:10px">${chanceTxt(r.probability, bp)}</div>${useNote(r, bb)}
+    <div class="game pnote">${esc(teamNews(r))}</div>
     <div class="acts2">${BOOK_URL[bb] ? `<a class="primary btn openbk2" href="${bookHref(bb)}" target="_blank" rel="noopener">Open ${bookTag(bb)} ↗</a>` : ""}<button class="ghost" data-place="${r.rec_id}">I placed it</button></div>
     <div class="more-t">Why this pick, other bookies, hide</div>${more}</div>`;
 }
+// A closed row on Today: a heading, one line under it, and what's inside once it's tapped. It stays open or closed as he left it.
+const sideRow = (k, title, sub, body, id = "") => `<details class="funsec side ${k}"${id ? ` id="${id}"` : ""} data-side="${k}"${sideOpen[k] ? " open" : ""}><summary><div class="rt">${title}<div class="game">${sub}</div></div></summary>${body}</details>`;
 // Why there's no stake while the header still shows some limit left: the running bets could use it all.
 const limitFull = () => { const L = data.limit, left = Math.max(0, Number(L.limit_amount) - Number(L.used));
   return `You have ${money(left)} left before your loss limit, and ${money(left - limitLeft)} riding on open bets, so there's nothing left to stake.`; };
@@ -1630,7 +1544,7 @@ const RADAR = `<svg viewBox="0 0 120 120" class="radar" aria-hidden="true"><defs
   <g class="sweep"><path d="M60 60 L110 60 A50 50 0 0 0 95 24.6 Z" fill="url(#rsw)"/></g><circle cx="60" cy="60" r="4" fill="#34d399"/>
   <circle cx="84" cy="40" r="3" fill="#8fa1bd" class="blip"/><circle cx="38" cy="78" r="3" fill="#8fa1bd" class="blip b2"/></svg>`;
 // The answer for right now, in one line.
-function answerHtml(go, waiting, flagged, noStake, nPlaced) {
+function answerHtml(go, waiting, flagged, noStake, nPlaced, nHad = 0) {
   if ((full.failed || []).includes("today")) return `<div class="ans"><div class="a1">Can't check today's picks</div><div class="a2">They didn't load. Pull down to try again.</div></div>`;
   const L = data.limit;
   if (limitHit()) return `<div class="ans"><div class="a1">No bets: loss limit reached</div><div class="a2">${esc(limitText(L).replace("Loss limit reached: ", "").replace(/^./, c => c.toUpperCase()))}. Suggestions start again on the 1st, whatever your open bets do.</div></div>`;
@@ -1643,7 +1557,8 @@ function answerHtml(go, waiting, flagged, noStake, nPlaced) {
   if (flagged) a2.push(`${flagged} pick${flagged === 1 ? " needs" : "s need"} a news check first.`);
   if (noRoom()) a2.push(limitFull());
   else if (noStake) a2.push(`${noStake} pick${noStake === 1 ? " is" : "s are"} good value but ${noStake === 1 ? "has" : "have"} no stake${n && spareRoom < MIN_STAKE ? `, because the bet${n === 1 ? "" : "s"} below use${n === 1 ? "s" : ""} what's left of your loss limit` : ""}.`);
-  if (!n && !w && !x && !flagged && !noStake && !nPlaced && !noRoom()) a2.push("No price is far enough above fair to be worth a bet.");
+  if (!n && nHad) a2.push(`${nHad} good value pick${nHad === 1 ? " is" : "s are"} in a game you've already bet on, so ${nHad === 1 ? "it isn't" : "they aren't"} suggested.`);
+  if (!n && !w && !x && !flagged && !noStake && !nPlaced && !nHad && !noRoom()) a2.push("No price is far enough above fair to be worth a bet.");
   a2.push(nextCheckTxt());
   return `<div class="ans${n ? " yes" : " scan"}"><div><div class="a1">${n ? `${n} bet${n === 1 ? "" : "s"} worth placing now` : nPlaced ? "Nothing more to bet right now" : "No bet right now"}</div><div class="a2">${a2.map(esc).join(" ")}</div></div>${n ? "" : RADAR}</div>`;
 }
@@ -1663,22 +1578,24 @@ function overUnder() {
     && r.sportsbet_price >= 1.6 && r.sportsbet_price <= 2.3 && new Date(r.start_time) - now > 30 * 6e4 && new Date(r.start_time) - now < 30 * 36e5)
     .sort((a, b) => b.ev - a.ev);
   const sent = (full.alerts || []).filter(a => a.kind === "funpick" && ymdIn(a.sent_at) === sydToday()).sort((a, b) => new Date(b.sent_at) - new Date(a.sent_at))[0];
-  return alertedPick(sent, xs) || xs[0] || null;
+  const busy = new Set(gvShown().top.filter(legReady).map(gameOf));   // one bet per game: not beside a Good value bet or a single he has
+  return alertedPick(sent, xs) || xs.find(r => !busy.has(gameOf(r)) && !betOnGame(r)) || null;
 }
 function overUnderHtml() {
   const isTot = b => [...(full.openLegs || []).filter(l => l.bet_id === b.bet_id), ...(full.legsOf[b.bet_id] || [])].some(l => l.market === "totals");
   const mine = [...(full.open || []), ...(full.results || [])].find(b => b.bet_type === "single" && ymdIn(b.placed_at || 0) === sydToday() && isTot(b));
-  const head = `<div class="sh">Just for fun</div>`;
-  if (mine) return head + betStatusCard(mine, "Over/under", "oubet", "One a day. The next one shows tomorrow, once games are priced.");
+  // One closed row (his call 26/12), so it doesn't compete with the Good value bets above it.
+  const row = (sub, body, id) => sideRow("oud", "Fun bet of the day", sub, body, id);
+  if (mine) return row(mine.result ? "Settled. The next one shows tomorrow" : "Placed. The next one shows tomorrow", betStatusCard(mine, "Over/under", "oubet", "One a day. The next one shows tomorrow, once games are priced."));
   const r = overUnder(), stake = capStake(2, spareRoom);   // the Good value bets come first
   if (r && stake > 0) { const [b, p] = recPrices(r)[0] || [recBook(r), r.sportsbet_price];
-    return head + `<div class="card ou" id="ou"><div class="row"><div class="sel">${esc(pickName(r))}</div><b style="font-size:18px">${odds(p)}</b></div><div class="game">${esc(gameTxt(r))}</div>
-      <div class="game" style="margin-top:6px">${money(stake)} at most, at ${esc(bookName(b))}. ${r.ev >= 0 ? "About break-even over time" : `Loses about ${Math.max(1, Math.round(-r.ev * 100))}c per $1 on average`}.</div>${priceNote([r], b)}
-      <div class="acts2">${BOOK_URL[b] ? `<a class="ghost btn" href="${bookHref(b)}" target="_blank" rel="noopener">Open ${bookTag(b)} ↗</a>` : ""}<button class="ghost" data-ou="${r.rec_id}" data-stake="${stake}">I placed it</button></div></div>`; }
+    return row(`${esc(pickName(r))} at ${odds(p)}, ${money(stake)} at most`, `<div class="card ou"><div class="row"><div class="sel">${esc(pickName(r))}</div><b style="font-size:18px">${odds(p)}</b></div><div class="game">${esc(gameTxt(r))}</div>
+      <div class="game" style="margin-top:6px">Just for fun: ${money(stake)} at most, at ${esc(bookName(b))}. ${r.ev >= 0 ? "About break-even over time" : `Loses about ${Math.max(1, Math.round(-r.ev * 100))}c per $1 on average`}.</div>${priceNote([r], b)}
+      <div class="acts2">${BOOK_URL[b] ? `<a class="ghost btn" href="${bookHref(b)}" target="_blank" rel="noopener">Open ${bookTag(b)} ↗</a>` : ""}<button class="ghost" data-ou="${r.rec_id}" data-stake="${stake}">I placed it</button></div></div>`, "ou"); }
   if (r && limitHit()) return "";   // the answer at the top already says why
-  if (r) return head + `<div class="card ou" id="oulimit"><div class="sel" style="font-size:16px">No fun bet for now</div><div class="game">${noRoom() ? "Your open bets use" : "The Good value bets above use"} up what's left of your loss limit. One shows here again once bets settle and leave room.</div></div>`;
+  if (r) return row("None for now: no room in your loss limit", `<div class="card ou"><div class="game">${noRoom() ? "Your open bets use" : "The Good value bets above use"} up what's left of your loss limit. One shows here again once bets settle and leave room.</div></div>`, "oulimit");
   const t = HOOPS.map(sportCheck).filter(Boolean).sort()[0];
-  return head + `<div class="card ou" id="ounone"><div class="sel" style="font-size:16px">No over/under right now</div><div class="game">No basketball total has a price from the last 4 hours. ${t ? (t <= Date.now() ? "A check is due any minute." : `Next one: ${aboutTxt(t)}.`) : "One shows here once games are priced, usually a few hours before the first game."}</div></div>`;
+  return row("None right now", `<div class="card ou"><div class="game">It needs a basketball over/under priced in the last 4 hours, in a game with no other bet of yours or suggestion above. ${t ? (t <= Date.now() ? "A check is due any minute." : `Next one: ${aboutTxt(t)}.`) : "Games usually get priced a few hours before the first one starts."}</div></div>`, "ounone");
 }
 function renderTodayInner() {
   const placed = r => data.soloOf[r.rec_id];   // bet as a single: hide it as a single
@@ -1687,17 +1604,21 @@ function renderTodayInner() {
     <div class="muted" style="margin-top:10px">Need to talk? ${helpLink()}.</div></div>`;
   const gv = data.today.filter(r => r.tier === "GOOD_VALUE"), good = gv.filter(r => !placed(r));
   const news = r => (full.newsRec || {})[r.rec_id];
-  // Ready to bet, then no stake (loss limit), then late news, then waiting for a fresh price.
-  const ready = good.filter(legReady), go = ready.filter(r => r.suggested_stake > 0), noStake = ready.filter(r => !(r.suggested_stake > 0));
-  const flagged = good.filter(news), wait = good.filter(r => !news(r) && priceAge(r) >= 2);
+  // One pick per game: ready to bet, then late news. No stake (loss limit), old prices and games he's already bet on go in closed rows.
+  const { top, alts, had } = gvShown(), ready = good.filter(legReady), best = top.filter(legReady);
+  const go = best.filter(r => r.suggested_stake > 0), noStake = best.filter(r => !(r.suggested_stake > 0));
+  const flagged = top.filter(news), wait = top.filter(r => !news(r) && tooOld(r)), card = r => valueCard(r, alts[r.rec_id]);
+  const live = wait.filter(gameCheck).length, more = go.length ? "more " : "";
   const nPlaced = new Set(gv.filter(placed).map(sideKey)).size;
-  let h = healthBanner() + answerHtml(go, wait, flagged.length, noStake.length, nPlaced)
-    + (limitHit() ? "" : (go.length + flagged.length + wait.length ? clvWarn() : "") + [...go, ...flagged, ...wait].map(valueCard).join("")
-      + (noStake.length ? `<details class="funsec nostk"${noStakeOpen ? " open" : ""}><summary><div class="rt">${noStake.length} good value pick${noStake.length === 1 ? "" : "s"}, no stake<div class="game">${noRoom() ? "Your loss limit has no room, so these are to look at only" : go.length && spareRoom < MIN_STAKE ? "The bets above use what's left of your loss limit, so these are to look at only" : "To look at only"}</div></div></summary>${noStake.map(valueCard).join("")}</details>` : ""));
+  let h = healthBanner() + answerHtml(go, wait, flagged.length, noStake.length, nPlaced, had.length)
+    + (limitHit() ? "" : (go.length + flagged.length + wait.length ? clvWarn() : "") + [...go, ...flagged].map(card).join("")
+      + (wait.length ? sideRow("waitl", live ? `${wait.length} ${more}waiting for a fresh price` : `${wait.length} ${more}too old to bet`, live ? "Don't bet these yet. Tap to see them" : "No price check left before the game", wait.map(card).join("")) : "")
+      + (noStake.length ? sideRow("nostk", `${noStake.length} good value pick${noStake.length === 1 ? "" : "s"}, no stake`, noRoom() ? "Your loss limit has no room, so these are to look at only" : go.length && spareRoom < MIN_STAKE ? "The bets above use what's left of your loss limit, so these are to look at only" : "To look at only", noStake.map(card).join("")) : "")
+      + (had.length ? sideRow("hadbet", `${had.length} ${more}in ${new Set(had.map(gameOf)).size === 1 ? "a game" : "games"} you've already bet on`, "One bet per game, so these are to look at only", had.map(r => valueCard(r, [], true)).join("")) : ""));
   h += renderBonus(placed);
   h += overUnderHtml();
 
-  // Everything else in one closed section: multis first, then the other fun bets and the challenge.
+  // Everything else in one closed section: multis first, then the other fun bets.
   let multis = valueMultiCard();
   if (ready.length >= 2 && !noRoom()) multis += singlesNote() + `<div class="card">${ready.map(r => `<label class="leg" style="display:flex;gap:10px;align-items:center;margin:0;color:var(--text)"><input type="checkbox" class="gvtick" value="${r.rec_id}"${gvTicked.has(String(r.rec_id)) ? " checked" : ""} style="width:20px;height:20px;margin:0"><div style="flex:1">${esc(pickName(r))}<div class="game">${esc(gameTxt(r))}</div>${clashNote(r)}</div><b>${odds(r.sportsbet_price)}</b></label>`).join("")}
     <button class="ghost" style="width:100%;margin-top:10px" id="gvmulti" disabled>Tick 2 or more Good value picks for a multi</button></div>`;
@@ -1754,10 +1675,9 @@ function renderTodayInner() {
       <div class="muted">Place it at ${esc(bookName(data.pb[0].book))}, all legs in one multi. It may price the multi a little differently: use the price it shows.</div>
       ${noRoom() ? `<div class="muted" id="pbnoroom" style="margin-top:10px">Your loss limit has no room for it, so this one is to look at only.</div>` : `<button class="ghost" style="width:100%;margin-top:12px" id="placepb">I placed the Power Ball</button>`}</div>`;
   }
-  const chal = renderChallenge(placed).replace(/^<h2>([^<]*)<\/h2>/, `<div class="sh">$1</div>`);
-  const has = [multis.includes("data-vmulti") ? "Value multi" : "", (tm && tm.stake > 0) || tPlaced.length ? "over/under multi" : "", fl.length ? "fun picks" : "", data.pb.length && (!data.pb.some(clashOf) || data.pb.some(r => data.betOf[r.rec_id])) ? "Power Ball" : "", chal ? "$5 to $1,000" : ""].filter(Boolean).join(", ");
-  h += `<details class="funsec"${funOpen ? " open" : ""}><summary><div class="rt">Multis and other fun bets<div class="game">${esc(has.charAt(0).toUpperCase() + has.slice(1))}</div></div></summary>
-    ${multis}${fun ? `<div class="muted" style="margin:14px 0 8px;font-size:13px">The rest is for entertainment only: small stakes, and they typically lose a little on average. They aren't value picks.</div>` : ""}${fun}${chal}</details>`;
+  const has = [multis.includes("data-vmulti") ? "Value multi" : "", (tm && tm.stake > 0) || tPlaced.length ? "over/under multi" : "", fl.length ? "fun picks" : "", data.pb.length && (!data.pb.some(clashOf) || data.pb.some(r => data.betOf[r.rec_id])) ? "Power Ball" : ""].filter(Boolean).join(", ");
+  h += `<details class="funsec" id="funs"${funOpen ? " open" : ""}><summary><div class="rt">Multis and other fun bets<div class="game">${esc(has.charAt(0).toUpperCase() + has.slice(1))}</div></div></summary>
+    ${multis}${fun ? `<div class="muted" style="margin:14px 0 8px;font-size:13px">The rest is for entertainment only: small stakes, and they typically lose a little on average. They aren't value picks.</div>` : ""}${fun}</details>`;
   const nOpen = data.open.length;
   if (nOpen) h += `<button class="rowl" id="seebets"><span class="rt">${nOpen} bet${nOpen === 1 ? "" : "s"} running<span class="game">${money(data.open.reduce((x, b) => x + cashStake(b), 0))} staked. See them in My bets</span></span><i>›</i></button>`;
   h += `<button class="ghost" style="width:100%;margin-top:12px" id="other">Log a bet: search player or team</button>`;
@@ -2308,12 +2228,19 @@ function weekBars() {
 }
 
 // ---------- My account tab: cash, bonus bets, limits, sign-in ----------
+// A bookie balance can't be negative. A few cents below zero is a rounding gap between our sums and the bookie's, so it counts
+// as $0.00, in the total too. Anything bigger means a bet or a deposit is missing, so it stays and asks him to update his cash.
+const CASH_GAP = 0.05;
+function tidyCash(accts, bank) {
+  (accts || []).forEach(a => { const b = Number(a.balance);
+    if (b < 0 && b >= -CASH_GAP - 1e-9) { a.balance = 0; if (bank) bank.balance = Math.round((Number(bank.balance) - b) * 100) / 100; } });
+}
 function accountsCard() {
   const tb = Number(data.bank && data.bank.balance) || 0;
   return `<h2>My accounts</h2><div class="card">${data.accts.map(a =>
      `<div class="acct" style="flex-wrap:wrap"><div class="av" style="background:${bookCol(a.account)}">${esc(a.name.slice(0, 1))}${BOOK_LOGO.has(a.account) ? `<img src="books/${a.account}.png" alt="" onerror="this.remove()">` : ""}</div>
-      <div style="flex:1;min-width:0"><div style="font-weight:650">${esc(a.name)}</div>${COUNTRY !== "AU" && localBooks().length && !localBooks().includes(a.account) ? `<div class="game">Not used for picks in ${esc(countryName(COUNTRY))}</div>` : ""}<div class="game">Cash checked ${esc(day(a.checked_at))}${tb ? ` · ${Math.round(Number(a.balance) / tb * 100)}% of cash` : ""}</div>${bonusLine(a.account)}
-        <div style="height:4px;border-radius:3px;background:#0b1220;margin-top:6px;overflow:hidden"><div style="height:100%;width:${tb ? Math.max(0, Number(a.balance) / tb * 100).toFixed(0) : 0}%;background:${bookCol(a.account)}"></div></div></div>
+      <div style="flex:1;min-width:0"><div style="font-weight:650">${esc(a.name)}</div>${COUNTRY !== "AU" && localBooks().length && !localBooks().includes(a.account) ? `<div class="game">Not used for picks in ${esc(countryName(COUNTRY))}</div>` : ""}<div class="game">Cash checked ${esc(day(a.checked_at))}${tb > 0 && a.balance >= 0 ? ` · ${Math.min(100, Math.round(Number(a.balance) / tb * 100))}% of cash` : ""}</div>${a.balance < 0 ? `<div class="game lost">A balance can't be below zero, so a bet or deposit is probably missing. Check the bookie and tap Update cash.</div>` : ""}${bonusLine(a.account)}
+        ${tb > 0 && a.balance >= 0 ? `<div class="cashbar" style="height:4px;border-radius:3px;background:#0b1220;margin-top:6px;overflow:hidden"><div style="height:100%;width:${Math.min(100, Number(a.balance) / tb * 100).toFixed(0)}%;background:${bookCol(a.account)}"></div></div>` : ""}</div>
       <div style="text-align:right;white-space:nowrap"><div class="game">Cash</div><div style="font-weight:750;font-size:17px">${money(a.balance)}</div>
         <div class="game" style="margin-top:4px">Bonus</div><div style="font-weight:700;font-size:15px;color:var(--lean)">${money(bonusAt(a.account))}</div></div>
       <div style="flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap;padding-left:46px">
@@ -2567,35 +2494,6 @@ async function pickSheet(opts = {}) {
   show(); $("#lq").focus();
 }
 
-// One-tap logging for a challenge step: the suggested legs, bookmaker and stake are filled in; confirm the odds and stake, then save.
-function chalSheet(ids, book, stake, bonus, run, step) {
-  const legs = ids.map(findRec).filter(Boolean);
-  if (!legs.length) return toast("That pick has gone. Pull down to refresh.");
-  const price = legs.reduce((p, l) => p && priceAt(l, book) ? p * priceAt(l, book) : null, 1);
-  openSheet(`<div class="sel">Challenge step ${step}${bonus ? " (bonus bet)" : ""}</div><div class="muted" style="margin-top:4px">At ${esc(bookName(book))}</div>
-    <div style="margin-top:8px">${legs.map(l => `<div class="leg"><div>${pico(l)}${esc(l.selection)}${esc(lineTxt(l))}<div class="game">${esc(l.home_team)} v ${esc(l.away_team)} · ${esc(when(l.start_time))}</div></div><b>${odds(priceAt(l, book) || l.sportsbet_price)}</b></div>`).join("")}</div>
-    <label>Odds you got</label><input id="cp" inputmode="decimal" value="${price ? odds(price) : ""}">
-    <label>${bonus ? "Bonus bet ($)" : "Stake ($)"}</label><input id="cs" inputmode="decimal" value="${Number(stake).toFixed(2)}">
-    <button class="primary" id="cgo">Save bet</button><button class="ghost" style="width:100%;margin-top:8px" id="cno">Cancel</button><div class="err" id="cerr"></div>`);
-  $("#cno").onclick = closeSheet;
-  $("#cgo").onclick = async () => {
-    const p = parseFloat($("#cp").value), s = parseFloat($("#cs").value);
-    if (!(p > 1) || !(s > 0)) return ($("#cerr").textContent = "Enter the odds (above 1.00) and your stake.");
-    const multi = legs.length > 1, sameGame = new Set(legs.map(x => x.event_id)).size < legs.length;
-    const l = legs[0];
-    const args = { p_stake: s, p_price: p, p_bet_type: multi ? (sameGame ? "same_game_multi" : "multi") : "single", p_rec_ids: legs.map(x => x.rec_id),
-      p_description: multi ? legs.map(x => `${x.selection}${lineTxt(x)}`).join(" + ") : `${l.home_team} v ${l.away_team} | ${mkt(l.market)} | ${l.selection}${lineTxt(l)}`,
-      p_competition: null, p_account: book, p_bonus: bonus };
-    $("#cgo").disabled = true;
-    const { data: bid, error } = await sb.rpc("log_bet", args);
-    if (error) { $("#cgo").disabled = false; return ($("#cerr").textContent = error.message); }
-    if (bonus) { const c = (full.bonusHeld || []).filter(x => x.account === book).sort((a, b) => Math.abs(a.amount - s) - Math.abs(b.amount - s))[0];
-      if (c) await sb.rpc("close_bonus", { p_bonus_id: Number(c.bonus_id), p_kind: "used", p_bet_id: bid }); }
-    await sb.rpc("add_challenge_bet", { p_bet_id: bid, p_run: run, p_step: step });
-    await saveSource(bid, bonus || !wellOver(s, Number(stake)) ? "app" : "changed");
-    await savedGo(bid, legs, legs.length > 1 ? "multi" : "single");
-  };
-}
 // The fun picks he ticked, as one multi: compare it at each of his bookies, change any leg's price, then log it.
 // One multi is one bet at one bookie, so the bookie is chosen for the whole multi and every leg is repriced there.
 // A price we don't have is left blank for him to type. With no room in the loss limit it only offers to log a bet he already has.
@@ -2846,7 +2744,6 @@ function placeSheet(id, opt = {}) {
     if (usedId) await sb.rpc("close_bonus", { p_bonus_id: Number(usedId), p_kind: "used", p_bet_id: bid });
     if ($("#bret").checked) await sb.from("bet_return_events").insert({ bet_id: bid, kind: "covered" });
     await saveSource(bid, src);
-    if (opt.challenge) await sb.rpc("add_challenge_bet", { p_bet_id: bid, p_run: opt.challenge.run, p_step: opt.challenge.step });
     await savedGo(bid, (args.p_rec_ids || []).map(findRec), args.p_bet_type);
   };
 }
@@ -3114,7 +3011,7 @@ function howCall(p, price, cond) {
   if (ev < -.004) return { c: "no", h: "NO BET", t: `Below fair. It wins about ${wins} in 100, but the price doesn't pay enough for that. Over many bets it loses about ${per}c per $1. Today leaves it out.` };
   if (ev < .03) return { c: "", h: "NO BET", t: "About fair, so roughly break-even over time. The gap is too small to trust. Today leaves it out." };
   if (ev > .25) return { c: "", h: "NO BET", t: "Too good to be true. A gap this big nearly always means one of the prices is wrong. Today leaves it out." };
-  if (cond === "old") return { c: "", h: "DON'T BET YET", t: "It was good value, but the price is over 2 hours old. Wait for the next price check." };
+  if (cond === "old") return { c: "", h: "DON'T BET YET", t: "It was good value, but the bookie's price or the sharp price behind it is over 2 hours old. Wait for the next price check." };
   if (cond === "news") return { c: "no", h: "CHECK FIRST", t: "There's player news since we set the price. Read it and check the price again before you do anything." };
   if (cond === "limit") return { c: "", h: "NO STAKE", t: "Good value, but your loss limit has no room. Open bets count as if they could all lose. Today shows it to look at only." };
   return { c: "bet", h: "BET", stake, t: `It pays ${per}% more than fair. If our ${wins} in 100 is right, that's worth about ${per}c per $1 over many bets. This one can still lose.` };
@@ -3123,7 +3020,7 @@ const HOW_TIPS = () => { const s = P.stake_style in STYLES ? P.stake_style : "st
   bet: `<b>Bet</b> is how much to put on. A bigger edge means a bigger stake. This example uses a $100 balance and your ${s[0].toUpperCase() + s.slice(1)} setting, which never goes over ${STYLES[s][1] * 100}% of your balance on one bet.`,
   price: "<b>The price</b> is the best one we found across your bookies at the last check. The card says when that was. Prices move, so confirm it with the bookie before you bet.",
   low: "<b>Lowest to accept</b> is the fair price plus 3%. If the bookie shows less than this now, skip the bet.",
-  win: "<b>Wins about</b> is the real chance, worked out from sharp bookmakers' prices with their margin removed. It's an estimate, and it says nothing about whether the price is worth taking." }; };
+  win: "<b>Wins about</b> is the real chance, worked out from sharp bookmakers' prices with their margin removed. It's an estimate. <b>This price needs</b> is how often the bet has to win just to break even. The first number should be the bigger one." }; };
 const howMore = (t, body) => `<details class="howd"><summary>${t}</summary><div class="muted">${body}</div></details>`;
 
 function aboutSheet() {
@@ -3152,16 +3049,16 @@ function aboutSheet() {
       <div class="game" style="margin-top:8px">This assumes our win chance is right. We're still testing that, so keep stakes small.</div></div>
     <div class="sh">The details</div>
     ${howMore("Where the fair price comes from", `<p>We take the prices from Pinnacle and Betfair, the sharpest markets, and remove their margin. What's left is the real chance and the fair price. Player points use other bookmakers too, with Pinnacle counting most.</p>`)}
-    ${howMore("When prices are checked", `<ul><li><b>About ${runTxt(6)}:</b> the main check, for every sport with a game in the next day and a half.</li><li><b>About ${runTxt(10)}:</b> NBA player points.</li><li><b>Before each sport's first game:</b> one more check, usually in the last 4 hours before it starts.</li><li><b>About ${runTxt(19)}:</b> tomorrow's games.</li><li><b>About ${RUNS.length} times a day,</b> ${runTxt(5, 40)} to ${runTxt(22, 30)}: results and NBA injury news.</li></ul><p>Times are ${esc(zoneName(TZ))} time, and checks usually start 10 to 40 minutes late. Our monthly odds allowance is limited, so some price checks get skipped, the ${runTxt(19)} and player points ones first.</p>${full && full.today ? `<p><b>${esc(nextCheckTxt())}</b></p>` : ""}<p>Every price is from the time shown on its card. We don't watch it after that, so confirm it with the bookie before you bet. Once a Good value price is 2 hours old, the card says to wait for the next check, or to skip it if there isn't one before the game. This happens by itself while Today is open.</p>`)}
-    ${howMore("When alerts are sent", `<p>Alerts go out at the end of a check, so they can come a while after the news or the final score.</p><ul><li><b>Good value bet:</b> after the check that finds it, once per pick.</li><li><b>Nothing worth betting:</b> after the ${runTxt(10)} check, if there's no Good value.</li><li><b>Power Ball:</b> after the ${runTxt(6)} check.</li><li><b>Over/under of the day:</b> once a day at most, in the last 4 hours before a basketball game.</li><li><b>Check your bet:</b> when there's injury news on an NBA bet you have running.</li><li><b>Bet settled:</b> after the next results check. Overnight in Sydney there are no checks, so those results come after ${runTxt(5, 40)}. If you ticked Bet Return on a lost multi, it reminds you to check for a bonus bet.</li><li><b>Your week in review:</b> Mondays after the ${runTxt(10)} check.</li>${isAdmin ? "<li><b>Failed updates (admin):</b> when a run fails or the app gets slow.</li>" : ""}</ul><p>Turn alerts on or off in Settings. Taking a break stops the pick alerts, and so does reaching your loss limit. Injury news on your bets and the weekly review always come through, and so do results unless you turn them off. Past alerts are under the bell.</p>`)}
-    ${howMore("What counts as Good value", `<p>Your bookie pays at least 3% more than fair. We also need a price from Pinnacle or Betfair, updated in the last 2 hours. When we have both, they have to be within 2 points of each other.</p><p>Anything short of that gets no stake. "Lowest to accept" on the card is the price to hold out for. If you log a bet below it, you get a warning. You can still save it.</p>`)}
+    ${howMore("When prices are checked", `<ul><li><b>About ${runTxt(6)}:</b> the main check, for every sport with a game in the next day and a half.</li><li><b>About ${runTxt(10)}:</b> NBA player points.</li><li><b>Before each sport's first game:</b> one more check, usually in the last 4 hours before it starts.</li><li><b>About ${runTxt(19)}:</b> tomorrow's games.</li><li><b>About ${RUNS.length} times a day,</b> ${runTxt(5, 40)} to ${runTxt(22, 30)}: results and NBA injury news.</li></ul><p>Times are ${esc(zoneName(TZ))} time, and checks usually start 10 to 40 minutes late. Our monthly odds allowance is limited, so some price checks get skipped, the ${runTxt(19)} and player points ones first.</p>${full && full.today ? `<p><b>${esc(nextCheckTxt())}</b></p>` : ""}<p>Every price is from the time shown on its card. We don't watch it after that, so confirm it with the bookie before you bet. Each Good value card has a "Use before" time: 2 hours after our check, or 2 hours after the sharp price behind it last moved in our feed if that's older, or the start of the game if that's sooner. After that it goes into a closed row that says to wait for the next check, or to skip it if there isn't one before the game. This happens by itself while Today is open.</p><p><b>Team news:</b> we read the NBA injury list at each results run and flag it when a regular player is ruled out after our price. Other sports aren't checked, and the card says so.</p>`)}
+    ${howMore("When alerts are sent", `<p>Alerts go out at the end of a check, so they can come a while after the news or the final score.</p><ul><li><b>Good value bet:</b> after the check that finds it, once per pick and one per game.</li><li><b>Nothing worth betting:</b> after the ${runTxt(10)} check, if there's no Good value.</li><li><b>Power Ball:</b> after the ${runTxt(6)} check.</li><li><b>Over/under of the day:</b> once a day at most, in the last 4 hours before a basketball game.</li><li><b>Check your bet:</b> when there's injury news on an NBA bet you have running.</li><li><b>Bet settled:</b> after the next results check. Overnight in Sydney there are no checks, so those results come after ${runTxt(5, 40)}. If you ticked Bet Return on a lost multi, it reminds you to check for a bonus bet.</li><li><b>Your week in review:</b> Mondays after the ${runTxt(10)} check.</li>${isAdmin ? "<li><b>Failed updates (admin):</b> when a run fails or the app gets slow.</li>" : ""}</ul><p>Turn alerts on or off in Settings. Taking a break stops the pick alerts, and so does reaching your loss limit. Injury news on your bets and the weekly review always come through, and so do results unless you turn them off. Past alerts are under the bell.</p>`)}
+    ${howMore("What counts as Good value", `<p>Your bookie pays at least 3% more than fair. We also need a price from Pinnacle or Betfair, updated in the last 2 hours. When we have both, they have to be within 2 points of each other.</p><p>Anything short of that gets no stake. "Lowest to accept" on the card is the price to hold out for. If you log a bet below it, you get a warning. You can still save it.</p><p><b>One bet per game.</b> When a game has two or more good value picks, Today suggests the best one, because they tend to win or lose together. The others are in that card's details. If you already have a single on the game, its picks go in a closed row, to look at only. A bet that's a leg of a multi doesn't count.</p>`)}
     ${howMore("Your country", `<p>It's set to ${esc(countryName(COUNTRY))}. Change it in My account.</p><ul><li><b>Times:</b> game times, days, weeks and your loss limit month follow your time zone. The checks run on a Sydney schedule, shown here in your time.</li><li><b>Bookies:</b> picks use bookies from your country that you have accounts with. We cover ${Object.keys(BOOKIES).map(c => esc(countryName(c))).join(", ")}.</li><li><b>Other countries:</b> picks use Australian prices as a guide only, and Today says so.</li><li><b>Gambling help:</b> the phone number and links are local where we have them.</li></ul><p>The fair price comes from the same sharp markets everywhere. Dollar amounts don't get converted, and odds stay decimal.</p>`)}
-    ${howMore("Picks against your open bets", `<p>Prices move, so the other side of a bet you already have can become a pick. The other side means the other team in the same game, or over against under on the same total or player.</p><ul><li><b>Fun bets, suggested multis, bonus bet ideas and the challenge</b> skip it, even when your bet is one leg of a multi.</li><li><b>Good value</b> still shows it, because the price is good, with a note naming your open bet. The alert says so too.</li><li><b>When you log a bet</b> against an open one, you get a warning. You can still save it.</li></ul>`)}
+    ${howMore("Picks against your open bets", `<p>Prices move, so the other side of a bet you already have can become a pick. The other side means the other team in the same game, or over against under on the same total or player.</p><ul><li><b>Fun bets, suggested multis and bonus bet ideas</b> skip it, even when your bet is one leg of a multi.</li><li><b>Good value</b> still shows it, because the price is good, with a note naming your open bet. The alert says so too. If your open bet is a single, it's in the closed row for games you've already bet on, and there's no alert.</li><li><b>When you log a bet</b> against an open one, you get a warning. You can still save it.</li></ul>`)}
     ${howMore("In play, could win and total back", `<p>These are at the top of My bets, Results and My account, and cover your open bets.</p><ul><li><b>In play:</b> the cash you've staked. Bonus bets aren't your cash, so they don't count.</li><li><b>Could win:</b> your profit in the best case.</li><li><b>Total back:</b> what the bookies would pay you in the best case, stakes included.</li></ul><p>When two bets can't win together, like both teams in one game, only the better-paying side counts. A multi that has already lost a leg counts as paying nothing. It's the best case, so it's not what to expect: the more bets and multis you have open, the less likely they all win.</p>`)}
     ${howMore("Your legs in Results", `<p>Pick Today, Week, Month or Year in Results to see every leg you had in that period, with its score.</p><ul><li><b>A leg counts on the day of its game,</b> so a multi that's still running shows the legs that have finished.</li><li><b>Profit, Won and Lost</b> only count whole bets, once they settle.</li><li><b>No result yet</b> means the app has no score or player stats for that leg. Check it with your bookie.</li><li><b>Bets saved without separate legs</b> are listed, but the app can't check them. They show on the day they settle, or the day you placed them if they're still open.</li></ul>`)}
     ${howMore("How your bets settle", `<p>Bets you log with separate legs settle by themselves at a results check, once the games are final.</p><ul><li><b>One lost leg loses the multi.</b> It settles as lost once that leg's game is final, even if other legs are still to play or the app can't check them.</li><li><b>To win,</b> every leg needs a result. For NBA and NBL players, the app checks points, rebounds, assists and made threes. It can't check other player stats, so if there's no lost leg, mark those multis yourself in My bets.</li><li><b>When:</b> at the next results check after the last game, so a late game can settle after midnight or the next morning. My bets shows the live score and player stats before that.</li><li><b>You can mark a lost bet early</b> with Mark result in My bets. It only counts once.</li><li><b>Bet Return:</b> if you ticked it and the multi lost, Results reminds you to check your bookie for a bonus bet. It goes away if two or more legs lost.</li></ul>`)}
     ${howMore("Your loss limit", `<p>The limit counts from your best point this month, so it protects winnings too. With a $100 limit and a best of +$40, suggestions stop at -$60. Once you drop that far, suggestions and pick alerts stop until the 1st, even if a later win brings you back above it. Results and injury news alerts still come.</p><p><b>Only settled bets move your month.</b> My account shows where you're at, where suggestions stop, and where your open bets could take you.</p><p>For stakes, open bets count as if they could all lose. If they'd use up the limit, Today shows no stakes until some settle. You can change the limit in My account.</p><p>When there are a few Good value bets, their stakes share what's left, best value first. The over/under gets what remains.</p><p>You can still log a bet you've already placed, including a multi of fun picks.</p>`)}
-    ${howMore("Fun bets", `<p>These are entertainment. They usually lose a little on average, and they aren't Good value picks.</p><ul><li><b>Over/under:</b> one basketball total a day, $2 at most.</li><li><b>Fun picks:</b> near-fair bets, $3 or less each. Tick two or more to see them as one multi. You can switch bookie and change any leg's price before you log it. All legs of a multi have to be at one bookie.</li><li><b>Power Ball:</b> a daily multi, usually 5 or 6 legs, that wins about 1 time in 25. The card shows the real chance.</li><li><b>Multis:</b> each leg adds more of the bookie's margin. Singles are the better bet.</li></ul>`)}
+    ${howMore("Fun bets", `<p>These are entertainment. They usually lose a little on average, and they aren't Good value picks.</p><ul><li><b>Fun bet of the day:</b> one basketball over/under, $2 at most, in a closed row on Today. It skips games you already have a single on, or that have a Good value bet.</li><li><b>Fun picks:</b> near-fair bets, $3 or less each. Tick two or more to see them as one multi. You can switch bookie and change any leg's price before you log it. All legs of a multi have to be at one bookie.</li><li><b>Power Ball:</b> a daily multi, usually 5 or 6 legs, that wins about 1 time in 25. The card shows the real chance.</li><li><b>Multis:</b> each leg adds more of the bookie's margin. Singles are the better bet.</li></ul>`)}
     ${howMore("Our own models and the learning system", `<p>We run our own models for NBA player points, NBL and EPL. They don't set the fair price or your stake. We record what they say and compare it with the results.</p><p>The learning system checks the results every morning. For now it can only tune the team ratings inside our NBL and EPL models, and only after a change has clearly worked on new games. It doesn't change fair prices or stakes.</p>`)}
     ${howMore("Your bets and the app's", `<p>Every bet gets a label when you save it.</p><ul><li><b>App pick:</b> the app suggested it and you bet it as suggested.</li><li><b>Changed:</b> you started from an app pick, then added or dropped a leg, took another line, staked well over the suggestion, took less than the lowest price to accept, or bet it when the app said no stake.</li><li><b>My own:</b> your own idea.</li></ul><p>Multis you build yourself from Good value or fun picks count as Changed. Results compares the three under You vs the app. A ? means the app guessed the label on an older bet. Tap any label to fix it.</p>`)}
     ${howMore("Is it working yet?", `<p>Not proven. A small edge takes hundreds of bets to show up. Every pick gets settled, whether you bet it or not, and we compare our prices with the sharp price just before the game.</p><p>If recent picks stop beating that price, Today warns you. Your own bets are in Results.</p>`)}
@@ -3174,7 +3071,7 @@ function aboutSheet() {
   const draw = () => {
     const { p } = HOW_EX[ex], price = cents / 100, fair = 1 / p, v = howCall(p, price, cond), lo = Number(r.min), hi = Number(r.max);
     $("#hbet").textContent = v.stake ? money(v.stake) : "-"; $("#hprice").textContent = odds(price); $("#hlow").textContent = odds(1.03 * fair);
-    $("#hwin").textContent = `Wins about ${Math.round(p * 100)} in 100`;
+    $("#hwin").textContent = chanceTxt(p, price);
     $("#hv").className = "verdict " + v.c; $("#hv").innerHTML = `<b>${v.h}</b> · ${v.t}`;
     $("#howcard").classList.toggle("hot", v.c === "bet");
     r.value = cents; r.setAttribute("aria-valuetext", `${odds(price)}, ${v.h}`);
