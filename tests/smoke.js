@@ -18,7 +18,7 @@ const types = { '.js':'application/javascript', '.html':'text/html', '.png':'ima
 const expect = {
   Today: ['Sydney Kings', '2 bets worth placing now', '1 more is waiting for a fresh price', 'price check', 'Lowest to accept', 'Use before', 'Wins about 55 in 100. This price needs 51.', 'Team news: not checked', '1 more waiting for a fresh price', "DON'T BET YET", 'that price is 3 h old', 'Fun bet of the day', 'Just for fun', 'Under 229.5 points', '$2.00 at most', 'Multis and other fun bets', '2 bets running', 'Over/under multi: 2 legs', 'FUN', 'Power Ball', 'Best uses for your bonus bets', '1 bonus bet, $25.00', 'Expires in 7 days'],
   'My bets': ['Game postponed · leg void', 'Melbourne United', '8 pts, 15 min, 3 reb, 2 ast (line 6.5)', 'Settled bets are in Results'],
-  Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%', 'Settled', 'Week', 'Amend'],
+  Results: ['Vs closing price', 'More detail', 'Winnings and losses', 'Your prices vs the close', '+4.4%', 'Settled', 'Week', 'Amend'],
   'My account': ['Open ↗', 'Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],
   Admin: ['Whole system', 'Our research', 'Our analysis: 2 games', 'Odds credits left', 'Last engine run', 'Our own models', 'What the system is learning', 'Win chances, all picks', 'Weight for our NBL points model', 'NBL team ratings', 'form fades over 30 days', 'Ready to go live', 'NBA games', 'NBL games', 'NBA player points', 'EPL games', 'NFL games', 'Results so far', 'markets passed', 'Data coverage', 'Paper picks:', '7 PM scan test', 'Too early: 12', 'Honest close', 'Results by sport', 'How late runs start', '12 min', 'Median CLV', 'Testing phase', "What's working", 'Won 1 (expected', 'Scoreboard by tier'],
 };
@@ -145,7 +145,7 @@ async function multiFlow(p, name, tight) {
       let t = await T();
       for (const w of ['8 legs · 3 won · 2 lost · 1 to play · 1 no result yet · 1 void', "Can't win now", 'Charlotte Hornets', 'LA Clippers at Charlotte Hornets · 99-110 · Final', 'Meleek Thomas Over 6.5 pts', 'Starts Fri', 'leg void', 'Mark the result in My bets']) if (!t.includes(w)) fail(`${name} legs today: "${w}" missing in ${t}`);
       if (t.includes('Desmond Bane')) fail(`${name} legs today: shows a leg from 9 days ago`);
-      if (!/Settled 2\s/.test((await pg.locator('main .card').first().innerText()).replace(/\n/g, ' '))) fail(`${name} legs today: settled total changed`);
+      if (!/ of 2 won/.test(await pg.locator('#kpi').innerText())) fail(`${name} legs today: settled total changed`);
       await pg.evaluate(() => document.querySelector('#legsec').scrollIntoView()); await pg.screenshot({ path: path.join(out, `${name}_LegsToday.png`) });
       await pg.click('[data-sport="EPL"]'); t = await T();
       if (!t.includes('None of your legs play today.') || !t.includes('5 more legs in other sports')) fail(`${name} legs EPL: ${t}`);
@@ -176,7 +176,7 @@ async function multiFlow(p, name, tight) {
       if (!(await pd.locator('#sheet').innerText()).includes('Lost')) fail(`${name} BET-DEAD: can't mark it lost`);
       await pd.goto('http://app.test/?r=3'); await pd.waitForSelector('.ans'); await pd.click('nav >> text=Results'); await pd.waitForTimeout(700);
       await pd.evaluate(() => document.querySelectorAll('details.setg').forEach(d => d.open = true));
-      const row = pd.locator('tr[data-bet="B10"]'), rt = await row.innerText();
+      const row = pd.locator('.led[data-bet="B10"]'), rt = await row.innerText();
       if (!rt.includes('check your bookie') || rt.includes('your bet return is due')) fail(`${name} B10: Bet Return reminder wrong: ${rt}`);
       await row.screenshot({ path: path.join(out, `${name}_BetReturn.png`) });
       await pd.close(); }
@@ -188,7 +188,7 @@ async function multiFlow(p, name, tight) {
       if (!yt.includes('BY BET TYPE') && !yt.includes('By bet type')) fail(`${name} results: no bet type split`);
       if (await p.locator('#weekly').count()) fail(`${name} results: weekly summary shown outside the Week tab`);
       await p.click('[data-period="today"]'); await p.waitForTimeout(200);
-      if (!/your bets: today/i.test(await p.locator('main').innerText())) fail(`${name} results: no Today period`);
+      if (!/your legs: today/i.test(await p.locator('main').innerText())) fail(`${name} results: no Today period`);
       await p.click('[data-period="week"]'); await p.waitForTimeout(200);
       if (!(await p.locator('#weekly').count())) fail(`${name} results: no weekly summary`);
       else { await p.locator('#weekly > summary').click(); await p.waitForTimeout(200);
@@ -197,6 +197,11 @@ async function multiFlow(p, name, tight) {
         await p.screenshot({ path: path.join(out, `${name}_Weekly.png`) });
         await p.locator('#weekly > summary').click(); await p.waitForTimeout(150); }
       await p.click('[data-period="all"]'); await p.waitForTimeout(200);
+      // Same short top bar on every tab, and detail rows stay open when the period changes.
+      for (const t of ['Today', 'My bets', 'My account', 'Results']) { await p.click(`nav >> text=${t}`); await p.waitForTimeout(250);
+        const hd = await p.locator('#top').innerText(); if (!hd.includes('Balance') || !(await p.locator('#top #limit').count()) || (await p.locator('#top').boundingBox()).height > 190) fail(`${name} top bar on ${t}: ${hd}`); }
+      await p.click('[data-side="rtype"] > summary'); await p.click('[data-period="month"]'); await p.click('[data-period="all"]'); await p.waitForTimeout(200);
+      if (!(await p.locator('[data-side="rtype"][open]').count())) fail(`${name} results: an open detail row closed on a period change`);
       for (const w of ['Desmond Bane Under 21.5 pts · 24 pts', 'Adelaide 36ers 98-91 Perth Wildcats']) if (!yt.includes(w)) fail(`${name} settled legs: "${w}" missing`);
       if ((await p.locator('details.setg').count()) < 1) fail(`${name} settled: no groups`);
       if (!yt.includes('One leg failed: your bet return is due.')) fail(`${name} bet return: due line missing on B8`);
@@ -211,7 +216,7 @@ async function multiFlow(p, name, tight) {
     // Good value cards: tick two to make a multi; the value multi can be hidden.
       { const p7 = await c.newPage(); await p7.addInitScript(() => { globalThis.__RECENT = true; localStorage.setItem('introSeen', '1'); localStorage.setItem('alertsSeen', '2000'); });
         await p7.goto('http://app.test/?r=2'); await p7.waitForTimeout(4500);
-        if (!(await p7.locator('tr[data-bet="B8"]').isVisible())) fail(`${name} recent alert fallback: did not open the settled bet (tab ${await p7.evaluate(() => document.querySelector('#nav .on, #nav [aria-current]')?.dataset.tab)}, sheet ${await p7.locator('#sheet').isVisible()}, seen ${await p7.evaluate(() => localStorage.getItem('alertsSeen'))})`);
+        if (!(await p7.locator('.led[data-bet="B8"]').isVisible())) fail(`${name} recent alert fallback: did not open the settled bet (tab ${await p7.evaluate(() => document.querySelector('#nav .on, #nav [aria-current]')?.dataset.tab)}, sheet ${await p7.locator('#sheet').isVisible()}, seen ${await p7.evaluate(() => localStorage.getItem('alertsSeen'))})`);
         await p7.close(); }
       { const p6 = await c.newPage(); await p6.addInitScript(() => { globalThis.__PBPLACED = true; localStorage.setItem('introSeen', '1'); });
         await p6.goto('http://app.test/'); await p6.waitForTimeout(1800);
@@ -295,7 +300,7 @@ async function multiFlow(p, name, tight) {
       else if (!(await p5.locator('#sheet .alfocus').innerText()).toLowerCase().includes('gone')) fail(`${name} alert tap: no reason shown`);
       await p5.screenshot({ path: path.join(out, `${name}_AlertGone.png`) });
       await p5.goto('http://app.test/?r=2#alert=settled%3AB8'); await p5.waitForTimeout(1800);
-      if (!(await p5.locator('tr[data-bet="B8"]').isVisible())) fail(`${name} settled alert: bet not shown`);
+      if (!(await p5.locator('.led[data-bet="B8"]').isVisible())) fail(`${name} settled alert: bet not shown`);
       await p5.screenshot({ path: path.join(out, `${name}_AlertSettled.png`) });
       if (e5.length) fail(`${name} alert tap errors: ${e5.join(' | ')}`);
       await p5.close(); }
@@ -311,6 +316,13 @@ async function multiFlow(p, name, tight) {
       await p3.screenshot({ path: path.join(out, `${name}_SignIn.png`) });
       if (e3.length) fail(`${name} sign-in: ${e3.join('; ')}`);
       await p3.close(); }
+    // Pop-ups: title, close button and main button are on screen without scrolling, and the close button works.
+    { await p.click('nav >> text=My account'); await p.locator('#alimit').click(); await p.waitForTimeout(250);
+      const H = p.viewportSize().height; await p.evaluate(() => { document.querySelector('#sheet').style.maxHeight = '300px'; });
+      for (const s of ['.shead .sel', '.shead #lno', '.sfoot #lgo']) { const b = await p.locator('#sheet ' + s).boundingBox(); if (!b || b.y < 0 || b.y + b.height > H) fail(`${name} pop-up: ${s} not in view`); }
+      await p.evaluate(() => { document.querySelector('#sheet').style.maxHeight = ''; });
+      await p.click('#lno'); if (await p.locator('#sheetbg').isVisible()) fail(`${name} pop-up: close button didn't close it`);
+      await p.click('nav >> text=Today'); await p.waitForTimeout(250); }
     // Log a bet: search, tick two legs, Next opens the log sheet as a multi with the price filled.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(1000);
       await p.click('#other'); await p.waitForTimeout(500);
@@ -748,6 +760,7 @@ async function multiFlow(p, name, tight) {
       await ps.click('[data-pick="own"]'); await ps.waitForTimeout(400);
       if ((await ps.locator('main .srct.own').innerText()).trim() !== 'My own') fail(`${name} My bets: label not corrected`);
       await ps.click('nav >> text=Results'); await ps.waitForTimeout(900);
+      await ps.click('details[data-side="rvs"] > summary'); await ps.waitForTimeout(200);
       const vs = await ps.locator('#vsapp').innerText();
       if (!/App picks\s+2\s+2/.test(vs) || !/Changed\s+1\s+0/.test(vs) || !/My own\s+2\s+1/.test(vs) || !vs.includes('Too early to call')) fail(`${name} You vs the app: ${vs}`);
       await ps.locator('#vsapp').scrollIntoViewIfNeeded(); await ps.screenshot({ path: path.join(out, `${name}_VsApp.png`) });
