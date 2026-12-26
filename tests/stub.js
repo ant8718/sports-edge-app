@@ -19,10 +19,6 @@ const D = {
  v_latest_run:{run_id:"r1",ran_at:new Date(now-H).toISOString()},
  v_today:globalThis.__SG ? [...today, {...today[2], rec_id:52, selection:"Over", market:"totals", line:180.5, sportsbet_price:1.9, inputs:{book:"sportsbet",prices:{sportsbet:1.9}}}] : globalThis.__GV2 ? [...today, {...today[0], rec_id:51, event_id:"ev51", selection:"Brisbane Bullets", home_team:"Brisbane Bullets", away_team:"Illawarra Hawks", suggested_stake:2.1}] : today, v_powerball:pb,
  v_learner:[{component:"team:basketball_nbl",run_at:new Date(now-5*H).toISOString(),n_train:48,n_test:33,params:{hl:30,shrink:6,sd_margin:14},fitted:{},passed:false,note:"not clearly better than current settings yet"},{component:"calibration:all",run_at:new Date(now-5*H).toISOString(),n_train:263,n_test:113,params:{a:0.0037,b:1.0184},fitted:{},loss_now:0.667,loss_new:0.6668,passed:false,note:"not clearly better than no change yet"},{component:"weight:nbl_points 0.1.0",run_at:new Date(now-5*H).toISOString(),n_train:1,n_test:1,params:{w:0},fitted:{},passed:false,note:"not enough results yet"}],
- v_challenge:[{run:0,step:1,bet_id:"C0",stake:50,price:2.2,placed_at:new Date(now-90*H).toISOString(),notes:"Test",result:"won",profit:60},{run:0,step:2,bet_id:"C00",stake:55,price:3,placed_at:new Date(now-80*H).toISOString(),notes:"Test",result:"lost",profit:-55},
- {run:1,step:1,bet_id:"C1",stake:5,price:2.1,placed_at:new Date(now-50*H).toISOString(),notes:"Kings",result:"won",profit:5.5},
-  {run:1,step:2,bet_id:"C2",stake:10.5,price:2.0,placed_at:new Date(now-30*H).toISOString(),notes:"Jazz",result:"lost",profit:-10.5},
-  {run:2,step:1,bet_id:"C3",stake:5,price:2.05,placed_at:new Date(now-20*H).toISOString(),notes:"Celtics",result:"won",profit:5.25}],
  v_open_bets:[{bet_id:"BET-PBX",bet_type:"powerball",stake:5,price:23.68,placed_at:new Date(now-H).toISOString(),notes:"POWERBALL: Detroit Pistons 1.53 + Dallas Mavericks 1.67 + Utah Jazz 2.12 + Memphis Grizzlies 2.13 + Minnesota Timberwolves 1.72"},{bet_id:"BET-20261216-01",stake:10,price:1.51,placed_at:new Date(now-8*H).toISOString(),notes:"Melbourne United at Perth Wildcats (21:36) | Match Betting | Melbourne United || note"}],
  v_bet_results:[{bet_id:"B9",bet_type:"single",stake:10,price:1.51,profit:5.1,result:"won",settled_at:new Date(now-10*24*H).toISOString(),notes:"Melbourne United"},{bet_id:"B8",bet_type:"multi",stake:5,price:23,profit:-5,result:"lost",settled_at:new Date(now-9*24*H).toISOString(),notes:"x"},{bet_id:"B7",stake:40,price:2.51,profit:34.72,result:"cashed_out",settled_at:new Date(now-2*24*H).toISOString(),notes:"y"},{bet_id:"BET-20261216-03",stake:3,price:1.76,profit:2.28,result:"won",settled_at:new Date(now-3*H).toISOString(),notes:"Nuggets at Blazers | To Score 25+ | Deni Avdija || x"},{bet_id:"BET-20261216-02",stake:3,price:1.72,profit:-3,result:"lost",settled_at:new Date(now-3*H).toISOString(),notes:"a | b | Scoot Henderson || x"}],
  v_limit:{limit_amount:100,used:0,month_pl:36.34,pending_limit:null},
@@ -62,6 +58,10 @@ if (globalThis.__CHECK) D.v_today = D.v_today.filter(r => r.rec_id === 300).map(
 if (globalThis.__TIGHT) D.v_limit = { ...D.v_limit, used: Number(D.v_limit.limit_amount) - 1 };
 // __OLD: every price on Today was taken 3 hours ago.
 if (globalThis.__OLD) D.v_today = D.v_today.map(r => ({ ...r, created_at: new Date(now-3*H).toISOString() }));
+// __SHARPOLD: checked 30 minutes ago, with a sharp price that was 100 (Tasmania) or 70 (Brisbane) minutes old by then.
+if (globalThis.__SHARPOLD) D.v_today = D.v_today.map(r => r.rec_id === 101 || r.rec_id === 102 ? { ...r, inputs: { ...r.inputs, sharp_updated: new Date(now - (r.rec_id === 101 ? 130 : 100)*60e3).toISOString() } } : r);
+// __CASH: PointsBet's worked-out cash is this much and Sportsbet's is nothing.
+if (globalThis.__CASH != null) { D.v_account_balance[0].balance = globalThis.__CASH; D.v_account_balance[1].balance = 0; D.v_bankroll.balance = globalThis.__CASH; }
 // __OUALERT: today's fun alert was about a total that isn't the best one now.
 if (globalThis.__OUALERT) D.v_alerts = [{log_id:20,kind:"funpick",ref:"x",title:"Over/under of the day",body:"Over 221.5 at 1.91 (Boston Celtics v Miami Heat). Just for fun: $2.00 at most.",sent_at:new Date(now-6e4).toISOString()}];
 // __NEWSALERT: late news on an open bet, and on one that has settled.

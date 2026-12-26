@@ -16,7 +16,7 @@ const espnSum = {boxscore:{players:[{statistics:[{keys:["minutes","points","rebo
 const types = { '.js':'application/javascript', '.html':'text/html', '.png':'image/png', '.webmanifest':'application/manifest+json' };
 // What each tab must show with the fake data
 const expect = {
-  Today: ['$5 to $1,000 challenge', 'Attempt 2', 'Step 2: turn $10.25 into $20.00', '2 past attempts', 'Value bets only', 'Sydney Kings', '2 bets worth placing now', '1 more is waiting for a fresh price', 'price check', 'Lowest to accept', "DON'T BET YET", 'that price is 3 h old', 'Just for fun', 'Under 229.5 points', '$2.00 at most', 'Multis and other fun bets', '2 bets running', 'Over/under multi: 2 legs', 'FUN', 'Power Ball', 'Best uses for your bonus bets', '1 bonus bet, $25.00', 'Expires in 7 days'],
+  Today: ['Sydney Kings', '2 bets worth placing now', '1 more is waiting for a fresh price', 'price check', 'Lowest to accept', 'Use before', 'Wins about 55 in 100. This price needs 51.', 'Team news: not checked', '1 more waiting for a fresh price', "DON'T BET YET", 'that price is 3 h old', 'Fun bet of the day', 'Just for fun', 'Under 229.5 points', '$2.00 at most', 'Multis and other fun bets', '2 bets running', 'Over/under multi: 2 legs', 'FUN', 'Power Ball', 'Best uses for your bonus bets', '1 bonus bet, $25.00', 'Expires in 7 days'],
   'My bets': ['Game postponed · leg void', 'Melbourne United', '8 pts, 15 min, 3 reb, 2 ast (line 6.5)', 'Settled bets are in Results'],
   Results: ['Profit over time', 'Winnings and losses', 'Your prices vs the close', '+4.4%', 'Settled', 'Week', 'Amend'],
   'My account': ['Open ↗', 'Summary', '1 bonus bet', 'Total bonus bets (not cash)', 'Update cash', 'Expires in 7 days', 'Monthly loss limit', 'Take a break', 'BetStop', 'Change password', 'Sign out'],
@@ -88,10 +88,11 @@ async function multiFlow(p, name, tight) {
     for (const tab of Object.keys(expect)) {
       if (tab !== 'Today') { await p.click('nav >> text=' + tab); await p.waitForTimeout(1300); }
       else { if (await p.locator('details.funsec[open]').count()) fail(`${name} fun section: open by default`);
-        await p.click('details.funsec > summary'); await p.waitForTimeout(200); }
+        for (const k of ['waitl', 'oud']) await p.click(`details.${k} > summary`);
+        await p.click('#funs > summary'); await p.waitForTimeout(200); }
       const text = (await p.locator('body').innerText()).toLowerCase();
       for (const want of expect[tab]) if (!text.includes(want.toLowerCase())) fail(`${name} ${tab}: "${want}" not shown`);
-      if (tab === 'Today') { const ch = await p.locator('.chal').textContent(); for (const w of ['kept $55.00', '$15.00 cash put in, $55.00 banked']) if (!ch.includes(w)) fail(`${name} challenge history: "${w}" missing`); }
+      if (tab === 'Today' && (/challenge/i.test(text) || await p.locator('[data-chal]').count())) fail(`${name} challenge: still on Today`);
       if (tab === 'Today') { if (!(await p.locator('main .ico.tb', { hasText: 'SYD' }).count())) fail(`${name} team badge: SYD missing`);
         await p.screenshot({ path: path.join(out, `${name}_TodayClosed.png`), fullPage: true });
         await p.locator('main .card.pc .more-t').first().click(); await p.waitForTimeout(250);
@@ -214,7 +215,7 @@ async function multiFlow(p, name, tight) {
         await p7.close(); }
       { const p6 = await c.newPage(); await p6.addInitScript(() => { globalThis.__PBPLACED = true; localStorage.setItem('introSeen', '1'); });
         await p6.goto('http://app.test/'); await p6.waitForTimeout(1800);
-        const fs = p6.locator('details.funsec > summary'); if (await fs.count()) { await fs.first().click(); await p6.waitForTimeout(200); }
+        const fs = p6.locator('#funs > summary'); if (await fs.count()) { await fs.first().click(); await p6.waitForTimeout(200); }
         const pp = p6.locator('details.pbplaced');
         if (!(await pp.count())) fail(`${name} placed Power Ball: no expandable card`);
         else { await pp.locator('summary').click(); await p6.waitForTimeout(250);
@@ -228,7 +229,7 @@ async function multiFlow(p, name, tight) {
       if (old ? bet || !wait : !bet || wait) fail(`${name} value multi, ${old ? 'old' : 'fresh'} prices: bet ${bet}, wait ${wait}`);
       // Every card with a bet or "I placed" button says when its price was checked and to confirm it with the bookie.
       { const bare = await pv.evaluate(() => [...document.querySelectorAll('main .card')].filter(c => !c.querySelector('.card') && !c.closest('.wait')
-          && c.querySelector('[data-place],[data-vmulti],[data-tmulti],[data-fmulti],[data-ou],[data-chal],[data-bonus],[data-bonusmulti],[data-bonuspb],#placepb') && !/confirm/i.test(c.querySelector('.pnote')?.textContent || '')).map(c => c.textContent.slice(0, 60)));
+          && c.querySelector('[data-place],[data-vmulti],[data-tmulti],[data-fmulti],[data-ou],[data-bonus],[data-bonusmulti],[data-bonuspb],#placepb') && !/confirm/i.test(c.querySelector('.pnote')?.textContent || '')).map(c => c.textContent.slice(0, 60)));
         if (bare.length) fail(`${name} price note missing (${old ? 'old' : 'fresh'} prices): ${bare.join(' | ')}`); }
       const ans = await pv.locator('.ans').innerText();
       if (old ? !ans.includes('No bet right now') || await pv.locator('.card.hot').count() : !ans.includes('worth placing now')) fail(`${name} answer line, ${old ? 'old' : 'fresh'} prices: ${ans}`);
@@ -239,7 +240,7 @@ async function multiFlow(p, name, tight) {
     { const p9 = await c.newPage();
       await p9.addInitScript(() => { globalThis.__SG = true; localStorage.setItem('introSeen', '1'); });
       await p9.goto('http://app.test/'); await p9.waitForTimeout(1500);
-      await p9.click('details.funsec > summary'); await p9.waitForTimeout(200);
+      await p9.click('#funs > summary'); await p9.waitForTimeout(200);
       await p9.locator('main .gvtick[value="102"]').check(); await p9.locator('main .gvtick[value="52"]').check(); await p9.waitForTimeout(150);
       if ((await p9.locator('#gvmulti').innerText()) !== 'Make a 2-leg same game multi') fail(`${name} same game multi button: ${await p9.locator('#gvmulti').innerText()}`);
       else { await p9.click('#gvmulti'); await p9.waitForTimeout(400);
@@ -260,7 +261,7 @@ async function multiFlow(p, name, tight) {
       p4.on('pageerror', e => e4.push(e.message));
       await p4.addInitScript(() => { globalThis.__GV2 = true; localStorage.setItem('introSeen', '1'); localStorage.removeItem('hiddenVM'); });
       await p4.goto('http://app.test/'); await p4.waitForTimeout(1500);
-      await p4.click('details.funsec > summary'); await p4.waitForTimeout(200);
+      await p4.click('#funs > summary'); await p4.waitForTimeout(200);
       if (!(await p4.locator('main').innerText()).includes('CHECK FIRST · late news')) fail(`${name} late news: flag not shown on the card`);
       const ticks = p4.locator("main .gvtick");
       if ((await ticks.count()) < 2) fail(`${name} gv multi: tick boxes missing`);
@@ -345,7 +346,7 @@ async function multiFlow(p, name, tight) {
       await p.click('#pno'); await p.waitForTimeout(200); }
     // Fun picks: one list, ticks make a multi.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
-      if (!(await p.locator('details.funsec[open]').count())) await p.click('details.funsec > summary');
+      if (!(await p.locator('#funs[open]').count())) await p.click('#funs > summary');
       await p.click('details.funlist > summary'); await p.waitForTimeout(200);
       const n = await p.locator('details.funlist .funtick').count();
       if (n < 1) fail(`${name} fun list: no picks`);
@@ -384,7 +385,7 @@ async function multiFlow(p, name, tight) {
     { const po = await c.newPage(); await po.addInitScript(() => { globalThis.__OUALERT = true; localStorage.setItem('introSeen', '1'); });
       await po.goto('http://app.test/#alert=funpick%3Ax'); await po.waitForTimeout(2000);
       if (!(await po.locator('#ou').innerText()).includes('Over 221.5 points')) fail(`${name} over/under alert: Today shows another pick`);
-      if (await po.locator('#sheetbg').isVisible() || !(await po.locator('#ou.flash').count())) fail(`${name} over/under alert: tap didn't land on it`);
+      if (await po.locator('#sheetbg').isVisible() || !(await po.locator('#ou.flash[open]').count())) fail(`${name} over/under alert: tap didn't land on it`);
       await po.evaluate(() => localStorage.removeItem('alertsSeen')); await po.close(); }
     // Loss limit reached: says so, and shows no picks or over/under.
     { const pl = await c.newPage(); await pl.addInitScript(() => { globalThis.__LIMIT = true; localStorage.setItem('introSeen', '1'); });
@@ -414,18 +415,18 @@ async function multiFlow(p, name, tight) {
       if (!at.includes('No bet right now') || !at.includes('You have $1.00 left before your loss limit') || !/\$[1-9][0-9.]* riding on open bets/.test(at)) fail(`${name} limit used by open bets: top line says "${at}"`);
       if (await pt.locator('details.nostk[open]').count() || !/good value picks?, no stake/.test(await pt.locator('details.nostk > summary').innerText())) fail(`${name} limit used by open bets: good value picks not in one closed line`);
       await pt.screenshot({ path: path.join(out, `${name}_NoStakeTop.png`) });
-      await pt.click('details.nostk > summary'); await pt.click('details.funsec:not(.nostk) > summary'); await pt.click('details.funlist > summary'); await pt.waitForTimeout(200);
+      await pt.click('details.nostk > summary'); await pt.click('#funs > summary'); await pt.click('details.funlist > summary'); await pt.waitForTimeout(200);
       const bad = await pt.locator('main .openbk2:visible, main .gvtick, main [data-fun], main #placepb, main #mkmulti, main [data-tmulti], main [data-vmulti]').count();
       if (bad || (await pt.locator('main').innerText()).includes('$0\n')) fail(`${name} limit used by open bets: ${bad} bet buttons still shown`);
       if (!(await pt.locator('details.funlist').innerText()).includes('No stake')) fail(`${name} limit used by open bets: fun picks don't say so`);
       await pt.locator('details.funlist').scrollIntoViewIfNeeded(); await pt.waitForTimeout(700); await pt.screenshot({ path: path.join(out, `${name}_NoStakeFun.png`) });
       await multiFlow(pt, name, true);
-      if (/over\/under multi/i.test(await pt.locator('details.funsec:not(.nostk) > summary').innerText())) fail(`${name} limit used by open bets: closed section lists the over/under multi`);
+      if (/over\/under multi/i.test(await pt.locator('#funs > summary').innerText())) fail(`${name} limit used by open bets: closed section lists the over/under multi`);
       await pt.locator('#oulimit').scrollIntoViewIfNeeded(); await pt.screenshot({ path: path.join(out, `${name}_LimitTight.png`) });
       await pt.close(); }
     // An open multi on the other side: fun bets skip that side, Good value shows a note, logging it warns but still saves.
-    { const sug = pg => pg.evaluate(() => [...document.querySelectorAll('main [data-fun],main [data-ou],main [data-tmulti],main [data-vmulti],main [data-fmulti],main [data-chal],main [data-bonus],main [data-bonusmulti]')]
-        .flatMap(e => [e.dataset.fun, e.dataset.ou, e.dataset.tmulti, e.dataset.vmulti, e.dataset.fmulti, e.dataset.chal, e.dataset.bonus, e.dataset.bonusmulti].filter(Boolean).join(',').split(',')));
+    { const sug = pg => pg.evaluate(() => [...document.querySelectorAll('main [data-fun],main [data-ou],main [data-tmulti],main [data-vmulti],main [data-fmulti],main [data-bonus],main [data-bonusmulti]')]
+        .flatMap(e => [e.dataset.fun, e.dataset.ou, e.dataset.tmulti, e.dataset.vmulti, e.dataset.fmulti, e.dataset.bonus, e.dataset.bonusmulti].filter(Boolean).join(',').split(',')));
       const kept = await p.evaluate(() => localStorage.getItem('funList')), seen = {};
       for (const on of [false, true]) {
         const pc = await c.newPage(); await pc.addInitScript(v => { if (v) globalThis.__CLASH = true; localStorage.setItem('introSeen', '1'); }, on);
@@ -473,15 +474,50 @@ async function multiFlow(p, name, tight) {
       await pg.clock.install({ time: new Date('2026-12-26T00:30:00Z') });
       await pg.addInitScript(() => { globalThis.__EXPIRE = true; localStorage.setItem('introSeen', '1'); localStorage.setItem('seenWins', '["zzz"]'); });
       await pg.goto('http://app.test/'); await pg.waitForSelector('.ans'); const txt = () => pg.locator('main').innerText();
-      if (!(await txt()).includes('2 bets worth placing now')) fail(`${name} left open: no bets at the start: ${(await txt()).slice(0, 300)}`);
+      if (!(await txt()).includes('1 bet worth placing now')) fail(`${name} left open: no bets at the start: ${(await txt()).slice(0, 300)}`);
       await pg.locator('.card.pc .more-t').first().click(); await pg.clock.runFor(10 * 60e3);
-      if (!(await txt()).includes('(1 h ago)')) fail(`${name} left open: price age didn't move`);
+      if (!(await txt()).includes('checked 1 h ago')) fail(`${name} left open: price age didn't move`);
       if (!(await pg.locator('.card.pc.open').count())) fail(`${name} left open: the open card closed`);
-      await pg.clock.runFor(65 * 60e3); let x = await txt();
-      if (x.includes('worth placing now') || !x.includes("2 picks' prices are too old, with no check left before the game") || !x.includes('No more checks before this game, so skip it') || x.includes('We check again')) fail(`${name} left open: 12:45 PM shows ${x.slice(0, 400)}`);
+      await pg.clock.runFor(65 * 60e3); if (await pg.locator('details.waitl[open]').count()) fail(`${name} left open: old prices not in a closed row`);
+      await pg.click('details.waitl > summary'); await pg.clock.runFor(100); let x = await txt();
+      if (x.includes('worth placing now') || !x.includes("1 pick's price is too old, with no check left before the game") || !x.includes('No more checks before this game, so skip it') || x.includes('We check again')) fail(`${name} left open: 12:45 PM shows ${x.slice(0, 400)}`);
       await pg.clock.runFor(20 * 60e3); x = await txt();
       if (x.includes('A Team to win')) fail(`${name} left open: a started game still shows`);
       await cg.close(); }
+    // The sharp price behind a pick was already 1 h 40 min old at our check 30 minutes ago: it's past 2 hours, so no bet.
+    { const pg = await c.newPage(); await pg.addInitScript(() => { globalThis.__SHARPOLD = true; localStorage.setItem('introSeen', '1'); }); await pg.goto('http://app.test/'); await pg.waitForSelector('.ans');
+      const t = await pg.locator('main').textContent();
+      if (await pg.locator('.card.hot', { hasText: 'Tasmania' }).count() || !t.includes('the sharp price behind it is 2 h old')) fail(`${name} old sharp price: still a bet`);
+      if (!(await pg.locator('.card.hot', { hasText: 'Brisbane' }).innerText()).includes('ENDS SOON')) fail(`${name} sharp price nearly 2 h old: no "ends soon"`);
+      await pg.close(); }
+    // One bet per game: the best pick shows with the other in its details; hiding it brings the other up; a single on the game stops both.
+    { const pg = await c.newPage(); await pg.addInitScript(() => { globalThis.__SG = true; localStorage.setItem('introSeen', '1'); }); await pg.goto('http://app.test/'); await pg.waitForSelector('.ans');
+      const hot = pg.locator('.card.hot', { hasText: 'Brisbane Bullets' }), ans = () => pg.locator('.ans').innerText();
+      if (await hot.count() !== 1 || !(await ans()).includes('2 bets worth placing now')) fail(`${name} one per game: ${await hot.count()} cards for one game, "${await ans()}"`);
+      await hot.locator('.more-t').click(); const t = await hot.innerText();
+      if (!t.includes('Also good value in this game') || !t.includes('Over 180.5 points')) fail(`${name} one per game: the other pick isn't in the details`);
+      await pg.screenshot({ path: path.join(out, `${name}_OnePerGame.png`), fullPage: true });
+      const first = await hot.getAttribute('data-rec'), other = await hot.getAttribute('data-alts');
+      await hot.locator('[data-dismiss]').click(); await pg.waitForTimeout(700);
+      if (!(await pg.locator(`.card.hot[data-rec="${other}"]`).count())) fail(`${name} one per game: hiding the first doesn't show the next`);
+      await pg.click('#unhide'); await pg.waitForTimeout(400);
+      await pg.locator(`.card.hot[data-rec="${first}"] .acts2 [data-place]`).click(); await pg.click('#pgo'); await pg.waitForTimeout(1200);
+      if (await hot.count() || !(await pg.locator('details.hadbet > summary').innerText()).includes("1 more in a game you've already bet on")) fail(`${name} one per game: the second pick is still suggested after betting the first`);
+      await pg.evaluate(() => localStorage.removeItem('justPlaced')); await pg.close(); }
+    // An alert for the pick that isn't shown lands on its game's card.
+    { const pg = await c.newPage(); await pg.addInitScript(() => { globalThis.__SG = true; localStorage.setItem('introSeen', '1'); });
+      const id = await (async () => { await pg.goto('http://app.test/'); await pg.waitForSelector('.ans'); return pg.locator('.card.hot[data-alts]').getAttribute('data-alts'); })();
+      await pg.goto('http://app.test/?r=3#alert=good_value%3A' + id); await pg.waitForTimeout(1800);
+      if (!(await pg.locator('.card.hot.flash.open', { hasText: 'Brisbane Bullets' }).count())) fail(`${name} one per game: the alert didn't land on the game's card`);
+      await pg.goto('http://app.test/?r=4#alert=good_value%3A1'); await pg.waitForTimeout(1800);
+      if (!(await pg.locator('details.waitl[open] .card.flash').count())) fail(`${name} old price alert: the closed row didn't open`);
+      await pg.evaluate(() => localStorage.removeItem('alertsSeen')); await pg.close(); }
+    // Cash a cent below zero is a rounding gap: $0.00 and no share of cash. A bigger gap stays and asks for an update.
+    for (const cash of [-0.01, -4.2]) { const pg = await c.newPage(); await pg.addInitScript(v => { globalThis.__CASH = v; localStorage.setItem('introSeen', '1'); }, cash); await pg.goto('http://app.test/'); await pg.waitForSelector('.ans');
+      await pg.click('nav >> text=My account'); await pg.waitForSelector('.acct'); await pg.waitForTimeout(500); const t = await pg.locator('main').innerText(), small = cash > -1;
+      if (/% of cash/.test(t) || await pg.locator('.cashbar').count() || t.includes('-$0.01') || t.includes('-$4.20') === small || t.includes("can't be below zero") === small) fail(`${name} cash ${cash}: ${t.slice(0, 500)}`);
+      await pg.screenshot({ path: path.join(out, `${name}_Cash${small ? 'Cent' : 'Gap'}.png`), fullPage: true });
+      await pg.close(); }
     // $1.50 of the loss limit is left with two Good value bets: together they stay inside it.
     { const pr = await c.newPage(); await pr.addInitScript(() => { globalThis.__ROOM = true; localStorage.setItem('introSeen', '1'); }); await pr.goto('http://app.test/'); await pr.waitForSelector('.ans');
       const st = (await pr.locator('.card.hot .grid3 div:first-child b').allInnerTexts()).map(x => Number(x.replace('$', ''))), sum = st.reduce((a, v) => a + v, 0);
@@ -513,7 +549,7 @@ async function multiFlow(p, name, tight) {
       await pull(); if (await same()) fail(`${name} update: pull to refresh kept the old version`);
       await pv.close(); }
     // The daily over/under is logged as a $2 single; running bets open My bets.
-    { await p.click('#ou [data-ou]'); await p.waitForTimeout(400);
+    { if (!(await p.locator('#ou[open]').count())) await p.click('#ou > summary'); await p.click('#ou [data-ou]'); await p.waitForTimeout(400);
       if (await p.inputValue('#ps') !== '2.00' || await p.inputValue('#pp') !== '1.95') fail(`${name} over/under: sheet has ${await p.inputValue('#ps')} at ${await p.inputValue('#pp')}`);
       await p.click('#pno'); await p.waitForTimeout(200);
       await p.click('#seebets'); await p.waitForTimeout(400);
@@ -521,7 +557,7 @@ async function multiFlow(p, name, tight) {
       await p.click('nav >> text=Today'); await p.waitForTimeout(700); }
     // Build a multi: recommended picks listed to tick, Next opens the log sheet as a multi.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
-      if (!(await p.locator('details.funsec[open]').count())) { await p.click('details.funsec > summary'); await p.waitForTimeout(200); }
+      if (!(await p.locator('#funs[open]').count())) { await p.click('#funs > summary'); await p.waitForTimeout(200); }
       if (!(await p.locator('#mkmulti').count())) fail(`${name} build multi: no button`);
       else { await p.click('#mkmulti'); await p.waitForSelector('#lbox', { timeout: 5000 }); await p.waitForTimeout(400);
         const st = await p.locator('#sheet').innerText();
@@ -549,14 +585,7 @@ async function multiFlow(p, name, tight) {
       if (await p.locator('main .card.pc.hot[data-rec="' + gvId + '"]').count()) fail(`${name} save: placed card still on Today`);
       if (await p.locator('#sheetbg').isVisible()) fail(`${name} save: sheet still open`);
       if (!(await p.locator('.ans').innerText()).includes('1 bet worth placing now')) fail(`${name} save: the answer line didn't update: "${await p.locator('.ans').innerText()}"`);
-      await p.evaluate(() => localStorage.removeItem('justPlaced')); await p.reload(); await p.waitForTimeout(1500); await p.click('details.funsec > summary'); await p.waitForTimeout(200); }
-    // Challenge: "I placed it" opens the log sheet with the whole pot as the stake.
-    { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
-      await p.locator('main [data-chal]').first().click(); await p.waitForTimeout(400);
-      if ((await p.locator('#cs').inputValue()) !== '10.25') fail(`${name} challenge: stake not the pot`);
-      if (!(parseFloat(await p.locator('#cp').inputValue()) > 1)) fail(`${name} challenge: odds not filled`);
-      if (await p.locator('#sheet #pbonus, #sheet #legbox').count()) fail(`${name} challenge: sheet not the short one`);
-      await p.click('#cno'); await p.waitForTimeout(200); }
+      await p.evaluate(() => localStorage.removeItem('justPlaced')); await p.reload(); await p.waitForTimeout(1500); await p.click('#funs > summary'); await p.waitForTimeout(200); }
     // Hide a card on Today, then show it again.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(900);
       const before = await p.locator('main .card[data-rec]').count();
@@ -597,7 +626,7 @@ async function multiFlow(p, name, tight) {
       const shows = await p.locator('#sheet [data-alk]').count();
       if (shows < 2) fail(`${name} bell: only ${shows} Show buttons`);
       await p.click('#sheet [data-alk="powerball"]'); await p.waitForTimeout(500);
-      if (!(await p.locator('details.funsec[open]').count())) fail(`${name} bell: Power Ball Show didn't open Fun and challenge`); }
+      if (!(await p.locator('#funs[open]').count())) fail(`${name} bell: Power Ball Show didn't open the fun section`); }
     // Settings: open, flip a switch, change stake style, hide a sport, start a break.
     await p.click('#settings'); await p.waitForTimeout(400);
     let st = (await p.locator('#sheet').innerText()).toLowerCase();
@@ -623,7 +652,7 @@ async function multiFlow(p, name, tight) {
     await p.screenshot({ path: path.join(out, `${name}_Health.png`) });
     // Line you got: a pick with a line shows it in the log sheet, and a changed line is sent with the bet.
     { await p.click('nav >> text=Today'); await p.waitForTimeout(600);
-      if (!(await p.locator('details.funsec[open]').count())) { await p.click('details.funsec > summary'); await p.waitForTimeout(200); }
+      if (!(await p.locator('#funs[open]').count())) { await p.click('#funs > summary'); await p.waitForTimeout(200); }
       if (!(await p.locator('details.funlist[open]').count()) && await p.locator('details.funlist > summary').count()) { await p.click('details.funlist > summary'); await p.waitForTimeout(200); }
       const btns = p.locator('[data-fun]'); let found = false;
       for (let i = 0; i < await btns.count() && !found; i++) {
@@ -638,7 +667,7 @@ async function multiFlow(p, name, tight) {
       if (!found) console.log(`${name} line you got: no fun pick with a line in the stub (skipped)`); }
     // Power Ball log sheet: legs can be unticked and the price follows the ticked legs.
     await p.click('nav >> text=Today'); await p.waitForTimeout(600);
-    if (!(await p.locator('details.funsec[open]').count())) { await p.click('details.funsec > summary'); await p.waitForTimeout(200); }
+    if (!(await p.locator('#funs[open]').count())) { await p.click('#funs > summary'); await p.waitForTimeout(200); }
     if (await p.locator('#placepb').count()) {
       await p.locator('#placepb').scrollIntoViewIfNeeded(); await p.click('#placepb'); await p.waitForTimeout(300);
       const nl = await p.locator('.pbleg').count(); if (nl < 2) fail(`${name} power ball: ${nl} legs in log sheet`);
@@ -696,9 +725,9 @@ async function multiFlow(p, name, tight) {
       await ps.reload(); await ps.waitForTimeout(1500);
       await saved('good value under the lowest price', 'changed', gv, () => ps.fill('#pp', '1.2'));
       await ps.reload(); await ps.waitForTimeout(1500);
-      await saved('over/under of the day', 'app', () => ps.click('[data-ou]'));
+      await saved('over/under of the day', 'app', async () => { await ps.click('details.oud > summary'); await ps.click('[data-ou]'); });
       await ps.reload(); await ps.waitForTimeout(1500);
-      await saved('over/under on another line', 'changed', () => ps.click('[data-ou]'), () => ps.locator('.pline').first().fill('199.5'));
+      await saved('over/under on another line', 'changed', async () => { await ps.click('details.oud > summary'); await ps.click('[data-ou]'); }, () => ps.locator('.pline').first().fill('199.5'));
       await ps.click('nav >> text=My bets'); await ps.waitForTimeout(700);
       if (await ps.locator('main .srct.app').count() !== 1 || !(await ps.locator('main .srct.changed').innerText()).includes('Changed?')) fail(`${name} My bets: labels missing`);
       await ps.screenshot({ path: path.join(out, `${name}_Labels.png`) });
@@ -758,7 +787,7 @@ async function multiFlow(p, name, tight) {
       await pc.click('#ano');
       await pc.click('nav >> text=Today'); await pc.waitForTimeout(700);
       if (!(await pc.locator('#cnotec').innerText()).includes('Add your United Kingdom bookie')) fail(`${name} country: no note on Today`);
-      const td = await main(), ldn = await tm('Europe/London'); if (!td.includes(ldn)) fail(`${name} country: game time ${ldn} missing on Today`);
+      const td = await pc.locator('main').textContent(), ldn = await tm('Europe/London'); if (!td.includes(ldn)) fail(`${name} country: game time ${ldn} missing on Today`);
       await pc.screenshot({ path: path.join(out, `${name}_CountryToday.png`) });
       await pc.click('#about'); await pc.waitForTimeout(300); const hw = await pc.locator('#sheet').evaluate(e => e.textContent);
       const six = await pc.evaluate(() => { for (let t = Math.floor(Date.now() / 36e5) * 36e5, i = 0; i < 25; i++, t += 36e5) if (new Date(t).toLocaleString('en-AU', { timeZone: 'Australia/Sydney', hour: 'numeric', hourCycle: 'h23' }) === '06') return new Date(t).toLocaleTimeString('en-AU', { timeZone: 'Europe/London', hour: 'numeric' }).toUpperCase(); });
