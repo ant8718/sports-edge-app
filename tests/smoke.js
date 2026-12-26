@@ -714,7 +714,7 @@ async function multiFlow(p, name, tight) {
     await p.click('nav >> text=My account'); await p.waitForTimeout(800);
     await p.click('[data-bacct="pointsbetau"]'); await p.waitForTimeout(300);
     const bs = (await p.locator('#sheet').innerText()).toLowerCase();
-    if (!bs.includes('$25.00') || await p.locator('#sheet .setrow img[alt="PointsBet"]').count() < 1 || !bs.includes('add a bonus bet')) fail(`${name} bonus sheet: missing content`);
+    if (!bs.includes('$25.00') || !(await p.locator('#sheet .setrow').first().innerText()).includes('PointsBet') || !bs.includes('add a bonus bet')) fail(`${name} bonus sheet: missing content`);
     await p.click('#bshow');
     if (!(await p.locator('#sheet').innerText()).includes('4 x $25')) fail(`${name} bonus sheet: no split tip`);
     await p.fill('#bamt', '10'); await p.click('#bgo'); await p.waitForTimeout(500);
@@ -757,16 +757,12 @@ async function multiFlow(p, name, tight) {
       await pn.goto('http://app.test/'); await pn.waitForTimeout(1500); await pn.click('nav >> text=Results'); await pn.waitForTimeout(700);
       if (await pn.locator('.srct, #vsapp').count()) fail(`${name} labels shown without data`);
       await pn.close(); }
-    // Bookie logos: each listed one has a file that loads, and the name shows when a file is missing.
-    { const src = fs.readFileSync(path.join(root, 'app.js'), 'utf8'), keys = JSON.parse(src.match(/BOOK_LOGO = new Set\((\[[^\]]*\])\)/)[1]);
-      const gone = keys.filter(k => !fs.existsSync(path.join(root, 'books', k + '.png')));
-      if (!keys.length || gone.length) fail(`${name} bookie logos: no file for ${gone.join(', ') || 'any'}`);
+    // Bookies show by name, never a logo (trademarks).
+    { if (fs.existsSync(path.join(root, 'books')) || /books\/|BOOK_LOGO/.test(['app.js', 'sw.js', 'index.html'].map(f => fs.readFileSync(path.join(root, f), 'utf8')).join())) fail(`${name} bookie logos are back`);
       const pl = await c.newPage(); await pl.addInitScript(() => localStorage.setItem('introSeen', '1'));
-      await pl.route('**/books/pointsbetau.png', r => r.fulfill({ status: 404 }));
       await pl.goto('http://app.test/'); await pl.waitForTimeout(1500);
-      const lg = await pl.evaluate(() => ({ ok: [...document.querySelectorAll('img.bklogo')].filter(i => i.complete && i.naturalWidth && i.alt).length, pb: document.body.textContent.includes('PointsBet'), left: document.querySelectorAll('img.bklogo[alt="PointsBet"]').length }));
-      if (!lg.ok) fail(`${name} bookie logos: none showing on Today`);
-      if (!lg.pb || lg.left) fail(`${name} bookie logos: no name when the logo is missing`);
+      const bn = await pl.locator('#app').innerText();
+      if (!bn.includes('Sportsbet') || !bn.includes('PointsBet')) fail(`${name} bookie names missing on Today`);
       for (const tb of ['Today', 'My bets']) { await pl.click(`nav >> text=${tb}`); await pl.waitForTimeout(800);
         if (!(await pl.locator('#top .limitbar').count()) || !/loss limit: \$/i.test(await pl.locator('#top').innerText())) fail(`${name} ${tb}: no loss limit bar at the top`); }
       await pl.close(); }
