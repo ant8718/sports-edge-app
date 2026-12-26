@@ -203,7 +203,7 @@ if ("serviceWorker" in navigator) {
 }
 // An installed iPhone app is resumed, not reopened, so it can sit on old code for days. Compare this code's version
 // with the one on the site when he pulls to refresh or comes back to the app, and reload when they differ.
-const APP_V = "edge-v160";   // same as CACHE in sw.js: change both (the smoke test checks)
+const APP_V = "edge-v161";   // same as CACHE in sw.js: change both (the smoke test checks)
 const sheetOpen = () => $("#sheetbg").style.display === "flex";
 // Never reload over an open sheet: he may be halfway through logging a bet.
 function reloadApp() { if (sheetOpen()) setTimeout(reloadApp, 1000); else location.reload(); }
@@ -2385,13 +2385,13 @@ function placeSheet(id, opt = {}) {
   const where = r ? `<div class="muted" style="margin-top:4px">Best price: ${esc(bookName(acct))} ${odds(r.sportsbet_price)}</div>`
     : id === "pb" ? `<div class="muted" style="margin-top:4px">At ${esc(bookName(acct))}</div>` : "";
   const warn = r && r.tier !== "GOOD_VALUE" && !opt.bonus ? `<div class="muted" style="margin-top:6px">${r.tier === "WATCH" ? "Check this price in " + bookName(acct) + " first. It looks like a data error." : (r.ev < 0 ? "Below fair: the bookie has the edge here" : "Close call: about fair, roughly break-even") + " (value " + pct(r.ev) + "). No stake suggested. Logging it keeps your record complete."}</div>` : "";
-  openSheet(`<div class="sel">${esc(title)}</div>${where}${warn}
+  openSheet(`<div class="sel">${esc(title)}</div><div id="psingle">${where}${warn}</div>
     ${id ? "" : `<label>What did you bet on?</label><input id="pd" placeholder="e.g. Kings to win, or a 3-leg multi">
       <label>Sport</label><select id="pc"><option>NBA</option><option>NBL</option><option>EPL</option><option>NFL</option><option>NRL</option><option>AFL</option><option>Racing</option><option>Other</option></select>
       <label>Type</label><select id="pt"><option value="single">Single</option><option value="multi">Multi</option><option value="same_game_multi">Same game multi</option><option value="powerball">Power Ball</option></select>`}
     ${r ? `<label>Type</label><div style="display:flex;gap:6px"><button class="primary small" style="width:auto;margin:0" id="tsingle">Single</button><button class="ghost small" style="width:auto;margin:0" id="tmulti">Multi</button></div>
       <div id="legwrap" style="display:none"><input id="legq" placeholder="Search player, team or game" style="margin-top:8px">
-      <div id="legbox" style="max-height:260px;overflow:auto;margin-top:8px"></div><div class="muted" id="multinfo" style="margin-top:6px"></div></div>` : ""}
+      <div id="legfirst" style="margin-top:8px;border-bottom:1px solid var(--line)"></div><div id="legbox"></div><div class="muted" id="multinfo" style="margin-top:6px"></div></div>` : ""}
     ${data.accts.length > 1 ? `<label>Account</label><select id="pa">${data.accts.map(a => `<option value="${a.account}"${a.account === acct ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>` : ""}
     ${id === "pb" ? `<label>Legs you placed</label><div class="muted" style="font-size:13px">Untick any leg you couldn't get on (for example, the game had started).</div>${legs.map(l => { const st = new Date(l.start_time) <= new Date();
       return `<label class="leg" style="display:flex;gap:10px;align-items:center;margin:0"><input type="checkbox" class="pbleg" value="${l.rec_id}"${st ? "" : " checked"}><div style="flex:1">${esc(l.selection)}<div class="game">${esc(l.competition)} · ${esc(l.home_team || "")}${l.home_team ? " v " + esc(l.away_team) + " · " : ""}${st ? '<span class="lost">started</span>' : esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></label>`; }).join("")}` : ""}
@@ -2441,6 +2441,9 @@ function placeSheet(id, opt = {}) {
   const refillPrice = () => {
     drawLines(); warnClash();
     if (!r) return;
+    // A multi is named by its number of legs: the first leg's name, price and value only describe a single.
+    const n = multi ? extraLegs().length + 1 : 1;
+    $("#sheet .sel").textContent = n > 1 ? `${n}-leg multi` : title; $("#psingle").hidden = n > 1;
     const legPx = l => priceAt(l, book());
     let p = legPx(r);
     let prob = Number(r.probability) || 0;
@@ -2476,16 +2479,23 @@ function placeSheet(id, opt = {}) {
     Object.keys(why).forEach(id => { if (!pool.some(x => String(x.rec_id) === id)) pool.push(findRec(id)); });
     const others = pool.filter(x => x && x.rec_id !== r.rec_id && x.tier !== "WATCH")
       .sort((a, b) => (want.has(String(b.rec_id)) - want.has(String(a.rec_id))) || ((why[a.rec_id] ? why[a.rec_id][1] : 999) - (why[b.rec_id] ? why[b.rec_id][1] : 999)) || ((rank[a.tier] ?? 4) - (rank[b.tier] ?? 4)) || (b.ev - a.ev));
+    // The pick he opened is always the first leg, so it's listed with the rest, ticked and fixed.
+    $("#legfirst").innerHTML = `<label class="leg" style="display:flex;gap:10px;align-items:center;margin:0">
+        <input type="checkbox" checked aria-disabled="true"><div style="flex:1">${esc(r.selection)}${esc(lineTxt(r))}
+        <div class="game">First leg · ${esc(r.competition)} · ${esc(r.home_team)} v ${esc(r.away_team)}</div></div><b>${odds(priceAt(r, book()) || r.sportsbet_price)}</b></label>`;
+    $("#legfirst input").onclick = e => e.preventDefault();   // stays ticked, and green like the others
     $("#legbox").innerHTML = others.length ? others.map(x => `<label class="leg" data-q="${esc((x.selection + " " + x.home_team + " " + x.away_team + " " + x.competition).toLowerCase())}"${why[x.rec_id] || want.has(String(x.rec_id)) ? ` data-reco="1"` : ""} style="display:flex;gap:10px;align-items:center;margin:0">
         <input type="checkbox" value="${x.rec_id}"><div style="flex:1">${esc(x.selection)}${esc(lineTxt(x))}
         <div class="game">${why[x.rec_id] ? `<span style="color:var(--lean)">${esc(why[x.rec_id][0])}</span> · ` : ""}${data.betOf[x.rec_id] ? "In another bet · " : ""}${esc(x.competition)} · ${esc(x.home_team)} v ${esc(x.away_team)}</div></div><b>${odds(priceAt(x, book()) || x.sportsbet_price)}</b></label>`).join("")
         + `<div class="muted" id="leghint" style="margin-top:6px"></div>`
       : `<div class="muted">No other picks today to add.</div>`;
     $("#legbox").onchange = refill;
-    // With no search, show the recommended picks (and anything ticked); a search finds every line.
-    const legFilter = () => { const t = $("#legq").value.trim().toLowerCase(); let shown = 0;
-      document.querySelectorAll("#legbox label").forEach(l => { const on = l.querySelector("input").checked || (t ? l.dataset.q.includes(t) : l.dataset.reco === "1"); l.style.display = on ? "flex" : "none"; shown += on; });
-      const hint = $("#leghint"); if (hint) hint.textContent = t ? (shown ? "" : `Nothing found for "${t}".`) : (shown ? "Recommended picks are listed. Search to add anything else." : "No other recommended picks right now. Search to add any line."); };
+    // With no search, show the recommended picks (and anything ticked); a search looks through every line. The whole pop-up
+    // scrolls, never the list on its own, so a search shows its first 8 matches.
+    const legFilter = () => { const t = $("#legq").value.trim().toLowerCase(); let shown = 0, found = 0;
+      document.querySelectorAll("#legbox label").forEach(l => { const ticked = l.querySelector("input").checked, hit = t ? l.dataset.q.includes(t) : l.dataset.reco === "1";
+        const on = ticked || (hit && (!t || ++found <= 8)); l.style.display = on ? "flex" : "none"; shown += on; });
+      const hint = $("#leghint"); if (hint) hint.textContent = t ? (found > 8 ? `Showing 8 of ${found} matches. Type more to narrow it down.` : shown ? "" : `Nothing found for "${t}".`) : (shown ? "Recommended picks are listed. Search to add anything else." : "No other recommended picks right now. Search to add any line."); };
     $("#legq").oninput = legFilter; legFilter();
     const setType = m => { multi = m; $("#tsingle").className = (m ? "ghost" : "primary") + " small"; $("#tmulti").className = (m ? "primary" : "ghost") + " small";
       $("#legwrap").style.display = m ? "block" : "none"; refill(); showRet(); if (nudgeOn) nudge(); };
