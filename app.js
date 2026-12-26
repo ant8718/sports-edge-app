@@ -164,11 +164,8 @@ const localBooks = (c = COUNTRY) => Object.keys(BOOKIES[c] || {});
 const mainAcct = () => { const xs = ((full && full.accts) || []).map(a => a.account), mine = xs.filter(b => localBooks().includes(b)), ys = mine.length ? mine : xs;
   return !ys.length || ys.includes("sportsbet") ? "sportsbet" : ys[0]; };
 const bookName = b => BOOKS[b || "sportsbet"] || b;
-// Bookies with a logo file in books/. The logo stands in for the written name; the name stays as the image's alt text
-// (screen readers) and replaces the image if the file is missing or doesn't load. To add one: save books/<key>.png, list it here and in sw.js.
-const BOOK_LOGO = new Set(["sportsbet", "pointsbetau", "ladbrokes_au", "neds", "tab", "unibet", "betr_au"]);
-const bookTag = b => { b = b || "sportsbet"; const n = esc(bookName(b));
-  return BOOK_LOGO.has(b) ? `<img class="bklogo" src="books/${b}.png" alt="${n}" title="${n}" width="22" height="22" onerror="this.replaceWith(this.alt)">` : n; };
+// Bookies show by name only. No logos (they're trademarks), so no licensing risk.
+const bookTag = b => esc(bookName(b));
 const recBook = r => (r && r.inputs && r.inputs.book) || "sportsbet";
 // Prices at each of his active accounts, best first (older picks only know one price).
 const recPrices = r => {
@@ -215,7 +212,7 @@ if ("serviceWorker" in navigator) {
 }
 // An installed iPhone app is resumed, not reopened, so it can sit on old code for days. Compare this code's version
 // with the one on the site when he pulls to refresh or comes back to the app, and reload when they differ.
-const APP_V = "edge-v156";   // same as CACHE in sw.js: change both (the smoke test checks)
+const APP_V = "edge-v157";   // same as CACHE in sw.js: change both (the smoke test checks)
 const sheetOpen = () => $("#sheetbg").style.display === "flex";
 // Never reload over an open sheet: he may be halfway through logging a bet.
 function reloadApp() { if (sheetOpen()) setTimeout(reloadApp, 1000); else location.reload(); }
@@ -1070,7 +1067,7 @@ function recCard(r, withButton) {
     <div class="row pcfoot">${tipIn(r.start_time)}<span class="age">${r.created_at ? ageTxt(r.created_at) : ""}</span><span class="more-t">Details</span></div>
     <div class="more">
       <div class="books">${(prices.length ? prices : [[bb, bp]]).map(([b, p], i) =>
-        `<span class="book${i === 0 && prices.length > 1 ? " best" : ""}">${BOOK_LOGO.has(b) ? "" : `<i style="background:${bookCol(b)}"></i>`}${bookTag(b)} <b>${odds(p)}</b></span>`).join("")}</div>
+        `<span class="book${i === 0 && prices.length > 1 ? " best" : ""}"><i style="background:${bookCol(b)}"></i>${bookTag(b)} <b>${odds(p)}</b></span>`).join("")}</div>
       <div class="muted" style="margin-top:8px;font-size:13px">Worth it at ${odds(r.worth_it_at)} or better.</div>
       ${ourP(r) != null ? `<div class="ours"><span>Market <b>${Math.round(r.probability * 100)}%</b></span><span>Our model <b class="${ourP(r) >= r.probability ? "won" : "lost"}">${Math.round(ourP(r) * 100)}%</b></span></div>` : ""}
       ${r.tier !== "WATCH" ? whyThis(r) : ""}
@@ -1529,7 +1526,7 @@ function valueCard(r, alts = [], look = false) {
   const prices = recPrices(r), [bb, bp] = prices[0] || [recBook(r), r.sportsbet_price];
   const news = (full.newsRec || {})[r.rec_id], ready = legReady(r), stake = look ? 0 : Number(r.suggested_stake) || 0, chk = gameCheck(r);
   const more = `<div class="more"><div class="books">${(prices.length ? prices : [[bb, bp]]).map(([b, p], i) =>
-      `<span class="book${i === 0 && prices.length > 1 ? " best" : ""}">${BOOK_LOGO.has(b) ? "" : `<i style="background:${bookCol(b)}"></i>`}${bookTag(b)} <b>${odds(p)}</b></span>`).join("")}</div>
+      `<span class="book${i === 0 && prices.length > 1 ? " best" : ""}"><i style="background:${bookCol(b)}"></i>${bookTag(b)} <b>${odds(p)}</b></span>`).join("")}</div>
     <div class="muted" style="margin-top:8px;font-size:13px">Fair price ${odds(r.fair_price)}. At ${odds(bp)} each $1 returns about ${pct(r.ev)} over time.</div>
     ${ourP(r) != null ? `<div class="ours"><span>Market <b>${Math.round(r.probability * 100)}%</b></span><span>Our model <b class="${ourP(r) >= r.probability ? "won" : "lost"}">${Math.round(ourP(r) * 100)}%</b></span></div>` : ""}
     ${alts.length ? `<div class="muted alts" style="margin-top:10px;font-size:13px">Also good value in this game. Bet one, because they tend to win or lose together.${alts.map(x => { const [b, p] = recPrices(x)[0] || [recBook(x), x.sportsbet_price], ok = legReady(x);
@@ -2258,7 +2255,7 @@ function tidyCash(accts, bank) {
 function accountsCard() {
   const tb = Number(data.bank && data.bank.balance) || 0;
   return `<h2>My accounts</h2><div class="card">${data.accts.map(a =>
-     `<div class="acct" style="flex-wrap:wrap"><div class="av" style="background:${bookCol(a.account)}">${esc(a.name.slice(0, 1))}${BOOK_LOGO.has(a.account) ? `<img src="books/${a.account}.png" alt="" onerror="this.remove()">` : ""}</div>
+     `<div class="acct" style="flex-wrap:wrap"><div class="av" style="background:${bookCol(a.account)}">${esc(a.name.slice(0, 1))}</div>
       <div style="flex:1;min-width:0"><div style="font-weight:650">${esc(a.name)}</div>${COUNTRY !== "AU" && localBooks().length && !localBooks().includes(a.account) ? `<div class="game">Not used for picks in ${esc(countryName(COUNTRY))}</div>` : ""}<div class="game">Cash checked ${esc(day(a.checked_at))}${tb > 0 && a.balance >= 0 ? ` · ${Math.min(100, Math.round(Number(a.balance) / tb * 100))}% of cash` : ""}</div>${a.balance < 0 ? `<div class="game lost">A balance can't be below zero, so a bet or deposit is probably missing. Check the bookie and tap Update cash.</div>` : ""}${bonusLine(a.account)}
         ${tb > 0 && a.balance >= 0 ? `<div class="cashbar" style="height:4px;border-radius:3px;background:#0b1220;margin-top:6px;overflow:hidden"><div style="height:100%;width:${Math.min(100, Number(a.balance) / tb * 100).toFixed(0)}%;background:${bookCol(a.account)}"></div></div>` : ""}</div>
       <div style="text-align:right;white-space:nowrap"><div class="game">Cash</div><div style="font-weight:750;font-size:17px">${money(a.balance)}</div>

@@ -1,7 +1,6 @@
 // Keeps the app shell available offline; data always comes fresh from the database.
-const CACHE = "edge-v156";
-const SHELL = ["./", "index.html", "app.js", "config.js", "countries.js", "manifest.webmanifest", "icon-192.png", "record.html", "record.js",
-  ...["sportsbet", "pointsbetau", "ladbrokes_au", "neds", "tab", "unibet", "betr_au"].map(b => `books/${b}.png`)];
+const CACHE = "edge-v157";
+const SHELL = ["./", "index.html", "app.js", "config.js", "countries.js", "manifest.webmanifest", "icon-192.png", "record.html", "record.js"];
 self.addEventListener("install", e => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); });
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks =>
   Promise.all(ks.filter(k => k !== CACHE && k !== "alert-stash").map(k => caches.delete(k)))).then(() => self.clients.claim())));
