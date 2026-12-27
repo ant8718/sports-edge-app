@@ -321,6 +321,12 @@ async function logAnyMulti(p, name, tight) {
       if (!(await p.locator('#tmulti').getAttribute('class')).includes('primary')) fail(`${name} log search: not set to multi`);
       if (!(await p.locator('#multinfo').innerText()).includes('3 legs')) fail(`${name} log search: multi info missing: ` + await p.locator('#multinfo').innerText());
       if (!(parseFloat(await p.locator('#pp').inputValue()) > 2)) fail(`${name} log search: multi price not filled`);
+      // Every leg is listed with a tick, the first one too, and only the pop-up itself scrolls (his report 27/12).
+      if (await p.locator('#legwrap label:visible input:checked').count() !== 3 || await p.locator('#sheet .sel').innerText() !== '3-leg multi') fail(`${name} log multi: not every leg listed, or not named by its legs`);
+      await p.fill('#legq', 'e'); await p.waitForTimeout(150);
+      const inner = await p.locator('#legwrap, #legwrap *').evaluateAll(xs => xs.filter(x => x.tagName !== 'INPUT' && /auto|scroll/.test(getComputedStyle(x).overflowY)).length);
+      if (inner || await p.locator('#legbox label:visible input:not(:checked)').count() > 8) fail(`${name} log multi: legs scroll on their own, or a search shows more than 8`);
+      await p.fill('#legq', ''); await p.waitForTimeout(150);
       await p.screenshot({ path: path.join(out, `${name}_LogMulti.png`) });
       await p.click('#pno'); await p.waitForTimeout(200);
       // From a pick card: Multi, search and tick two more legs.
