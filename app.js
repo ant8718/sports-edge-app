@@ -173,6 +173,22 @@ const recPrices = r => {
   const mine = new Set((data.accts || []).map(a => a.account));
   return Object.entries(p).filter(([b]) => mine.has(b)).sort((a, b) => b[1] - a[1]);
 };
+// Picks are priced at the bookies he had at the last check. If he has since removed the one behind a pick, the pick moves to the
+// best price at a bookie he still has: no longer Good value under the lowest price to accept, and no price at all if none has it.
+// (30/12: PointsBet was removed after the 10:30 check, and Today still offered its prices.)
+function atMyBooks(rows, accts) {
+  const mine = (accts || []).map(a => a.account).filter(b => localBooks().includes(b));
+  if (!mine.length) return rows;   // no bookie of his here: prices are a guide only
+  return rows.map(r => {
+    const old = recBook(r); if (mine.includes(old)) return r;
+    const [book, price] = Object.entries((r.inputs && r.inputs.prices) || {}).filter(([b, p]) => mine.includes(b) && p > 1).sort((a, b) => b[1] - a[1])[0] || [];
+    if (!book) return { ...r, tier: "NO_BET", sportsbet_price: null, suggested_stake: 0, noPrice: true };
+    const prob = Number(r.probability), ev = prob > 0 ? prob * price - 1 : r.ev, edge = p => (prob * p - 1) / (p - 1);
+    const tier = !["GOOD_VALUE", "LEAN", "PICK"].includes(r.tier) ? r.tier : r.tier === "GOOD_VALUE" && price >= Number(r.worth_it_at) ? "GOOD_VALUE" : ev >= 0 ? "LEAN" : "PICK";
+    const stake = tier === "GOOD_VALUE" && r.suggested_stake > 0 ? Math.round(r.suggested_stake * Math.min(1, edge(price) / edge(Number(r.sportsbet_price))) * 100) / 100 : 0;
+    return { ...r, tier, ev, sportsbet_price: price, suggested_stake: stake, inputs: { ...r.inputs, book } };
+  });
+}
 const priceAt = (r, b) => { const p = r.inputs && r.inputs.prices; return p ? (p[b] ?? null) : (recBook(r) === b ? r.sportsbet_price : null); };
 // A bonus bet's stake is bookmaker credit, not cash.
 const cashStake = b => (data.bonusOf && data.bonusOf[b.bet_id]) ? 0 : Number(b.stake);
@@ -203,7 +219,7 @@ if ("serviceWorker" in navigator) {
 }
 // An installed iPhone app is resumed, not reopened, so it can sit on old code for days. Compare this code's version
 // with the one on the site when he pulls to refresh or comes back to the app, and reload when they differ.
-const APP_V = "edge-v161";   // same as CACHE in sw.js: change both (the smoke test checks)
+const APP_V = "edge-v162";   // same as CACHE in sw.js: change both (the smoke test checks)
 const sheetOpen = () => $("#sheetbg").style.display === "flex";
 // Never reload over an open sheet: he may be halfway through logging a bet.
 function reloadApp() { if (sheetOpen()) setTimeout(reloadApp, 1000); else location.reload(); }
@@ -649,7 +665,7 @@ async function loadNow() {
   // No stake bigger than what's left of the monthly loss limit if every open cash bet lost.
   limitLeft = limit && limit.reached === true ? 0 : limit && limit.limit_amount != null ? Number(limit.limit_amount) - Number(limit.used || 0)
     - open.filter(b => !bonusOf[b.bet_id]).reduce((t, b) => t + Number(b.stake || 0), 0) : Infinity;
-  const todayP = today.filter(r => !hidden.includes(r.competition)).map(r => r.suggested_stake > 0
+  const todayP = atMyBooks(today, accts).filter(r => !r.noPrice && !hidden.includes(r.competition)).map(r => r.suggested_stake > 0
     ? { ...r, fullStake: Math.round(Math.min(r.suggested_stake * mult, capAmt) * 100) / 100 } : r);   // shareRoom sets suggested_stake from it
   // The latest scan's Power Ball; if that scan skipped a sport and built none, the newest one from the last day
   // that still has a leg to come (his report 23/12: the 6 AM NBL-only scan left Today with no Power Ball).
@@ -661,7 +677,9 @@ async function loadNow() {
       .sort((a, b) => new Date(b[0].created_at) - new Date(a[0].created_at));
     pbRun = gs[0] || [];
   }
-  const latestPb = pbRun.some(l => hidden.includes(l.competition)) ? [] : pbRun;
+  // Its price is one bookie's, so it goes if he has removed that bookie, unless he has already placed it.
+  const pbGone = pbRun.length && accts.some(a => localBooks().includes(a.account)) && !accts.some(a => a.account === (pbRun[0].book || "sportsbet")) && !pbRun.some(l => betOf[l.rec_id]);
+  const latestPb = pbGone || pbRun.some(l => hidden.includes(l.competition)) ? [] : pbRun;
   isAdmin = owner === true;
   $("#nav [data-tab=record]").hidden = !isAdmin;
   if (!isAdmin && tab === "record") tab = "today";
@@ -1181,7 +1199,7 @@ function recommended() {
   if (limitHit()) return [];
   const now = new Date(), seen = new Set(), out = [];
   const add = (r, why) => { if (r && !seen.has(String(r.rec_id)) && new Date(r.start_time) > now) { seen.add(String(r.rec_id)); out.push({ r, why }); } };
-  data.today.filter(r => r.tier === "GOOD_VALUE" && !tooOld(r)).sort((a, b) => b.ev - a.ev).forEach(r => add(r, "Good value"));
+  gvShown().top.filter(legReady).forEach(r => add(r, "Good value"));   // the same ones Today shows, one per game
   // Only Good value is recommended. Our analysis picks are research (Admin) until a model is proven (his call 20/12:
   // Today shows only what to bet); they can still be found with the search.
   return out;
@@ -1399,7 +1417,7 @@ function valueCard(r, alts = [], look = false) {
     <div class="game" style="margin-top:10px">${chanceTxt(r.probability, bp)}</div>${sharpNote(r)}${useNote(r, bb)}
     <div class="game pnote">${esc(teamNews(r))}</div>${cashNote(r, prices, stake)}
     <div class="acts2">${BOOK_URL[bb] ? `<a class="primary btn openbk2" href="${bookHref(bb)}" target="_blank" rel="noopener">Open ${bookTag(bb)} ↗</a>` : ""}<button class="ghost" data-place="${r.rec_id}">I placed it</button></div>
-    <div class="more-t">Why this pick, other bookies, hide</div>${more}</div>`;
+    <div class="more-t">Why this pick, ${alts.length ? `${alts.length} more in this game` : "other bookies"}, hide</div>${more}</div>`;
 }
 // A closed row on Today: a heading, one line under it, and what's inside once it's tapped. It stays open or closed as he left it.
 const sideRow = (k, title, sub, body, id = "") => `<details class="funsec side ${k}"${id ? ` id="${id}"` : ""} data-side="${k}"${sideOpen[k] ? " open" : ""}><summary><div class="rt">${title}<div class="game">${sub}</div></div></summary>${body}</details>`;
@@ -2311,7 +2329,7 @@ async function loadAllLines() {
   const since = new Date(Date.now() - 4 * 3600e3).toISOString();
   const { data: rows, error } = await sb.from("v_today").select("*").gt("start_time", since).order("start_time").limit(2000);
   if (error) throw error;
-  data.allLines = rows || []; data.allLinesAt = Date.now();
+  data.allLines = atMyBooks(rows || [], data.accts); data.allLinesAt = Date.now();
   return data.allLines;
 }
 const findRec = id => data.today.find(x => String(x.rec_id) === String(id)) || (data.allLines || []).find(x => String(x.rec_id) === String(id));
@@ -2380,19 +2398,22 @@ function placeSheet(id, opt = {}) {
     stake = r.suggested_stake > 0 ? Number(r.suggested_stake).toFixed(2) : "";
     desc = `${r.home_team} v ${r.away_team} | ${mkt(r.market)} | ${r.selection}${lineTxt(r)}`;
   }
-  const acct = opt.book || (id === "pb" ? (data.pb[0].book || "sportsbet") : id ? recBook(r) : mainAcct());
+  const has = b => !data.accts.length || data.accts.some(a => a.account === b);
+  let acct = opt.book || (id === "pb" ? (data.pb[0].book || "sportsbet") : id ? recBook(r) : mainAcct());
+  if (!has(acct)) acct = (r && recPrices(r)[0] || [mainAcct()])[0];   // never a bookie he has removed
   if (r && opt.book && priceAt(r, acct)) price = odds(priceAt(r, acct));
-  const where = r ? `<div class="muted" style="margin-top:4px">Best price: ${esc(bookName(acct))} ${odds(r.sportsbet_price)}</div>`
+  const where = r ? `<div class="muted" style="margin-top:4px">${r.sportsbet_price ? `${opt.book ? "Price" : "Best price"}: ${esc(bookName(acct))} ${odds(priceAt(r, acct) || r.sportsbet_price)}` : "No price at your bookies. Type the odds you got."}</div>`
     : id === "pb" ? `<div class="muted" style="margin-top:4px">At ${esc(bookName(acct))}</div>` : "";
-  const warn = r && r.tier !== "GOOD_VALUE" && !opt.bonus ? `<div class="muted" style="margin-top:6px">${r.tier === "WATCH" ? "Check this price in " + bookName(acct) + " first. It looks like a data error." : (r.ev < 0 ? "Below fair: the bookie has the edge here" : "Close call: about fair, roughly break-even") + " (value " + pct(r.ev) + "). No stake suggested. Logging it keeps your record complete."}</div>` : "";
+  const warn = r && !r.noPrice && r.tier !== "GOOD_VALUE" && !opt.bonus ? `<div class="muted" style="margin-top:6px">${r.tier === "WATCH" ? "Check this price in " + bookName(acct) + " first. It looks like a data error." : (r.ev < 0 ? "Below fair: the bookie has the edge here" : "Close call: about fair, roughly break-even") + " (value " + pct(r.ev) + "). No stake suggested. Logging it keeps your record complete."}</div>` : "";
   openSheet(`<div class="sel">${esc(title)}</div><div id="psingle">${where}${warn}</div>
+    <label>Bookie you used</label>${data.accts.length > 1 ? `<select id="pa">${data.accts.map(a => `<option value="${a.account}"${a.account === acct ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>`
+      : `<div id="pbook">${esc(bookName(acct))}<div class="game">The only bookie in My account. Add another there if you used a different one.</div></div>`}
     ${id ? "" : `<label>What did you bet on?</label><input id="pd" placeholder="e.g. Kings to win, or a 3-leg multi">
       <label>Sport</label><select id="pc"><option>NBA</option><option>NBL</option><option>EPL</option><option>NFL</option><option>NRL</option><option>AFL</option><option>Racing</option><option>Other</option></select>
       <label>Type</label><select id="pt"><option value="single">Single</option><option value="multi">Multi</option><option value="same_game_multi">Same game multi</option><option value="powerball">Power Ball</option></select>`}
     ${r ? `<label>Type</label><div style="display:flex;gap:6px"><button class="primary small" style="width:auto;margin:0" id="tsingle">Single</button><button class="ghost small" style="width:auto;margin:0" id="tmulti">Multi</button></div>
       <div id="legwrap" style="display:none"><input id="legq" placeholder="Search player, team or game" style="margin-top:8px">
       <div id="legfirst" style="margin-top:8px;border-bottom:1px solid var(--line)"></div><div id="legbox"></div><div class="muted" id="multinfo" style="margin-top:6px"></div></div>` : ""}
-    ${data.accts.length > 1 ? `<label>Account</label><select id="pa">${data.accts.map(a => `<option value="${a.account}"${a.account === acct ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>` : ""}
     ${id === "pb" ? `<label>Legs you placed</label><div class="muted" style="font-size:13px">Untick any leg you couldn't get on (for example, the game had started).</div>${legs.map(l => { const st = new Date(l.start_time) <= new Date();
       return `<label class="leg" style="display:flex;gap:10px;align-items:center;margin:0"><input type="checkbox" class="pbleg" value="${l.rec_id}"${st ? "" : " checked"}><div style="flex:1">${esc(l.selection)}<div class="game">${esc(l.competition)} · ${esc(l.home_team || "")}${l.home_team ? " v " + esc(l.away_team) + " · " : ""}${st ? '<span class="lost">started</span>' : esc(when(l.start_time))}</div></div><b>${odds(l.sportsbet_price)}</b></label>`; }).join("")}` : ""}
     ${r ? `<div id="plines"></div>` : ""}
@@ -2885,8 +2906,8 @@ function aboutSheet() {
     ${howMore("Where the fair price comes from", `<p>We take the prices from Pinnacle and Betfair, the sharpest markets, and remove their margin. What's left is our estimate of the chance, and the fair price. Player points use other bookmakers too, with Pinnacle counting most.</p>`)}
     ${howMore("When prices are checked", `<ul><li><b>About ${runTxt(6)}:</b> the main check, for every sport with a game in the next day and a half.</li><li><b>About ${runTxt(10)}:</b> NBA player points.</li><li><b>Before each sport's first game:</b> one more check, usually in the last 4 hours before it starts.</li><li><b>About ${runTxt(19)}:</b> tomorrow's games.</li><li><b>About ${RUNS.length} times a day,</b> ${runTxt(5, 40)} to ${runTxt(22, 30)}: results and NBA injury news.</li></ul><p>Times are ${esc(zoneName(TZ))} time, and checks usually start 10 to 40 minutes late. Our monthly odds allowance is limited, so some price checks get skipped, the ${runTxt(19)} and player points ones first.</p>${full && full.today ? `<p><b>${esc(nextCheckTxt())}</b></p>` : ""}<p>Every price is from the time shown on its card. We don't watch it after that, so confirm it with the bookie before you bet. Each Good value card has a "Use before" time: 2 hours after our check, or 2 hours after our feed last read the sharp price behind it if that's older, or the start of the game if that's sooner. After that it goes into a closed row that says to wait for the next check, or to skip it if there isn't one before the game. This happens by itself while Today is open.</p><p><b>Team news:</b> we read the NBA injury list at each results run and flag it when a regular player is ruled out after our price. Other sports aren't checked, and the card says so.</p>`)}
     ${howMore("When alerts are sent", `<p>Alerts go out at the end of a check, so they can come a while after the news or the final score.</p><ul><li><b>Good value bet:</b> after the check that finds it, once per pick and one per game. Stakes share what's left of your loss limit, the same as on Today. If there's no room for a stake, there's no alert.</li><li><b>Nothing worth betting:</b> after the ${runTxt(10)} check, if there's no Good value.</li><li><b>Power Ball:</b> after the ${runTxt(6)} check, unless your loss limit has no room.</li><li><b>Over/under of the day:</b> once a day at most, in the last 4 hours before a basketball game.</li><li><b>Check your bet:</b> when there's injury news on an NBA bet you have running.</li><li><b>Bet settled:</b> after the next results check. Overnight in Sydney there are no checks, so those results come after ${runTxt(5, 40)}. If you ticked Bet Return on a lost multi, it reminds you to check for a bonus bet.</li><li><b>Your week in review:</b> Mondays after the ${runTxt(10)} check.</li>${isAdmin ? "<li><b>Failed updates (admin):</b> when a run fails or the app gets slow.</li>" : ""}</ul><p>Turn alerts on or off in Settings. Taking a break stops the pick alerts, and so does reaching your loss limit. Injury news on your bets and the weekly review always come through, and so do results unless you turn them off. Past alerts are under the bell.</p>`)}
-    ${howMore("What counts as Good value", `<p>Your bookie pays at least 3% more than fair. We also need a price from Pinnacle or Betfair, read in the last 2 hours. When we have both, the older one counts, and they have to be within 2 points of each other. For player points it has to be Pinnacle. The card says whether one or two sharp markets back the price. Two that agree is a stronger sign than one.</p><p>Anything short of that gets no stake. "Lowest to accept" on the card is the price to hold out for. If you log a bet below it, you get a warning. You can still save it.</p><p><b>Not enough cash.</b> If the bookie with the best price holds less than the stake, the card says so and shows the next best price at a bookie that has enough. It only does that if the price is still at or above "Lowest to accept". A lower price can mean a smaller stake.</p><p><b>One bet per game.</b> When a game has two or more good value picks, Today suggests the best one, because they tend to win or lose together. The others are in that card's details. If you already have a single on the game, its picks go in a closed row, to look at only. A bet that's a leg of a multi doesn't count.</p>`)}
-    ${howMore("Your country", `<p>It's set to ${esc(countryName(COUNTRY))}. Change it in My account.</p><ul><li><b>Times:</b> game times, days, weeks and your loss limit month follow your time zone. The checks run on a Sydney schedule, shown here in your time.</li><li><b>Bookies:</b> picks use bookies from your country that you have accounts with. We cover ${Object.keys(BOOKIES).map(c => esc(countryName(c))).join(", ")}.</li><li><b>Other countries:</b> picks use Australian prices as a guide only, and Today says so.</li><li><b>Gambling help:</b> the phone number and links are local where we have them.</li></ul><p>The fair price comes from the same sharp markets everywhere. Dollar amounts don't get converted, and odds stay decimal.</p>`)}
+    ${howMore("What counts as Good value", `<p>Your bookie pays at least 3% more than fair. We also need a price from Pinnacle or Betfair, read in the last 2 hours. When we have both, the older one counts, and they have to be within 2 points of each other. For player points it has to be Pinnacle. The card says whether one or two sharp markets back the price. Two that agree is a stronger sign than one.</p><p>Anything short of that gets no stake. "Lowest to accept" on the card is the price to hold out for. If you log a bet below it, you get a warning. You can still save it.</p><p><b>Not enough cash.</b> If the bookie with the best price holds less than the stake, the card says so and shows the next best price at a bookie that has enough. It only does that if the price is still at or above "Lowest to accept". A lower price can mean a smaller stake.</p><p><b>One bet per game.</b> When a game has two or more good value picks, Today suggests the best one, because they tend to win or lose together. The others are in that card's details. If you already have a single on the game, its picks go in a closed row, to look at only. A bet that's a leg of a multi doesn't count. When you log a bet, the recommended list has the same picks as the cards on Today. You can still search for the others.</p>`)}
+    ${howMore("Your country", `<p>It's set to ${esc(countryName(COUNTRY))}. Change it in My account.</p><ul><li><b>Times:</b> game times, days, weeks and your loss limit month follow your time zone. The checks run on a Sydney schedule, shown here in your time.</li><li><b>Bookies:</b> picks use bookies from your country that you have accounts with. If you remove one in My account, picks at its prices move to your next best bookie straight away, or drop off if that price is too low. We cover ${Object.keys(BOOKIES).map(c => esc(countryName(c))).join(", ")}.</li><li><b>Other countries:</b> picks use Australian prices as a guide only, and Today says so.</li><li><b>Gambling help:</b> the phone number and links are local where we have them.</li></ul><p>The fair price comes from the same sharp markets everywhere. Dollar amounts don't get converted, and odds stay decimal.</p>`)}
     ${howMore("Picks against your open bets", `<p>Prices move, so the other side of a bet you already have can become a pick. The other side means the other team in the same game, or over against under on the same total or player.</p><ul><li><b>Fun bets and bonus bet ideas</b> skip it, even when your bet is one leg of a multi.</li><li><b>Good value</b> still shows it, because the price is good, with a note naming your open bet. The alert says so too. If your open bet is a single, it's in the closed row for games you've already bet on, and there's no alert.</li><li><b>When you log a bet</b> against an open one, you get a warning. You can still save it.</li></ul>`)}
     ${howMore("In play, could win and total back", `<p>These are at the top of My bets and cover your open bets.</p><ul><li><b>In play:</b> the cash you've staked. Bonus bets aren't your cash, so they don't count.</li><li><b>Could win:</b> your profit in the best case.</li><li><b>Total back:</b> what the bookies would pay you in the best case, stakes included.</li></ul><p>When two bets can't win together, like both teams in one game, only the better-paying side counts. A multi that has already lost a leg counts as paying nothing. It's the best case, so it's not what to expect: the more bets and multis you have open, the less likely they all win.</p>`)}
     ${howMore("Your legs in Results", `<p>Pick Today, Week, Month or Year in Results, then open Your legs under More detail. It lists every leg you had in that period, with its score.</p><ul><li><b>A leg counts on the day of its game,</b> so a multi that's still running shows the legs that have finished.</li><li><b>Profit, Won and Lost</b> only count whole bets, once they settle.</li><li><b>No result yet</b> means the app has no score or player stats for that leg. Check it with your bookie.</li><li><b>Bets saved without separate legs</b> are listed, but the app can't check them. They show on the day they settle, or the day you placed them if they're still open.</li></ul>`)}

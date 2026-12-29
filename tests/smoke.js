@@ -247,6 +247,28 @@ async function logAnyMulti(p, name, tight) {
       if (tx.includes("Couldn't load your data")) fail(`${name} slow section blanked the app`);
       for (const e of es) fail(`${name} slow section script error: ${e}`);
       await ps.close(); }
+    // PointsBet removed after the check (his report 30/12): its prices go, and a bet logs to the bookie he has left.
+    { const pg = await c.newPage(), eg = [], f = m => fail(`${name} removed bookie: ${m}`);
+      pg.on('pageerror', e => eg.push(e.message));
+      await pg.addInitScript(() => { globalThis.__GONE = true; globalThis.__BONUS = []; localStorage.setItem('introSeen', '1'); });
+      await pg.goto('http://app.test/'); await pg.waitForTimeout(1500);
+      const t = await pg.locator('main').innerText(), hot = pg.locator('main .card.pc.hot');
+      if (t.includes('PointsBet')) f('PointsBet still on Today');
+      if (await hot.count() !== 1 || !/A\.J\. Green Under[\s\S]*At Sportsbet\s*1\.89/.test(await hot.innerText())) f('wrong bets offered: ' + (await hot.allInnerTexts()).join(' / '));
+      await pg.screenshot({ path: path.join(out, `${name}_BookieGone.png`) });
+      await pg.click('#other'); await pg.waitForSelector('#lbox'); await pg.waitForTimeout(400);
+      const rec = await pg.locator('#lbox').innerText();
+      if (!rec.includes('A.J. Green') || /LeBron|Burries/.test(rec)) f('recommended list differs from Today: ' + rec);
+      for (const [q, id] of [['lebron', 401], ['burries', 402]]) { await pg.fill('#lq', q); await pg.waitForTimeout(200); await pg.locator(`#lbox input[value="${id}"]`).click(); }
+      await pg.click('#lnext'); await pg.waitForTimeout(400);
+      if (!(await pg.locator('#pbook').innerText()).startsWith('Sportsbet')) f('bookie not shown as Sportsbet');
+      if ((await pg.inputValue('#pp')) !== '') f('a PointsBet price was filled in');
+      await pg.screenshot({ path: path.join(out, `${name}_BookieGoneLog.png`) });
+      await pg.fill('#pp', '2.31'); await pg.fill('#ps', '2'); await pg.click('#pgo'); await pg.waitForTimeout(500);
+      const a = await pg.evaluate(() => globalThis.__lastBet);
+      if (!a || a.p_account !== 'sportsbet' || a.p_rec_ids.length !== 2) f('saved wrong: ' + JSON.stringify(a));
+      for (const e of eg) f('script error: ' + e);
+      await pg.close(); }
     { const p4 = await c.newPage(), e4 = [];
       p4.on('pageerror', e => e4.push(e.message));
       await p4.addInitScript(() => { globalThis.__GV2 = true; localStorage.setItem('introSeen', '1'); });
