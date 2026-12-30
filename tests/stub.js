@@ -56,6 +56,13 @@ const D = {
 if (globalThis.__CHECK) D.v_today = D.v_today.filter(r => r.rec_id === 300).map(r => ({ ...r, start_time: "2026-12-24T00:10:00Z", created_at: globalThis.__CHECK }));
 // __TIGHT: $1 of the loss limit is left and the open bets use more than that.
 if (globalThis.__TIGHT) D.v_limit = { ...D.v_limit, used: Number(D.v_limit.limit_amount) - 1 };
+// __GONE: he removed PointsBet after the check (30/12). One pick was only at PointsBet, one falls under its lowest price at
+// Sportsbet, and one in the same game is still Good value there. The Power Ball was PointsBet's.
+if (globalThis.__GONE) { D.v_account_balance = D.v_account_balance.filter(a => a.account === "sportsbet");
+  const P = (rec_id, event_id, selection, line, probability, sportsbet_price, ev, suggested_stake, worth_it_at, prices, home_team, away_team) => ({ ...today[1], rec_id, event_id, selection, line, probability, sportsbet_price, ev, suggested_stake, worth_it_at, home_team, away_team, market:"player_points", competition:"NBA", inputs:{ books:{ pinnacle:1 }, book:"pointsbetau", prices } });
+  D.v_today = [P(401,"g1","LeBron James Over",18.5,0.5725,1.87,0.0705,1.27,1.8,{pointsbetau:1.87},"Sacramento Kings","Philadelphia 76ers"),
+    P(402,"g2","Brayden Burries Under",16.5,0.5605,1.9,0.065,1.13,1.84,{sportsbet:1.8,pointsbetau:1.9},"Oklahoma City Thunder","Milwaukee Bucks"),
+    P(403,"g2","A.J. Green Under",10.5,0.5448,1.9,0.0352,0.61,1.89,{sportsbet:1.89,pointsbetau:1.9},"Oklahoma City Thunder","Milwaukee Bucks")]; }
 // __OLD: every price on Today was taken 3 hours ago.
 if (globalThis.__OLD) D.v_today = D.v_today.map(r => ({ ...r, created_at: new Date(now-3*H).toISOString() }));
 // __POOR: Sportsbet holds $1. "next": PointsBet has a price worth taking for Tasmania; otherwise its price is too low.
