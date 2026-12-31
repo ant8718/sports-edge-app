@@ -13,6 +13,8 @@ const setCountry = (c, z) => { ({ c: COUNTRY, z: TZ } = checked(c, z)); try { lo
 const helpText = () => `${helpLine(COUNTRY)}. Only bet what you can afford to lose.`;
 let tab = "today";
 let data = {};
+// Kept outside data, which every refresh replaces: lines he has searched for must still be there when he saves.
+let allLines = null, allLinesAt = 0;
 
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = v => (v == null ? "-" : (v < 0 ? "-$" : "$") + Math.abs(Number(v)).toFixed(2));
@@ -219,7 +221,7 @@ if ("serviceWorker" in navigator) {
 }
 // An installed iPhone app is resumed, not reopened, so it can sit on old code for days. Compare this code's version
 // with the one on the site when he pulls to refresh or comes back to the app, and reload when they differ.
-const APP_V = "edge-v162";   // same as CACHE in sw.js: change both (the smoke test checks)
+const APP_V = "edge-v163";   // same as CACHE in sw.js: change both (the smoke test checks)
 const sheetOpen = () => $("#sheetbg").style.display === "flex";
 // Never reload over an open sheet: he may be halfway through logging a bet.
 function reloadApp() { if (sheetOpen()) setTimeout(reloadApp, 1000); else location.reload(); }
@@ -577,7 +579,7 @@ function load() {
   return loading;
 }
 async function loadNow() {
-  lastLoad = Date.now();
+  lastLoad = Date.now(); allLinesAt = 0;   // the next search fetches fresh prices
   const nowIso = new Date().toISOString();
   const q = await Promise.all([
     sb.from("v_bankroll").select("*").maybeSingle(),
@@ -2325,14 +2327,14 @@ function sheetDrag(sh) {
 // Every line the engine priced for games from 4 hours ago onward (incl. ones it rated "no bet"),
 // so any bet can be found and logged against the real selection and settle by itself.
 async function loadAllLines() {
-  if (data.allLines && Date.now() - data.allLinesAt < 5 * 60e3) return data.allLines;
+  if (allLines && Date.now() - allLinesAt < 5 * 60e3) return allLines;
   const since = new Date(Date.now() - 4 * 3600e3).toISOString();
   const { data: rows, error } = await sb.from("v_today").select("*").gt("start_time", since).order("start_time").limit(2000);
   if (error) throw error;
-  data.allLines = atMyBooks(rows || [], data.accts); data.allLinesAt = Date.now();
-  return data.allLines;
+  allLines = atMyBooks(rows || [], data.accts); allLinesAt = Date.now();
+  return allLines;
 }
-const findRec = id => data.today.find(x => String(x.rec_id) === String(id)) || (data.allLines || []).find(x => String(x.rec_id) === String(id));
+const findRec = id => data.today.find(x => String(x.rec_id) === String(id)) || (allLines || []).find(x => String(x.rec_id) === String(id));
 
 // Log a bet: search a player, team or game, tick one leg for a single or several for a multi.
 async function pickSheet(opts = {}) {
@@ -2447,7 +2449,10 @@ function placeSheet(id, opt = {}) {
   if ($("#pt")) $("#pt").addEventListener("change", () => { showRet(); if (nudgeOn) nudge(); });
   // Multi: tick other picks as legs; the price fills in as the product at the chosen account.
   const book = () => ($("#pa") ? $("#pa").value : acct);
-  const extraLegs = () => [...document.querySelectorAll("#legbox input:checked")].map(c => findRec(c.value));
+  // The legs as they were when the pop-up opened. A refresh behind it (he went to the bookie's app and came back) or a game
+  // starting can drop them from data, and the bet must still save.
+  const legRec = {};
+  const extraLegs = () => [...document.querySelectorAll("#legbox input:checked")].map(c => legRec[c.value]);
   // The line he actually got, per leg with a line (totals, spreads, player points): the bookie may have moved it.
   const lineLegs = () => [r, ...(multi ? extraLegs() : [])].filter(x => x && x.line != null);
   const drawLines = () => {
@@ -2496,10 +2501,11 @@ function placeSheet(id, opt = {}) {
     const rank = { GOOD_VALUE: 0, LEAN: 1, PICK: 2, NO_BET: 3 };
     const want = new Set((opt.legs || []).map(String));
     const why = {}; recommended().forEach((x, i) => { why[x.r.rec_id] = [x.why, i]; });
-    const pool = [...(data.allLines || data.today)];
-    Object.keys(why).forEach(id => { if (!pool.some(x => String(x.rec_id) === id)) pool.push(findRec(id)); });
+    const pool = [...(allLinesAt ? allLines : data.today)];
+    [...Object.keys(why), ...want].forEach(id => { if (!pool.some(x => String(x.rec_id) === id)) pool.push(findRec(id)); });
     const others = pool.filter(x => x && x.rec_id !== r.rec_id && x.tier !== "WATCH")
       .sort((a, b) => (want.has(String(b.rec_id)) - want.has(String(a.rec_id))) || ((why[a.rec_id] ? why[a.rec_id][1] : 999) - (why[b.rec_id] ? why[b.rec_id][1] : 999)) || ((rank[a.tier] ?? 4) - (rank[b.tier] ?? 4)) || (b.ev - a.ev));
+    others.forEach(x => { legRec[x.rec_id] = x; });
     // The pick he opened is always the first leg, so it's listed with the rest, ticked and fixed.
     $("#legfirst").innerHTML = `<label class="leg" style="display:flex;gap:10px;align-items:center;margin:0">
         <input type="checkbox" checked aria-disabled="true"><div style="flex:1">${esc(r.selection)}${esc(lineTxt(r))}
@@ -2556,7 +2562,14 @@ function placeSheet(id, opt = {}) {
   warnLow();
   $("#paycash").onclick = () => payWith(false); $("#paybonus").onclick = () => payWith(true);
   if ($("#pa")) $("#pa").addEventListener("change", bonusPick);
+  // If anything breaks, say so: a button that does nothing looks like it saved, or gets pressed again and again.
   $("#pgo").onclick = async () => {
+    $("#perr").textContent = "";
+    try { await saveBet(); } catch (e) {
+      console.error(e); $("#pgo").disabled = false;
+      $("#perr").textContent = "Something went wrong. Check My bets before you try again, in case it did save."; }
+  };
+  const saveBet = async () => {
     const p = parseFloat($("#pp").value), s = parseFloat($("#ps").value);
     if (!(p > 1) || !(s > 0)) return ($("#perr").textContent = "Enter the odds (above 1.00) and your stake.");
     const bal = data.bank ? Number(data.bank.balance) : 0;
@@ -2599,7 +2612,7 @@ function placeSheet(id, opt = {}) {
     if (usedId) await sb.rpc("close_bonus", { p_bonus_id: Number(usedId), p_kind: "used", p_bet_id: bid });
     if ($("#bret").checked) await sb.from("bet_return_events").insert({ bet_id: bid, kind: "covered" });
     await saveSource(bid, src);
-    await savedGo(bid, (args.p_rec_ids || []).map(findRec), args.p_bet_type);
+    await savedGo(bid, id === "pb" ? pbTicked() : r ? [r, ...legsX] : [], args.p_bet_type);
   };
 }
 
