@@ -56,6 +56,7 @@ const D = {
 if (globalThis.__CHECK) D.v_today = D.v_today.filter(r => r.rec_id === 300).map(r => ({ ...r, start_time: "2026-12-24T00:10:00Z", created_at: globalThis.__CHECK }));
 // __TIGHT: $1 of the loss limit is left and the open bets use more than that.
 if (globalThis.__TIGHT) D.v_limit = { ...D.v_limit, used: Number(D.v_limit.limit_amount) - 1 };
+globalThis.__D = D;   // so a test can change what the next refresh returns
 // __GONE: he removed PointsBet after the check (30/12). One pick was only at PointsBet, one falls under its lowest price at
 // Sportsbet, and one in the same game is still Good value there. The Power Ball was PointsBet's.
 if (globalThis.__GONE) { D.v_account_balance = D.v_account_balance.filter(a => a.account === "sportsbet");
@@ -110,4 +111,4 @@ function q(name){ const o={_d:D[name],select(){return o},not(){return o},neq(){r
   _r(){ return globalThis.__SLOW===name ? {data:null,error:{message:"canceling statement due to statement timeout"}} : {data:o._d,error:null}; }}; return o;}
 export function createClient(){ return {
   auth:{getSession:async()=>({data:{session:globalThis.__NOAUTH?null:{user:{}}}}),resetPasswordForEmail:async()=>({error:null}),onAuthStateChange(){},signOut:async()=>{},updateUser:async()=>({error:null})},
-  rpc:async(n,a)=>{ if(n==="log_bet") globalThis.__lastBet=a; if(n==="set_loss_limits") globalThis.__lastLim=a; if(n==="set_country"){ D.v_prefs.country=a.p_country; D.v_prefs.time_zone=a.p_zone; } if(n==="set_bet_source") globalThis.__lastSrc=a; if(n==="log_bet"&&a&&a.p_rec_ids) a.p_rec_ids.forEach(id=>{ D.bet_legs.push({rec_id:id,bet_id:"BET-X"}); }); return {data:n==="is_owner"?globalThis.__OWNER!==false:n==="claim_owner"?true:n==="take_break"?new Date(now+7*24*H).toISOString():n==="set_pref"?null:"BET-X",error:null}; }, from:q }; }
+  rpc:async(n,a)=>{ if(globalThis.__RPCBOOM) throw new Error("boom"); if(n==="log_bet") globalThis.__lastBet=a; if(n==="set_loss_limits") globalThis.__lastLim=a; if(n==="set_country"){ D.v_prefs.country=a.p_country; D.v_prefs.time_zone=a.p_zone; } if(n==="set_bet_source") globalThis.__lastSrc=a; if(n==="log_bet"&&a&&a.p_rec_ids) a.p_rec_ids.forEach(id=>{ D.bet_legs.push({rec_id:id,bet_id:"BET-X"}); }); return {data:n==="is_owner"?globalThis.__OWNER!==false:n==="claim_owner"?true:n==="take_break"?new Date(now+7*24*H).toISOString():n==="set_pref"?null:"BET-X",error:null}; }, from:q }; }

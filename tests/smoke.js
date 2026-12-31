@@ -269,6 +269,36 @@ async function logAnyMulti(p, name, tight) {
       if (!a || a.p_account !== 'sportsbet' || a.p_rec_ids.length !== 2) f('saved wrong: ' + JSON.stringify(a));
       for (const e of eg) f('script error: ' + e);
       await pg.close(); }
+    // 31/12: he checked the price in the bookie's app and came back. The app refreshed behind the pop-up, lost the legs he'd
+    // searched for, and Save bet did nothing. One leg's game has also started, so it's gone from Today.
+    { const pg = await c.newPage(), eg = [], f = m => fail(`${name} save after a refresh: ${m}`);
+      pg.on('pageerror', e => eg.push(e.message));
+      await pg.addInitScript(() => { globalThis.__GONE = true; localStorage.setItem('introSeen', '1'); });
+      await pg.goto('http://app.test/'); await pg.waitForTimeout(1500);
+      await pg.click('#other'); await pg.waitForSelector('#lbox'); await pg.waitForTimeout(400);
+      for (const [q, id] of [['lebron', 401], ['burries', 402]]) { await pg.fill('#lq', q); await pg.waitForTimeout(200); await pg.locator(`#lbox input[value="${id}"]`).click(); }
+      const back = () => pg.evaluate(async () => { const D = globalThis.__D, n = Date.now; D.v_today = D.v_today.filter(r => ![401, 402].includes(r.rec_id));
+        Date.now = () => n() + 60e3; document.dispatchEvent(new Event('visibilitychange')); await new Promise(r => setTimeout(r, 3000)); });   // coming back waits about 2 s before it refreshes
+      await back(); await pg.click('#lnext'); await pg.waitForTimeout(400);
+      if ((await pg.locator('#sheet .sel').innerText()) !== '2-leg multi') f('legs lost before the bet pop-up');
+      else { await pg.fill('#pp', '2.31'); await pg.fill('#ps', '2'); await back();
+        await pg.click('#pgo'); await pg.waitForTimeout(500);
+        const a = await pg.evaluate(() => globalThis.__lastBet);
+        if (!a || a.p_bet_type !== 'multi' || a.p_rec_ids.join() !== '401,402') f('not saved: ' + JSON.stringify(a));
+        if (await pg.locator('#sheetbg').isVisible()) f('pop-up still open'); }
+      for (const e of eg) f('script error: ' + e);
+      await pg.close(); }
+    // Anything that breaks while saving says so, instead of a button that does nothing.
+    { const pg = await c.newPage(), f = m => fail(`${name} save breaks: ${m}`);
+      await pg.addInitScript(() => { globalThis.__GONE = true; localStorage.setItem('introSeen', '1'); });
+      await pg.goto('http://app.test/'); await pg.waitForTimeout(1500);
+      await pg.locator('main .card.pc.hot [data-place]').first().click(); await pg.fill('#ps', '2');
+      await pg.evaluate(() => { globalThis.__RPCBOOM = true; });
+      await pg.click('#pgo'); await pg.waitForTimeout(300);
+      const e = pg.locator('#perr');
+      if (!(await e.isVisible()) || !(await e.innerText()).includes('Check My bets')) f('no message shown');
+      if (await pg.locator('#pgo').isDisabled()) f('button left off');
+      await pg.close(); }
     { const p4 = await c.newPage(), e4 = [];
       p4.on('pageerror', e => e4.push(e.message));
       await p4.addInitScript(() => { globalThis.__GV2 = true; localStorage.setItem('introSeen', '1'); });
